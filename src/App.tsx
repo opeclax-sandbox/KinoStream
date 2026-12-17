@@ -22,10 +22,6 @@ import {LiveChannelCard} from './components/LiveChannelCard';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
-  SAMPLE_COMPLIANT_JSON_CATALOG,
-  parseCompliantJsonCatalog,
-} from './utils/jsonCatalogParser';
-import {
   CATEGORY_OPTIONS,
   MEDIA_CATALOG,
   MediaCategory,
@@ -45,7 +41,6 @@ import {resolveAppUrl} from './utils/assetUrl';
 type NavTab = 'discover' | 'live' | 'categories' | 'saved';
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
-const CUSTOM_CATALOG_STORAGE_KEY = 'kinostream_custom_catalog_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
 const PLAYLIST_ASSET_URL = resolveAppUrl('/assets/aistudio/playlist_cd52d4d2.m3u');
 
@@ -77,20 +72,8 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('featured');
 
-  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(CUSTOM_CATALOG_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Ignore storage read errors
-    }
-    return [];
-  });
+  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
+  const apiBase = (import.meta.env.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
   const [jsonNotice, setJsonNotice] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -157,36 +140,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(CUSTOM_CATALOG_STORAGE_KEY, JSON.stringify(customVodItems));
-    } catch {
-      // Ignore storage write errors
-    }
-  }, [customVodItems]);
-
-  useEffect(() => {
-    try {
       window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recentIds));
     } catch {
       // Ignore storage write errors
     }
   }, [recentIds]);
-
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === CUSTOM_CATALOG_STORAGE_KEY && event.newValue) {
-        try {
-          const parsed = JSON.parse(event.newValue);
-          if (Array.isArray(parsed)) {
-            setCustomVodItems(parsed);
-          }
-        } catch {
-          // Ignore malformed storage payload
-        }
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
 
   const loadDefaultPlaylist = async () => {
     setLiveLoading(true);
@@ -210,59 +168,21 @@ export default function App() {
 
   useEffect(() => {
     loadDefaultPlaylist();
+    fetch(apiBase + '/api/video-catalog')
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('HGXXX catalog unavailable')))
+      .then((payload) => setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
+        id: item.id, title: item.title, subtitle: item.category || item.provider,
+        description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
+        categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
+        hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
+        accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
+      }))))
+      .catch(() => setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
   }, []);
 
   const handleImportJsonFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-    try {
-      const text = await file.text();
-      const result = parseCompliantJsonCatalog(text);
-      const skippedTotal = result.skippedUnapproved + result.skippedUnsafe + result.skippedInvalid;
-
-      if (result.items.length === 0) {
-        setJsonNotice({
-          type: 'error',
-          message:
-            skippedTotal > 0
-              ? `Không có mục hợp lệ để nhập từ "${file.name}" (đã bỏ qua ${result.skippedUnapproved} mục chưa duyệt, ${result.skippedUnsafe} mục không phù hợp, ${result.skippedInvalid} mục lỗi).`
-              : `Tệp "${file.name}" không chứa mục video nào.`,
-        });
-      } else {
-        setCustomVodItems(result.items);
-        setCategory('all');
-        setQuery('');
-        const skippedNote =
-          skippedTotal > 0
-            ? ` (bỏ qua ${result.skippedUnapproved + result.skippedUnsafe + result.skippedInvalid} mục không hợp lệ/chưa duyệt)`
-            : '';
-        setJsonNotice({
-          type: 'success',
-          message: `Đã nhập ${result.items.length} video hợp lệ từ "${file.name}"${skippedNote}.`,
-        });
-      }
-    } catch (err) {
-      setJsonNotice({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Không thể đọc tệp JSON đã chọn.',
-      });
-    } finally {
-      event.target.value = '';
-    }
-  };
-
-  const handleDownloadSampleJson = () => {
-    const blob = new Blob([JSON.stringify(SAMPLE_COMPLIANT_JSON_CATALOG, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'kinostream-catalog-sample.json';
-    link.click();
-    URL.revokeObjectURL(url);
+    event.target.value = '';
+    setJsonNotice({type: 'error', message: 'JSON không được nhập và công khai trực tiếp từ trình duyệt. Hãy gửi vào hàng chờ duyệt trong KinoStream Admin.'});
   };
 
   const handleImportM3uFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -305,7 +225,7 @@ export default function App() {
   };
 
   const fullVodCatalog = useMemo(
-    () => (customVodItems.length > 0 ? [...customVodItems, ...MEDIA_CATALOG] : MEDIA_CATALOG),
+    () => [...customVodItems, ...MEDIA_CATALOG],
     [customVodItems]
   );
 
@@ -384,8 +304,20 @@ export default function App() {
     return fullVodCatalog.filter((item) => item.id !== activeVideo.id).slice(0, 3);
   }, [activeVideo, liveChannels, fullVodCatalog]);
 
-  const handleOpenMedia = (item: MediaItem) => {
-    setActiveVideo(item);
+  const handleOpenMedia = async (item: MediaItem) => {
+    if (customVodItems.some((source) => source.id === item.id)) {
+      try {
+        const response = await fetch(apiBase + '/api/video-sources/' + encodeURIComponent(item.id) + '/playback');
+        const payload = await response.json();
+        if (!response.ok || !payload.stream_url) throw new Error(payload.error || 'playback_locked');
+        setActiveVideo({...item, streamUrl: payload.stream_url});
+      } catch {
+        setJsonNotice({type: 'error', message: 'HGXXX đang khóa phát: nguồn chưa đủ bằng chứng quyền hợp lệ.'});
+        return;
+      }
+    } else {
+      setActiveVideo(item);
+    }
     setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
   };
 
