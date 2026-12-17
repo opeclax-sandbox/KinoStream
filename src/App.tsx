@@ -37,6 +37,7 @@ import {
   parseM3uPlaylist,
 } from './utils/m3uParser';
 import {resolveAppUrl} from './utils/assetUrl';
+import {SAMPLE_COMPLIANT_JSON_CATALOG} from './utils/jsonCatalogParser';
 
 type NavTab = 'discover' | 'live' | 'categories' | 'saved';
 
@@ -183,6 +184,20 @@ export default function App() {
   const handleImportJsonFile = async (event: ChangeEvent<HTMLInputElement>) => {
     event.target.value = '';
     setJsonNotice({type: 'error', message: 'JSON không được nhập và công khai trực tiếp từ trình duyệt. Hãy gửi vào hàng chờ duyệt trong KinoStream Admin.'});
+  };
+
+  const handleDownloadSampleJson = () => {
+    const blob = new Blob([JSON.stringify(SAMPLE_COMPLIANT_JSON_CATALOG, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = 'kinostream-catalog-sample.json';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(objectUrl);
   };
 
   const handleImportM3uFile = async (event: ChangeEvent<HTMLInputElement>) => {
