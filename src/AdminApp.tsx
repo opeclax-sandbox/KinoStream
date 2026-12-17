@@ -233,6 +233,16 @@ export default function AdminApp() {
     setNotice({type: 'error', message: 'Không hỗ trợ duyệt hàng loạt. Mỗi nguồn cần bằng chứng quyền riêng.'});
   };
 
+  const handlePlaySource = async (record: AdminSourceRecord) => {
+    try {
+      const payload = await apiRequest('/api/video-sources/' + encodeURIComponent(record.id) + '/playback');
+      if (!payload.stream_url) throw new Error('playback_locked');
+      setActiveVideo({...adminSourceToMediaItem(record), streamUrl: payload.stream_url});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX đang khóa phát nguồn này.'});
+    }
+  };
+
   const upNextForAdmin = useMemo(() => {
     if (!activeVideo) return [];
     return sources
@@ -576,7 +586,7 @@ export default function AdminApp() {
                       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.1]">
                         <button
                           type="button"
-                          onClick={() => setActiveVideo(adminSourceToMediaItem(src))}
+                          onClick={() => void handlePlaySource(src)}
                           className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none bg-white px-3 py-1.5 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
