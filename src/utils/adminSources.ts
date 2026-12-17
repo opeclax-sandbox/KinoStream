@@ -1,0 +1,338 @@
+import {MediaCategory, MediaItem, StreamQuality} from './mediaCatalog';
+import {parseM3uPlaylist} from './m3uParser';
+
+export type AdminSourceStatus = 'pending' | 'approved' | 'rejected';
+
+export interface AdminSourceRecord {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  category: Exclude<MediaCategory, 'all'>;
+  categoryLabel: string;
+  streamUrl: string;
+  resolution: StreamQuality;
+  durationSec: number;
+  origin: string;
+  status: AdminSourceStatus;
+  createdAt: string;
+}
+
+export const ADMIN_SOURCES_STORAGE_KEY = 'kinostream_admin_sources_v1';
+export const CUSTOM_CATALOG_STORAGE_KEY = 'kinostream_custom_catalog_v1';
+
+const CATEGORY_LABELS: Record<Exclude<MediaCategory, 'all'>, string> = {
+  cinema: 'Điện ảnh',
+  documentary: 'Tài liệu',
+  music: 'Âm nhạc',
+  sports: 'Thể thao',
+  culture: 'Văn hóa',
+};
+
+const BLOCKED_TERMS_PATTERN =
+  /(\bporn\b|\bxxx\b|\bnsfw\b|\bhentai\b|\bincest\b|\brape\b|迷奸|强奸|乱伦|色情|成人片|无码|偷拍|中出)/i;
+
+export const DIRECT_URL_SAMPLES = [
+  {
+    label: 'Mux Test HLS (.m3u8)',
+    title: 'Luồng thử nghiệm HLS Adaptive',
+    url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+    category: 'documentary' as const,
+  },
+  {
+    label: 'Big Buck Bunny (.mp4)',
+    title: 'Big Buck Bunny — Phim hoạt hình mẫu',
+    url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+    category: 'cinema' as const,
+  },
+];
+
+export const DEFAULT_ADMIN_SOURCES: AdminSourceRecord[] = [
+  {
+    id: 'admin-src-mux-demo',
+    title: 'Hoàng Hôn Cảng Biển Miền Trung',
+    subtitle: 'Nguồn đối tác · HLS Adaptive',
+    description: 'Luồng thử nghiệm độ phân giải thích ứng phục vụ kiểm duyệt trước khi phát hành.',
+    category: 'documentary',
+    categoryLabel: CATEGORY_LABELS.documentary,
+    streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+    resolution: '1080p',
+    durationSec: 596,
+    origin: 'Đối tác tích hợp',
+    status: 'pending',
+    createdAt: '2026-12-17T10:15:00Z',
+  },
+  {
+    id: 'admin-src-bunny-mp4',
+    title: 'Big Buck Bunny — Bản Phục Chế HD',
+    subtitle: 'Nguồn trực tiếp · MP4 Stream',
+    description: 'Phim hoạt hình mã nguồn mở dùng để kiểm tra phát trực tiếp trình duyệt.',
+    category: 'cinema',
+    categoryLabel: CATEGORY_LABELS.cinema,
+    streamUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+    resolution: '1080p',
+    durationSec: 596,
+    origin: 'Kho lưu trữ mở',
+    status: 'pending',
+    createdAt: '2026-12-17T10:40:00Z',
+  },
+  {
+    id: 'admin-src-elephants-mp4',
+    title: 'Giấc Mơ Cơ Khí — Phim Ngắn 3D',
+    subtitle: 'Nguồn cộng đồng · MP4 Stream',
+    description: 'Tác phẩm điện ảnh ngắn thử nghiệm dựng hình kỹ thuật số.',
+    category: 'culture',
+    categoryLabel: CATEGORY_LABELS.culture,
+    streamUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
+    resolution: '720p',
+    durationSec: 653,
+    origin: 'Kho lưu trữ mở',
+    status: 'approved',
+    createdAt: '2026-12-17T09:00:00Z',
+  },
+];
+
+export function validateDirectStreamUrl(rawUrl: string): {
+  valid: boolean;
+  normalizedUrl?: string;
+  error?: string;
+} {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return {valid: false, error: 'Vui lòng nhập URL phát video (HLS .m3u8 hoặc MP4).'};
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {valid: false, error: 'URL không đúng định dạng. Ví dụ: https://example.com/stream.m3u8'};
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return {valid: false, error: 'Chỉ hỗ trợ giao thức http:// hoặc https://.'};
+  }
+
+  if (BLOCKED_TERMS_PATTERN.test(trimmed)) {
+    return {valid: false, error: 'URL chứa từ khóa bị từ chối theo chính sách an toàn nội dung.'};
+  }
+
+  return {valid: true, normalizedUrl: parsed.toString()};
+}
+
+function normalizeCategory(raw: unknown): Exclude<MediaCategory, 'all'> {
+  if (typeof raw === 'string') {
+    const lower = raw.trim().toLowerCase();
+    if (lower === 'cinema' || lower === 'documentary' || lower === 'music' || lower === 'sports' || lower === 'culture') {
+      return lower;
+    }
+    if (lower.includes('doc') || lower.includes('tài liệu')) return 'documentary';
+    if (lower.includes('music') || lower.includes('âm nhạc')) return 'music';
+    if (lower.includes('sport') || lower.includes('thể thao')) return 'sports';
+    if (lower.includes('culture') || lower.includes('văn hóa')) return 'culture';
+  }
+  return 'cinema';
+}
+
+export function inferStreamTag(streamUrl: string): string {
+  const lower = streamUrl.toLowerCase();
+  if (lower.includes('.m3u8')) return 'HLS Adaptive';
+  if (lower.includes('.mp4')) return 'MP4 Stream';
+  if (lower.includes('.webm')) return 'WebM Stream';
+  return 'Direct Stream';
+}
+
+export function createDirectStreamSource(input: {
+  title: string;
+  streamUrl: string;
+  category?: Exclude<MediaCategory, 'all'>;
+  resolution?: StreamQuality;
+  status?: AdminSourceStatus;
+  origin?: string;
+}): {record?: AdminSourceRecord; error?: string} {
+  const urlCheck = validateDirectStreamUrl(input.streamUrl);
+  if (!urlCheck.valid || !urlCheck.normalizedUrl) {
+    return {error: urlCheck.error};
+  }
+
+  const cleanTitle = input.title.trim() || 'Luồng video trực tiếp';
+  if (BLOCKED_TERMS_PATTERN.test(cleanTitle)) {
+    return {error: 'Tiêu đề chứa nội dung không phù hợp chính sách phê duyệt.'};
+  }
+
+  const category = input.category ?? 'cinema';
+  const resolution = input.resolution ?? '1080p';
+  const tag = inferStreamTag(urlCheck.normalizedUrl);
+
+  return {
+    record: {
+      id: `admin-direct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      subtitle: `${CATEGORY_LABELS[category]} · ${tag}`,
+      description: `Nguồn video phát trực tiếp được quản trị viên thêm (${tag}).`,
+      category,
+      categoryLabel: CATEGORY_LABELS[category],
+      streamUrl: urlCheck.normalizedUrl,
+      resolution,
+      durationSec: 600,
+      origin: input.origin ?? 'URL trực tiếp',
+      status: input.status ?? 'pending',
+      createdAt: new Date().toISOString(),
+    },
+  };
+}
+
+export function adminSourceToMediaItem(src: AdminSourceRecord): MediaItem {
+  const tag = inferStreamTag(src.streamUrl);
+  return {
+    id: src.id,
+    title: src.title,
+    subtitle: src.subtitle,
+    description: src.description,
+    category: src.category,
+    categoryLabel: src.categoryLabel,
+    durationSec: src.durationSec,
+    views: 0,
+    year: 2026,
+    resolution: src.resolution,
+    hlsTag: tag,
+    director: src.origin,
+    thumbnail: null,
+    accentGradient: 'from-rose-950/60 via-[#1e1e22] to-[#161618]',
+    streamUrl: src.streamUrl,
+  };
+}
+
+export function setAdminSourceStatus(
+  sources: AdminSourceRecord[],
+  id: string,
+  status: AdminSourceStatus
+): AdminSourceRecord[] {
+  return sources.map((item) => (item.id === id ? {...item, status} : item));
+}
+
+export function removeAdminSource(sources: AdminSourceRecord[], id: string): AdminSourceRecord[] {
+  return sources.filter((item) => item.id !== id);
+}
+
+export function approveAllPendingSources(sources: AdminSourceRecord[]): AdminSourceRecord[] {
+  return sources.map((item) => (item.status === 'pending' ? {...item, status: 'approved'} : item));
+}
+
+export function getApprovedMediaItems(sources: AdminSourceRecord[]): MediaItem[] {
+  return sources.filter((item) => item.status === 'approved').map(adminSourceToMediaItem);
+}
+
+export function parseAdminCandidateImport(
+  rawText: string,
+  fileName: string
+): {
+  records: AdminSourceRecord[];
+  blockedCount: number;
+  invalidCount: number;
+} {
+  const lowerName = fileName.toLowerCase();
+  if (lowerName.endsWith('.m3u') || lowerName.endsWith('.m3u8') || rawText.trim().startsWith('#EXTM3U')) {
+    const channels = parseM3uPlaylist(rawText);
+    const records: AdminSourceRecord[] = [];
+    let blockedCount = 0;
+    for (const ch of channels) {
+      if (BLOCKED_TERMS_PATTERN.test(`${ch.name} ${ch.group} ${ch.streamUrl}`)) {
+        blockedCount += 1;
+        continue;
+      }
+      records.push({
+        id: `admin-m3u-${ch.id}`,
+        title: ch.name,
+        subtitle: `${ch.groupLabel} · ${ch.protocol}`,
+        description: `Nguồn nhập từ danh sách M3U (${fileName}) chờ phê duyệt.`,
+        category: 'sports',
+        categoryLabel: ch.groupLabel,
+        streamUrl: ch.streamUrl,
+        resolution: '1080p',
+        durationSec: 600,
+        origin: fileName,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      });
+    }
+    return {records, blockedCount, invalidCount: 0};
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error('Tệp nguồn không đúng định dạng JSON hoặc #EXTM3U.');
+  }
+
+  const rawList = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object'
+      ? ((parsed as Record<string, unknown>).items ??
+         (parsed as Record<string, unknown>).videos ??
+         (parsed as Record<string, unknown>).catalog ??
+         (parsed as Record<string, unknown>).data)
+      : null;
+
+  if (!Array.isArray(rawList)) {
+    throw new Error('Tệp JSON cần là mảng hoặc đối tượng chứa trường "items".');
+  }
+
+  const records: AdminSourceRecord[] = [];
+  let blockedCount = 0;
+  let invalidCount = 0;
+
+  rawList.forEach((entry, idx) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      invalidCount += 1;
+      return;
+    }
+    const obj = entry as Record<string, unknown>;
+    const rawTitle = typeof obj.title === 'string' ? obj.title : obj.name;
+    const title = typeof rawTitle === 'string' ? rawTitle.trim() : '';
+    const rawUrl = obj.playback_url ?? obj.streamUrl ?? obj.url;
+    const streamUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+
+    if (!title || !/^https?:\/\//i.test(streamUrl)) {
+      invalidCount += 1;
+      return;
+    }
+
+    const textCheck = [title, obj.subtitle, obj.description, obj.category, streamUrl, obj.tags]
+      .filter((v): v is string => typeof v === 'string')
+      .join(' ');
+    if (BLOCKED_TERMS_PATTERN.test(textCheck)) {
+      blockedCount += 1;
+      return;
+    }
+
+    const category = normalizeCategory(obj.category);
+    const idRaw = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `import-${Date.now()}-${idx}`;
+    const resolution: StreamQuality =
+      obj.resolution === '720p' || obj.resolution === '480p' ? obj.resolution : '1080p';
+
+    records.push({
+      id: `admin-${idRaw}`,
+      title,
+      subtitle:
+        typeof obj.subtitle === 'string' && obj.subtitle.trim()
+          ? obj.subtitle.trim()
+          : `${CATEGORY_LABELS[category]} · ${inferStreamTag(streamUrl)}`,
+      description:
+        typeof obj.description === 'string' && obj.description.trim()
+          ? obj.description.trim()
+          : `Nguồn nhập từ ${fileName} đang chờ kiểm duyệt.`,
+      category,
+      categoryLabel: CATEGORY_LABELS[category],
+      streamUrl,
+      resolution,
+      durationSec: Number(obj.durationSec ?? obj.duration ?? 600) || 600,
+      origin: fileName,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    });
+  });
+
+  return {records, blockedCount, invalidCount};
+}
