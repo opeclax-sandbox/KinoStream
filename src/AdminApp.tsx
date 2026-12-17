@@ -1,6 +1,6 @@
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
-  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, validateDirectStreamUrl,
+  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
@@ -116,36 +116,32 @@ export default function AdminApp() {
     void handleAddDirectSource('pending');
   };
 
-  const handleAddDirectSource = (targetStatus: AdminSourceStatus) => {
+  const handleAddDirectSource = async (_targetStatus: AdminSourceStatus) => {
     const created = createDirectStreamSource({
-      title: directTitle,
-      streamUrl: directUrl,
-      category: directCategory,
-      resolution: directResolution,
-      status: targetStatus,
+      title: directTitle, streamUrl: directUrl, category: directCategory,
+      resolution: directResolution, status: 'pending',
     });
     if (created.error || !created.record) {
-      setNotice({type: 'error', message: created.error ?? 'Không thể thêm nguồn.'});
+      setNotice({type: 'error', message: created.error || 'URL không hợp lệ.'});
       return;
     }
-    const record = created.record;
-    setSources((prev) => [record, ...prev]);
-    setDirectUrl('');
-    setDirectTitle('');
-    setNotice({
-      type: 'success',
-      message:
-        targetStat  const handleAddDirectSource = async (_targetStatus: AdminSourceStatus) => {
-    const created = createDirectStreamSource({title: directTitle, streamUrl: directUrl, category: directCategory, resolution: directResolution, status: 'pending'});
-    if (created.error || !created.record) { setNotice({type: 'error', message: created.error || 'URL không hợp lệ.'}); return; }
     try {
-      await apiRequest('/api/admin/video-sources/import', {method: 'POST', body: JSON.stringify({provider: 'kinostream', records: [{
-        external_id: created.record.id, title: created.record.title, description: created.record.description, category: created.record.category,
-        source_url: created.record.streamUrl, stream_url: created.record.streamUrl, stream_type: inferStreamTag(created.record.streamUrl),
-      }]})});
-      await reloadSources(); setDirectUrl(''); setDirectTitle('');
+      await apiRequest('/api/admin/video-sources/import', {
+        method: 'POST',
+        body: JSON.stringify({provider: 'kinostream', records: [{
+          external_id: created.record.id, title: created.record.title,
+          description: created.record.description, category: created.record.category,
+          source_url: created.record.streamUrl, stream_url: created.record.streamUrl,
+          stream_type: inferStreamTag(created.record.streamUrl),
+        }]}),
+      });
+      await reloadSources();
+      setDirectUrl('');
+      setDirectTitle('');
       setNotice({type: 'success', message: 'Đã đưa nguồn vào hàng chờ HGXXX. Playback vẫn khóa.'});
-    } catch (error) { setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể nhập nguồn vào HGXXX.'}); }
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể nhập nguồn vào HGXXX.'});
+    }
   };
 
   const handleImportCandidateFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -156,20 +152,26 @@ export default function AdminApp() {
       if (!parsed.records.length) {
         setNotice({type: 'error', message: 'Không có nguồn hợp lệ; đã chặn ' + parsed.blockedCount + ' mục.'});
       } else {
-        await apiRequest('/api/admin/video-sources/import', {method: 'POST', body: JSON.stringify({
-          provider: 'kinostream',
-          records: parsed.records.map((record) => ({
-            external_id: record.id, title: record.title, description: record.description, category: record.category,
-            source_url: record.streamUrl, stream_url: record.streamUrl, stream_type: inferStreamTag(record.streamUrl),
-            metadata: {origin: record.origin, imported_from: file.name},
-          })),
-        })});
+        await apiRequest('/api/admin/video-sources/import', {
+          method: 'POST',
+          body: JSON.stringify({
+            provider: 'kinostream',
+            records: parsed.records.map((record) => ({
+              external_id: record.id, title: record.title, description: record.description,
+              category: record.category, source_url: record.streamUrl, stream_url: record.streamUrl,
+              stream_type: inferStreamTag(record.streamUrl),
+              metadata: {origin: record.origin, imported_from: file.name},
+            })),
+          }),
+        });
         await reloadSources();
         setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' nguồn lên hàng chờ HGXXX. Playback vẫn khóa.'});
       }
     } catch (error) {
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể nhập tệp nguồn.'});
-    } finally { event.target.value = ''; }
+    } finally {
+      event.target.value = '';
+    }
   };
 
   const handleApprove = async (record: AdminSourceRecord) => {
@@ -177,31 +179,54 @@ export default function AdminApp() {
     const age = window.prompt('Tham chiếu bằng chứng xác minh độ tuổi:');
     const consent = window.prompt('Tham chiếu bằng chứng đồng ý:');
     const validUntil = window.prompt('Ngày hết hạn bằng chứng (ISO 8601):');
-    if (!distribution || !age || !consent || !validUntil) { setNotice({type: 'error', message: 'Thiếu bằng chứng; nguồn vẫn chờ duyệt.'}); return; }
+    if (!distribution || !age || !consent || !validUntil) {
+      setNotice({type: 'error', message: 'Thiếu bằng chứng; nguồn vẫn chờ duyệt.'});
+      return;
+    }
     try {
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {method: 'PATCH', body: JSON.stringify({
-        distribution_rights_verified: true, age_verified: true, consent_verified: true,
-        distribution_evidence_ref: distribution, age_evidence_ref: age, consent_evidence_ref: consent, valid_until: validUntil,
-      })});
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {method: 'PATCH', body: JSON.stringify({action: 'approve', reason: 'Evidence references submitted by reviewer.'})});
-      await reloadSources(); setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt ' + record.title + '.'});
-    } catch (error) { setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX từ chối duyệt.'}); }
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          distribution_rights_verified: true, age_verified: true, consent_verified: true,
+          distribution_evidence_ref: distribution, age_evidence_ref: age,
+          consent_evidence_ref: consent, valid_until: validUntil,
+        }),
+      });
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+        method: 'PATCH',
+        body: JSON.stringify({action: 'approve', reason: 'Evidence references submitted by reviewer.'}),
+      });
+      await reloadSources();
+      setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt ' + record.title + '.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX từ chối duyệt.'});
+    }
   };
 
   const handleReject = async (record: AdminSourceRecord) => {
     const reason = window.prompt('Lý do từ chối nguồn:', 'Không đủ bằng chứng quyền phát.');
     if (!reason) return;
     try {
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {method: 'PATCH', body: JSON.stringify({action: 'reject', reason})});
-      await reloadSources(); setNotice({type: 'success', message: 'Đã ghi nhận từ chối nguồn trên HGXXX.'});
-    } catch (error) { setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể từ chối nguồn.'}); }
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+        method: 'PATCH', body: JSON.stringify({action: 'reject', reason}),
+      });
+      await reloadSources();
+      setNotice({type: 'success', message: 'Đã ghi nhận từ chối nguồn trên HGXXX.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể từ chối nguồn.'});
+    }
   };
 
   const handleDelete = async (record: AdminSourceRecord) => {
     try {
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {method: 'PATCH', body: JSON.stringify({action: 'block', reason: 'Blocked from KinoStream admin.'})});
-      await reloadSources(); setNotice({type: 'success', message: 'Đã khóa nguồn trên HGXXX.'});
-    } catch (error) { setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể khóa nguồn.'}); }
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+        method: 'PATCH', body: JSON.stringify({action: 'block', reason: 'Blocked from KinoStream admin.'}),
+      });
+      await reloadSources();
+      setNotice({type: 'success', message: 'Đã khóa nguồn trên HGXXX.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể khóa nguồn.'});
+    }
   };
 
   const handleApproveAll = () => {
