@@ -32,6 +32,7 @@ import {
   validateDirectStreamUrl,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
+import {resolveAppUrl} from './utils/assetUrl';
 
 type FilterTab = 'all' | AdminSourceStatus;
 
@@ -267,109 +268,100 @@ export default function AdminApp() {
   }, [activeVideo, sources]);
 
   return (
-    <div className="min-h-screen bg-[#161618] text-zinc-100 pb-14">
-      {/* Admin Top Header */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#161618]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3 min-w-0">
-            <ShieldCheck className="h-5 w-5 text-rose-500 shrink-0" aria-hidden="true" />
-            <div className="flex items-baseline gap-2.5 min-w-0">
-              <span className="font-display text-lg font-bold tracking-tight text-white truncate">
+    <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
+      {/* Strictly Mobile-Portrait Admin Shell (max-w-[420px], 16px rhythm, no PC layout) */}
+      <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-12">
+        <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
+          <div className="flex h-12 items-center justify-between gap-3 px-4">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="h-4 w-4 text-white shrink-0" aria-hidden="true" />
+              <span className="font-display text-base font-bold tracking-tight text-white truncate">
                 KinoStream Admin
               </span>
-              <span className="hidden sm:inline font-mono text-xs uppercase tracking-wider text-rose-400">
-                Quản trị nguồn phát
-              </span>
             </div>
-          </div>
 
-          <div className="flex items-center gap-3 shrink-0">
             <a
-              href="/"
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-none border border-white/15 bg-[#1E1E22] px-4 py-2 text-xs font-semibold text-zinc-100 transition-colors hover:bg-[#27272D] whitespace-nowrap"
+              href={resolveAppUrl('/')}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="h-4 w-4" />
-              <span>Về trang chủ</span>
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Trang chủ</span>
             </a>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="mx-auto max-w-7xl space-y-8 px-4 pt-6 sm:px-6 lg:px-8">
-        {/* Page Heading & Overview Counts */}
-        <section aria-label="Tổng quan quản trị" className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Quản trị & Phê duyệt nguồn tích hợp
-            </h1>
-            <p className="mt-1 text-sm text-zinc-400">
-              Kiểm duyệt các nguồn video tích hợp trước khi xuất bản ra trang chủ, hoặc nhập trực tiếp URL HLS/MP4 để phát thử ngay.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 shrink-0">
-            <div className="border border-white/10 bg-[#1E1E22] px-4 py-2.5">
-              <p className="text-[11px] text-zinc-400">Tổng nguồn</p>
-              <p className="font-mono text-lg font-semibold text-white tabular-nums">{counts.total}</p>
-            </div>
-            <div className="border border-amber-500/25 bg-[#1E1E22] px-4 py-2.5">
-              <p className="text-[11px] text-amber-300">Chờ duyệt</p>
-              <p className="font-mono text-lg font-semibold text-amber-300 tabular-nums">{counts.pending}</p>
-            </div>
-            <div className="border border-emerald-500/25 bg-[#1E1E22] px-4 py-2.5">
-              <p className="text-[11px] text-emerald-300">Đã duyệt</p>
-              <p className="font-mono text-lg font-semibold text-emerald-300 tabular-nums">{counts.approved}</p>
-            </div>
-            <div className="border border-rose-500/25 bg-[#1E1E22] px-4 py-2.5">
-              <p className="text-[11px] text-rose-300">Từ chối</p>
-              <p className="font-mono text-lg font-semibold text-rose-300 tabular-nums">{counts.rejected}</p>
-            </div>
-          </div>
-        </section>
-
-        {/* Feedback Status Banner */}
-        {notice && (
-          <div
-            role="status"
-            className={`flex items-center justify-between gap-3 border px-4 py-3 text-xs sm:text-sm ${
-              notice.type === 'error'
-                ? 'border-amber-500/40 bg-amber-950/30 text-amber-200'
-                : 'border-emerald-500/35 bg-emerald-950/25 text-zinc-100'
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-              <span>{notice.message}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              aria-label="Đóng thông báo"
-              className="rounded-none p-1 text-zinc-400 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Section 1: Direct Video Stream URL Player & Publisher */}
-        <section
-          aria-label="Nhập URL phát video trực tiếp"
-          className="border border-white/10 bg-[#1E1E22] p-5 sm:p-6 space-y-5"
-        >
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <main className="space-y-4 px-4 pt-4">
+          {/* Overview */}
+          <section aria-label="Tổng quan quản trị" className="space-y-3">
             <div>
-              <h2 className="font-display text-lg font-semibold text-white flex items-center gap-2">
-                <Link2 className="h-4 w-4 text-rose-400" aria-hidden="true" />
-                <span>Nhập URL phát video trực tiếp</span>
-              </h2>
-              <p className="mt-0.5 text-xs text-zinc-400">
-                Hỗ trợ liên kết trực tiếp <span className="font-mono text-zinc-300">.m3u8</span> (HLS),{' '}
-                <span className="font-mono text-zinc-300">.mp4</span>, <span className="font-mono text-zinc-300">.webm</span>.
+              <h1 className="font-display text-xl font-bold tracking-tight text-white">
+                Phê duyệt nguồn & URL
+              </h1>
+              <p className="mt-1 text-sm leading-relaxed text-zinc-400">
+                Kiểm duyệt nguồn tích hợp hoặc nhập trực tiếp URL HLS/MP4 để phát thử ngay.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="vercel-card rounded-none border border-white/[0.12] px-3.5 py-2.5">
+                <p className="font-mono text-[11px] text-zinc-400">Tổng nguồn</p>
+                <p className="font-mono text-lg font-semibold text-white tabular-nums">{counts.total}</p>
+              </div>
+              <div className="vercel-card rounded-none border border-amber-500/30 px-3.5 py-2.5">
+                <p className="font-mono text-[11px] text-amber-300">Chờ duyệt</p>
+                <p className="font-mono text-lg font-semibold text-amber-300 tabular-nums">{counts.pending}</p>
+              </div>
+              <div className="vercel-card rounded-none border border-emerald-500/30 px-3.5 py-2.5">
+                <p className="font-mono text-[11px] text-emerald-300">Đã duyệt</p>
+                <p className="font-mono text-lg font-semibold text-emerald-300 tabular-nums">{counts.approved}</p>
+              </div>
+              <div className="vercel-card rounded-none border border-rose-500/30 px-3.5 py-2.5">
+                <p className="font-mono text-[11px] text-rose-300">Từ chối</p>
+                <p className="font-mono text-lg font-semibold text-rose-300 tabular-nums">{counts.rejected}</p>
+              </div>
+            </div>
+          </section>
+
+          {notice && (
+            <div
+              role="status"
+              className={`vercel-gloss flex items-center justify-between gap-2 rounded-none border px-3 py-2.5 text-xs ${
+                notice.type === 'error'
+                  ? 'border-amber-500/40 text-amber-200'
+                  : 'border-white/[0.18] text-white'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                <span>{notice.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Đóng thông báo"
+                className="rounded-none p-1 text-zinc-400 hover:text-white shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Direct Stream URL Player & Publisher */}
+          <section
+            aria-label="Nhập URL phát video trực tiếp"
+            className="vercel-gloss rounded-none border border-white/[0.15] p-4 space-y-4"
+          >
+            <div className="space-y-1">
+              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
+                <Link2 className="h-4 w-4 text-white" aria-hidden="true" />
+                <span>Nhập URL phát video trực tiếp</span>
+              </h2>
+              <p className="font-mono text-[11px] text-zinc-400">
+                Hỗ trợ .m3u8 (HLS), .mp4, .webm
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
               {DIRECT_URL_SAMPLES.map((sample) => (
                 <button
                   key={sample.url}
@@ -379,18 +371,16 @@ export default function AdminApp() {
                     setDirectTitle(sample.title);
                     setDirectCategory(sample.category);
                   }}
-                  className="min-h-[36px] rounded-none border border-white/15 bg-[#161618] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#27272D] whitespace-nowrap"
+                  className="min-h-[34px] rounded-none border border-white/[0.14] bg-black px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-white/40 whitespace-nowrap"
                 >
                   Mẫu: {sample.label}
                 </button>
               ))}
             </div>
-          </div>
 
-          <form onSubmit={handlePlayDirectUrl} className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-              <div className="lg:col-span-5">
-                <label htmlFor="direct-stream-url" className="block text-xs font-medium text-zinc-300 mb-1.5">
+            <form onSubmit={handlePlayDirectUrl} className="space-y-3">
+              <div>
+                <label htmlFor="direct-stream-url" className="block text-xs font-medium text-zinc-300 mb-1">
                   URL luồng phát video *
                 </label>
                 <input
@@ -399,12 +389,12 @@ export default function AdminApp() {
                   value={directUrl}
                   onChange={(e) => setDirectUrl(e.target.value)}
                   placeholder="https://example.com/live/stream.m3u8"
-                  className="min-h-[44px] w-full rounded-none border border-white/15 bg-[#141417] px-3.5 font-mono text-xs sm:text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
+                  className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
                 />
               </div>
 
-              <div className="lg:col-span-3">
-                <label htmlFor="direct-stream-title" className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <div>
+                <label htmlFor="direct-stream-title" className="block text-xs font-medium text-zinc-300 mb-1">
                   Tiêu đề hiển thị
                 </label>
                 <input
@@ -413,79 +403,81 @@ export default function AdminApp() {
                   value={directTitle}
                   onChange={(e) => setDirectTitle(e.target.value)}
                   placeholder="Ví dụ: Luồng sự kiện trực tiếp"
-                  className="min-h-[44px] w-full rounded-none border border-white/15 bg-[#141417] px-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
+                  className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
                 />
               </div>
 
-              <div className="lg:col-span-2">
-                <label htmlFor="direct-stream-category" className="block text-xs font-medium text-zinc-300 mb-1.5">
-                  Thể loại
-                </label>
-                <select
-                  id="direct-stream-category"
-                  value={directCategory}
-                  onChange={(e) => setDirectCategory(e.target.value as Exclude<MediaCategory, 'all'>)}
-                  className="min-h-[44px] w-full rounded-none border border-white/15 bg-[#141417] px-3 text-sm text-zinc-100 focus:border-rose-500 focus:outline-none"
-                >
-                  <option value="cinema">Điện ảnh</option>
-                  <option value="documentary">Tài liệu</option>
-                  <option value="music">Âm nhạc</option>
-                  <option value="sports">Thể thao</option>
-                  <option value="culture">Văn hóa</option>
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="direct-stream-category" className="block text-xs font-medium text-zinc-300 mb-1">
+                    Thể loại
+                  </label>
+                  <select
+                    id="direct-stream-category"
+                    value={directCategory}
+                    onChange={(e) => setDirectCategory(e.target.value as Exclude<MediaCategory, 'all'>)}
+                    className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-xs text-white focus:border-white focus:outline-none"
+                  >
+                    <option value="cinema">Điện ảnh</option>
+                    <option value="documentary">Tài liệu</option>
+                    <option value="music">Âm nhạc</option>
+                    <option value="sports">Thể thao</option>
+                    <option value="culture">Văn hóa</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="direct-stream-resolution" className="block text-xs font-medium text-zinc-300 mb-1">
+                    Độ phân giải
+                  </label>
+                  <select
+                    id="direct-stream-resolution"
+                    value={directResolution}
+                    onChange={(e) => setDirectResolution(e.target.value as StreamQuality)}
+                    className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-xs text-white focus:border-white focus:outline-none"
+                  >
+                    <option value="1080p">1080p</option>
+                    <option value="720p">720p</option>
+                    <option value="480p">480p</option>
+                  </select>
+                </div>
               </div>
 
-              <div className="lg:col-span-2">
-                <label htmlFor="direct-stream-resolution" className="block text-xs font-medium text-zinc-300 mb-1.5">
-                  Độ phân giải
-                </label>
-                <select
-                  id="direct-stream-resolution"
-                  value={directResolution}
-                  onChange={(e) => setDirectResolution(e.target.value as StreamQuality)}
-                  className="min-h-[44px] w-full rounded-none border border-white/15 bg-[#141417] px-3 text-sm text-zinc-100 focus:border-rose-500 focus:outline-none"
+              <div className="space-y-2 pt-1">
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-none bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
                 >
-                  <option value="1080p">1080p</option>
-                  <option value="720p">720p</option>
-                  <option value="480p">480p</option>
-                </select>
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>Phát trực tiếp ngay</span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleAddDirectSource('pending')}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-amber-400" />
+                    <span>Gửi chờ duyệt</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAddDirectSource('approved')}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap"
+                  >
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Duyệt & Xuất bản</span>
+                  </button>
+                </div>
               </div>
-            </div>
+            </form>
+          </section>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="submit"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-none bg-rose-600 px-5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-rose-500 whitespace-nowrap"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                <span>Phát trực tiếp ngay</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleAddDirectSource('pending')}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-none border border-white/15 bg-[#161618] px-4 py-2 text-xs sm:text-sm font-medium text-zinc-100 hover:bg-[#27272D] whitespace-nowrap"
-              >
-                <Plus className="h-4 w-4 text-amber-400" />
-                <span>Gửi chờ phê duyệt</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleAddDirectSource('approved')}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-4 py-2 text-xs sm:text-sm font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap"
-              >
-                <Check className="h-4 w-4 text-emerald-400" />
-                <span>Duyệt & Xuất bản ngay</span>
-              </button>
-            </div>
-          </form>
-        </section>
-
-        {/* Section 2: Moderation & Approval Queue */}
-        <section aria-label="Danh sách phê duyệt nguồn tích hợp" className="space-y-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="relative flex-1 max-w-md">
+          {/* Moderation Queue */}
+          <section aria-label="Danh sách phê duyệt nguồn tích hợp" className="space-y-3">
+            <div className="relative">
               <label htmlFor="admin-source-search" className="sr-only">
                 Tìm kiếm nguồn theo tên hoặc URL
               </label>
@@ -495,12 +487,12 @@ export default function AdminApp() {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm nguồn tích hợp theo tiêu đề, URL..."
-                className="min-h-[44px] w-full rounded-none border border-white/10 bg-[#1E1E22] pl-10 pr-4 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
+                placeholder="Tìm nguồn theo tiêu đề, URL..."
+                className="min-h-[44px] w-full rounded-none border border-white/[0.14] bg-[#080808] pl-10 pr-4 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -512,9 +504,9 @@ export default function AdminApp() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-none border border-white/15 bg-[#1E1E22] px-4 py-2 text-xs sm:text-sm font-medium text-zinc-100 hover:bg-[#27272D] whitespace-nowrap"
+                className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none border border-white/[0.16] px-4 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
               >
-                <Upload className="h-4 w-4 text-rose-400" />
+                <Upload className="h-4 w-4" />
                 <span>Nạp tệp nguồn (JSON / M3U)</span>
               </button>
 
@@ -522,133 +514,133 @@ export default function AdminApp() {
                 <button
                   type="button"
                   onClick={handleApproveAll}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-none bg-emerald-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-500 whitespace-nowrap"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 whitespace-nowrap"
                 >
                   <Check className="h-4 w-4" />
                   <span>Phê duyệt tất cả ({counts.pending})</span>
                 </button>
               )}
             </div>
-          </div>
 
-          <div role="tablist" aria-label="Lọc trạng thái phê duyệt" className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {(
-              [
-                {id: 'all', label: `Tất cả (${counts.total})`},
-                {id: 'pending', label: `Chờ duyệt (${counts.pending})`},
-                {id: 'approved', label: `Đã duyệt (${counts.approved})`},
-                {id: 'rejected', label: `Đã từ chối (${counts.rejected})`},
-              ] as const
-            ).map((tab) => {
-              const active = filterTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setFilterTab(tab.id)}
-                  className={`min-h-[40px] rounded-none px-4 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-zinc-100 text-zinc-950'
-                      : 'bg-[#1E1E22] text-zinc-300 hover:bg-[#27272D] hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {filteredSources.length === 0 ? (
-            <div className="border border-white/10 bg-[#1E1E22] px-6 py-12 text-center">
-              <p className="font-display text-base font-semibold text-zinc-100">
-                Không có nguồn nào trong trạng thái này
-              </p>
-              <p className="mt-1 text-sm text-zinc-400">
-                Bạn có thể nhập URL trực tiếp ở trên hoặc nạp thêm tệp JSON / M3U để kiểm duyệt.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {filteredSources.map((src) => {
-                const badge = STATUS_BADGE[src.status];
-                const tag = inferStreamTag(src.streamUrl);
+            <div role="tablist" aria-label="Lọc trạng thái phê duyệt" className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {(
+                [
+                  {id: 'all', label: `Tất cả (${counts.total})`},
+                  {id: 'pending', label: `Chờ duyệt (${counts.pending})`},
+                  {id: 'approved', label: `Đã duyệt (${counts.approved})`},
+                  {id: 'rejected', label: `Từ chối (${counts.rejected})`},
+                ] as const
+              ).map((tab) => {
+                const active = filterTab === tab.id;
                 return (
-                  <article
-                    key={src.id}
-                    className="flex flex-col justify-between gap-4 rounded-none border border-white/10 bg-[#1E1E22] p-4 sm:p-5"
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setFilterTab(tab.id)}
+                    className={`min-h-[38px] rounded-none border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'border-white bg-white text-black'
+                        : 'border-white/[0.14] bg-[#080808] text-zinc-300 hover:border-white/35 hover:text-white'
+                    }`}
                   >
-                    <div className="space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className={`border px-2.5 py-0.5 font-mono text-[11px] font-medium ${badge.className}`}>
-                          {badge.label}
-                        </span>
-                        <span className="font-mono text-[11px] text-zinc-400">
-                          {tag} · {src.resolution} · {src.origin}
-                        </span>
-                      </div>
-
-                      <div>
-                        <h3 className="font-display text-base font-semibold text-white line-clamp-1">
-                          {src.title}
-                        </h3>
-                        <p className="mt-0.5 text-xs text-zinc-400 line-clamp-2">{src.description}</p>
-                      </div>
-
-                      <div className="border border-white/8 bg-[#141417] px-3 py-2 font-mono text-xs text-zinc-300 truncate" title={src.streamUrl}>
-                        {src.streamUrl}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/8">
-                      <button
-                        type="button"
-                        onClick={() => setActiveVideo(adminSourceToMediaItem(src))}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 whitespace-nowrap"
-                      >
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                        <span>Phát thử</span>
-                      </button>
-
-                      {src.status !== 'approved' && (
-                        <button
-                          type="button"
-                          onClick={() => handleApprove(src)}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-600/35 whitespace-nowrap"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          <span>Phê duyệt</span>
-                        </button>
-                      )}
-
-                      {src.status !== 'rejected' && (
-                        <button
-                          type="button"
-                          onClick={() => handleReject(src)}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none border border-white/15 bg-[#161618] px-3.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#27272D] whitespace-nowrap"
-                        >
-                          <XCircle className="h-3.5 w-3.5 text-rose-400" />
-                          <span>Từ chối</span>
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(src)}
-                        aria-label={`Xóa nguồn ${src.title}`}
-                        className="ml-auto inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/10 bg-[#161618] px-2.5 text-zinc-400 hover:bg-rose-950/50 hover:text-rose-300"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </article>
+                    {tab.label}
+                  </button>
                 );
               })}
             </div>
-          )}
-        </section>
-      </main>
+
+            {filteredSources.length === 0 ? (
+              <div className="vercel-gloss rounded-none border border-white/[0.14] px-4 py-10 text-center">
+                <p className="font-display text-base font-semibold text-white">
+                  Không có nguồn nào trong trạng thái này
+                </p>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Nhập URL trực tiếp ở trên hoặc nạp thêm tệp JSON / M3U.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4">
+                {filteredSources.map((src) => {
+                  const badge = STATUS_BADGE[src.status];
+                  const tag = inferStreamTag(src.streamUrl);
+                  return (
+                    <article
+                      key={src.id}
+                      className="vercel-card flex flex-col justify-between gap-3 rounded-none border border-white/[0.14] p-4"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className={`border px-2 py-0.5 font-mono text-[11px] font-medium ${badge.className}`}>
+                            {badge.label}
+                          </span>
+                          <span className="font-mono text-[11px] text-zinc-400">
+                            {tag} · {src.resolution}
+                          </span>
+                        </div>
+
+                        <div>
+                          <h3 className="font-display text-base font-semibold text-white line-clamp-1">
+                            {src.title}
+                          </h3>
+                          <p className="mt-0.5 text-xs text-zinc-400 line-clamp-2">{src.description}</p>
+                        </div>
+
+                        <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
+                          {src.streamUrl}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.1]">
+                        <button
+                          type="button"
+                          onClick={() => setActiveVideo(adminSourceToMediaItem(src))}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none bg-white px-3 py-1.5 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          <span>Phát thử</span>
+                        </button>
+
+                        {src.status !== 'approved' && (
+                          <button
+                            type="button"
+                            onClick={() => handleApprove(src)}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-600/35 whitespace-nowrap"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            <span>Phê duyệt</span>
+                          </button>
+                        )}
+
+                        {src.status !== 'rejected' && (
+                          <button
+                            type="button"
+                            onClick={() => handleReject(src)}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/35 whitespace-nowrap"
+                          >
+                            <XCircle className="h-3.5 w-3.5 text-rose-400" />
+                            <span>Từ chối</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(src)}
+                          aria-label={`Xóa nguồn ${src.title}`}
+                          className="ml-auto inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </main>
+      </div>
 
       {activeVideo && (
         <VideoPlayerModal

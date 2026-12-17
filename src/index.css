@@ -8,10 +8,17 @@
 
 @layer base {
   html {
-    background-color: #161618;
-    color: #f4f4f5;
+    background-color: #000000;
+    color: #ededed;
     font-family: var(--font-sans);
+    font-size: 16px;
     scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #000000;
+    color: #ededed;
+    font-size: 16px;
   }
 
   h1, h2, h3, .font-display {
@@ -27,10 +34,28 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Vercel-style glossy obsidian surface with crisp top specular edge */
+.vercel-gloss {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(18, 18, 20, 0.94) 24%, #060606 100%);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16), 0 12px 32px rgba(0, 0, 0, 0.75);
+}
+
+.vercel-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, #09090b 38%, #030303 100%);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+}
+
+.vercel-bar {
+  background: rgba(0, 0, 0, 0.86);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: inset 0 -1px 0 0 rgba(255, 255, 255, 0.1);
+}
+
 @keyframes tabPanelEnter {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -50,7 +75,7 @@
 @keyframes modalPanelIn {
   from {
     opacity: 0;
-    transform: translateY(20px) scale(0.975);
+    transform: translateY(16px) scale(0.98);
   }
   to {
     opacity: 1;
@@ -59,15 +84,15 @@
 }
 
 .animate-tab-enter {
-  animation: tabPanelEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: tabPanelEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-modal-backdrop-in {
-  animation: modalBackdropIn 200ms ease-out both;
+  animation: modalBackdropIn 180ms ease-out both;
 }
 
 .animate-modal-panel-in {
-  animation: modalPanelIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modalPanelIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -21,6 +21,7 @@ import {
   formatCompactViews,
   formatDuration,
 } from '../utils/mediaCatalog';
+import {resolveAppUrl} from '../utils/assetUrl';
 
 interface VideoPlayerModalProps {
   item: MediaItem;
@@ -94,7 +95,6 @@ export function VideoPlayerModal({
     setCopiedUrl(false);
   }, [item.id, item.resolution, retryToken]);
 
-  // Real HLS / MP4 stream attachment for live M3U channels and imported VOD streamUrl items
   useEffect(() => {
     if (!isStreamable || !item.streamUrl) {
       return;
@@ -253,7 +253,6 @@ export function VideoPlayerModal({
     videoRef.current.muted = isMuted;
   }, [isStreamable, isMuted]);
 
-  // Simulated timer for preview items without streamUrl
   useEffect(() => {
     if (isStreamable || !isPlaying) {
       return;
@@ -378,40 +377,40 @@ export function VideoPlayerModal({
           requestClose();
         }
       }}
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-6 overflow-y-auto transition-opacity duration-200 ease-out ${
+      className={`fixed inset-0 z-50 flex items-end justify-center bg-black/90 backdrop-blur-md transition-opacity duration-200 ease-out ${
         isClosing ? 'opacity-0' : 'animate-modal-backdrop-in opacity-100'
       }`}
     >
       <div
-        className={`w-full max-w-5xl rounded-none border border-white/10 bg-[#1B1B1F] shadow-2xl overflow-hidden max-h-[95vh] flex flex-col transition-[transform,opacity] duration-200 ease-in ${
+        className={`vercel-gloss w-full max-w-[420px] rounded-none border-x border-t border-white/[0.16] shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col transition-[transform,opacity] duration-200 ease-in ${
           isClosing
-            ? 'translate-y-4 scale-[0.975] opacity-0'
+            ? 'translate-y-4 scale-[0.98] opacity-0'
             : 'animate-modal-panel-in translate-y-0 scale-100 opacity-100'
         }`}
       >
         {/* Top bar */}
-        <div className="flex items-center justify-between gap-4 border-b border-white/8 px-4 py-3 sm:px-6">
+        <div className="flex items-center justify-between gap-3 border-b border-white/[0.1] px-4 py-3">
           <div className="min-w-0">
-            <h2 id="player-modal-title" className="font-display text-base sm:text-lg font-semibold text-white truncate">
+            <h2 id="player-modal-title" className="font-display text-base font-semibold text-white truncate">
               {item.title}
             </h2>
-            <p className="text-xs text-zinc-400 truncate">
+            <p className="font-mono text-[11px] text-zinc-400 truncate">
               {isLiveStream
                 ? `${item.groupTitle ?? item.categoryLabel} · ${item.hlsTag}`
-                : `${item.categoryLabel} · ${item.director} · ${formatCompactViews(item.views)}`}
+                : `${item.categoryLabel} · ${formatCompactViews(item.views)}`}
             </p>
           </div>
           <button
             type="button"
             onClick={requestClose}
             aria-label="Đóng trình phát"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-rose-500 shrink-0"
+            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.12] bg-black text-zinc-300 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white shrink-0"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="overflow-y-auto p-4 sm:p-6 space-y-6">
+        <div className="overflow-y-auto p-4 space-y-4">
           {/* Video viewport */}
           <div
             ref={viewportRef}
@@ -419,13 +418,13 @@ export function VideoPlayerModal({
             className={
               isFullscreen
                 ? 'fixed inset-0 z-[55] flex flex-col bg-black'
-                : 'overflow-hidden rounded-none border border-white/10 bg-black'
+                : 'overflow-hidden rounded-none border border-white/[0.14] bg-black'
             }
           >
             {isFullscreen && (
-              <div className="flex shrink-0 items-center justify-between gap-4 border-b border-white/10 bg-[#141417]/95 px-4 py-2.5 sm:px-6">
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.12] bg-black/95 px-4 py-2.5">
                 <div className="min-w-0">
-                  <p className="font-display text-sm sm:text-base font-semibold text-white truncate">
+                  <p className="font-display text-sm font-semibold text-white truncate">
                     {item.title}
                   </p>
                 </div>
@@ -433,7 +432,7 @@ export function VideoPlayerModal({
                   type="button"
                   onClick={handleExitFullscreen}
                   aria-label="Thoát phóng to màn hình"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none border border-white/15 bg-white/10 px-3 text-xs font-medium text-zinc-100 hover:bg-white/20 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none border border-white/[0.18] bg-black px-3 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap shrink-0"
                 >
                   <Minimize2 className="h-4 w-4" />
                   <span>Thu nhỏ</span>
@@ -445,7 +444,7 @@ export function VideoPlayerModal({
               className={
                 isFullscreen
                   ? 'relative flex-1 min-h-0 w-full overflow-hidden bg-black flex items-center justify-center'
-                  : 'relative aspect-video w-full overflow-hidden'
+                  : 'relative aspect-video w-full overflow-hidden bg-black'
               }
             >
               {isStreamable ? (
@@ -458,41 +457,41 @@ export function VideoPlayerModal({
                   />
 
                   {liveStatus === 'connecting' && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#121215]/90 px-6 text-center">
-                      <RefreshCw className="h-7 w-7 animate-spin text-rose-500" aria-hidden="true" />
-                      <p className="text-sm font-medium text-zinc-200">
-                        Đang kết nối luồng phát {item.hlsTag}...
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/90 px-4 text-center">
+                      <RefreshCw className="h-6 w-6 animate-spin text-white" aria-hidden="true" />
+                      <p className="font-mono text-xs text-zinc-300">
+                        Đang kết nối luồng {item.hlsTag}...
                       </p>
                     </div>
                   )}
 
                   {liveStatus === 'error' && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#121215]/95 px-6 text-center">
-                      <AlertCircle className="h-8 w-8 text-amber-400" aria-hidden="true" />
-                      <div className="max-w-lg space-y-1.5">
-                        <p className="font-display text-base font-semibold text-white">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/95 px-4 text-center">
+                      <AlertCircle className="h-6 w-6 text-amber-400" aria-hidden="true" />
+                      <div className="space-y-1">
+                        <p className="font-display text-sm font-semibold text-white">
                           Luồng phát bị hạn chế trên trình duyệt
                         </p>
-                        <p className="text-xs sm:text-sm leading-relaxed text-zinc-300">
+                        <p className="text-xs leading-relaxed text-zinc-400 line-clamp-3">
                           {liveErrorMessage}
                         </p>
                       </div>
-                      <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <div className="flex flex-wrap items-center justify-center gap-2">
                         <button
                           type="button"
                           onClick={() => setRetryToken((prev) => prev + 1)}
-                          className="inline-flex min-h-[44px] items-center gap-2 rounded-none bg-rose-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-rose-500 whitespace-nowrap"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
                         >
-                          <RefreshCw className="h-4 w-4" />
+                          <RefreshCw className="h-3.5 w-3.5" />
                           <span>Thử lại</span>
                         </button>
                         <button
                           type="button"
                           onClick={handleCopyStreamUrl}
-                          className="inline-flex min-h-[44px] items-center gap-2 rounded-none border border-white/15 bg-white/10 px-4 py-2 text-xs sm:text-sm font-medium text-zinc-100 hover:bg-white/15 whitespace-nowrap"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none border border-white/[0.18] bg-black px-3.5 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
                         >
-                          {copiedUrl ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-                          <span>{copiedUrl ? 'Đã sao chép URL' : 'Sao chép URL luồng'}</span>
+                          {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                          <span>{copiedUrl ? 'Đã sao chép' : 'Sao chép URL'}</span>
                         </button>
                       </div>
                     </div>
@@ -502,7 +501,7 @@ export function VideoPlayerModal({
                 <>
                   {showImage ? (
                     <img
-                      src={item.thumbnail!}
+                      src={resolveAppUrl(item.thumbnail!)}
                       alt={item.title}
                       referrerPolicy="no-referrer"
                       onError={() => setImgFailed(true)}
@@ -511,32 +510,32 @@ export function VideoPlayerModal({
                       }`}
                     />
                   ) : (
-                    <div className={`h-full w-full bg-gradient-to-br ${item.accentGradient}`} />
+                    <div className="h-full w-full bg-gradient-to-b from-white/[0.06] to-black" />
                   )}
 
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/30"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/30"
                   />
 
                   <button
                     type="button"
                     onClick={handleTogglePlay}
                     aria-label={isPlaying ? 'Tạm dừng phát' : 'Tiếp tục phát'}
-                    className="absolute inset-0 flex items-center justify-center rounded-none focus-visible:outline-2 focus-visible:outline-rose-400"
+                    className="absolute inset-0 flex items-center justify-center rounded-none focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {!isPlaying && (
-                      <span className="flex h-16 w-16 items-center justify-center rounded-none bg-rose-600/95 text-white shadow-xl">
-                        <Play className="h-7 w-7 fill-current translate-x-0.5" />
+                      <span className="flex h-14 w-14 items-center justify-center rounded-none bg-white text-black shadow-xl">
+                        <Play className="h-6 w-6 fill-current translate-x-0.5" />
                       </span>
                     )}
                   </button>
                 </>
               )}
 
-              <div className="pointer-events-none absolute left-3 top-3 rounded-none bg-black/75 px-2.5 py-1 font-mono text-xs text-zinc-200">
+              <div className="pointer-events-none absolute left-2.5 top-2.5 rounded-none border border-white/[0.14] bg-black/85 px-2 py-0.5 font-mono text-[10px] text-zinc-200">
                 {isLiveStream
-                  ? `TRỰC TIẾP · ${item.hlsTag}`
+                  ? `LIVE · ${item.hlsTag}`
                   : isStreamable
                     ? `VOD · ${item.hlsTag}`
                     : `HLS · ${quality} · ${speed}x`}
@@ -544,7 +543,7 @@ export function VideoPlayerModal({
             </div>
 
             {/* Player Controls */}
-            <div className={`space-y-3 bg-[#141417] px-4 py-3 ${isFullscreen ? 'shrink-0 border-t border-white/10 sm:px-6' : ''}`}>
+            <div className={`space-y-3 border-t border-white/[0.1] bg-[#060606] px-3 py-3 ${isFullscreen ? 'shrink-0' : ''}`}>
               {!isStreamable && (
                 <div className="flex items-center gap-3">
                   <label htmlFor="video-seek" className="sr-only">
@@ -557,18 +556,18 @@ export function VideoPlayerModal({
                     max={item.durationSec}
                     value={Math.floor(currentSec)}
                     onChange={(e) => setCurrentSec(Number(e.target.value))}
-                    className="h-1.5 w-full cursor-pointer accent-rose-500"
+                    className="h-1 w-full cursor-pointer accent-white"
                   />
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={handleTogglePlay}
                     aria-label={isPlaying ? 'Tạm dừng' : 'Phát'}
-                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none bg-rose-600 text-white hover:bg-rose-500 focus-visible:outline-2 focus-visible:outline-rose-400"
+                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none bg-white text-black hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
                   </button>
@@ -577,49 +576,49 @@ export function VideoPlayerModal({
                     type="button"
                     onClick={() => setIsMuted((prev) => !prev)}
                     aria-label={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none border border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-rose-400"
+                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                   </button>
 
                   {isLiveStream ? (
-                    <span className="ml-1 inline-flex items-center gap-1.5 font-mono text-xs text-rose-400">
-                      <span className="h-2 w-2 rounded-full bg-rose-500" aria-hidden="true" />
+                    <span className="ml-1 inline-flex items-center gap-1.5 font-mono text-[11px] text-white">
+                      <span className="h-2 w-2 rounded-none bg-rose-500" aria-hidden="true" />
                       LIVE
                     </span>
                   ) : isStreamable ? (
-                    <span className="ml-1 font-mono text-xs text-zinc-300 tabular-nums">
+                    <span className="ml-1 font-mono text-[11px] text-zinc-300 tabular-nums">
                       {formatDuration(item.durationSec)}
                     </span>
                   ) : (
-                    <span className="ml-1 font-mono text-xs text-zinc-300 tabular-nums">
+                    <span className="ml-1 font-mono text-[11px] text-zinc-300 tabular-nums">
                       {formatDuration(currentSec)} / {formatDuration(item.durationSec)}
                     </span>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {isStreamable ? (
                     <button
                       type="button"
                       onClick={handleCopyStreamUrl}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-none border border-white/10 bg-white/5 px-3 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none border border-white/[0.14] bg-black px-2.5 text-xs font-medium text-zinc-200 hover:border-white/35 hover:text-white whitespace-nowrap"
                     >
                       {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                      <span>{copiedUrl ? 'Đã sao chép' : 'Sao chép M3U8'}</span>
+                      <span>{copiedUrl ? 'Đã sao chép' : 'URL'}</span>
                     </button>
                   ) : (
                     <>
-                      <div className="flex items-center rounded-none border border-white/10 bg-black/40 p-1" role="group" aria-label="Chất lượng luồng phát">
+                      <div className="flex items-center rounded-none border border-white/[0.14] bg-black" role="group" aria-label="Chất lượng luồng phát">
                         {QUALITIES.map((q) => (
                           <button
                             key={q}
                             type="button"
                             onClick={() => setQuality(q)}
-                            className={`min-h-[36px] rounded-none px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                            className={`min-h-[38px] rounded-none px-2 font-mono text-[11px] font-medium transition-colors whitespace-nowrap ${
                               quality === q
-                                ? 'bg-rose-600 text-white'
-                                : 'text-zinc-400 hover:text-zinc-100'
+                                ? 'bg-white text-black'
+                                : 'text-zinc-400 hover:text-white'
                             }`}
                           >
                             {q}
@@ -634,7 +633,7 @@ export function VideoPlayerModal({
                           setSpeed(SPEEDS[nextIdx]);
                         }}
                         aria-label="Đổi tốc độ phát"
-                        className="min-h-[44px] rounded-none border border-white/10 bg-white/5 px-3 font-mono text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap"
+                        className="min-h-[40px] rounded-none border border-white/[0.14] bg-black px-2.5 font-mono text-[11px] font-medium text-zinc-200 hover:border-white/35 hover:text-white whitespace-nowrap"
                       >
                         {speed}x
                       </button>
@@ -647,18 +646,17 @@ export function VideoPlayerModal({
                     aria-pressed={isFullscreen}
                     aria-label={isFullscreen ? 'Thu nhỏ màn hình' : 'Phóng to màn hình'}
                     title={isFullscreen ? 'Thu nhỏ màn hình (F)' : 'Phóng to màn hình (F)'}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-none border border-white/10 bg-white/5 px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-rose-400 whitespace-nowrap"
+                    className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-                    <span className="hidden sm:inline">{isFullscreen ? 'Thu nhỏ' : 'Phóng to'}</span>
                   </button>
                 </div>
               </div>
 
               {!isStreamable && (
-                <div className="h-0.5 w-full overflow-hidden rounded-full bg-white/10" aria-hidden="true">
+                <div className="h-[2px] w-full overflow-hidden rounded-none bg-white/10" aria-hidden="true">
                   <div
-                    className="h-full bg-rose-500 transition-all duration-300"
+                    className="h-full bg-white transition-all duration-300"
                     style={{width: `${progressPct}%`}}
                   />
                 </div>
@@ -667,29 +665,29 @@ export function VideoPlayerModal({
           </div>
 
           {/* Info + actions */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="max-w-2xl space-y-1.5">
+          <div className="space-y-3">
+            <div className="space-y-1">
               <p className="text-sm leading-relaxed text-zinc-300">{item.description}</p>
-              <p className="text-xs text-zinc-400">
+              <p className="font-mono text-[11px] text-zinc-400">
                 {isLiveStream
-                  ? `Nhóm kênh: ${item.groupTitle ?? item.categoryLabel} · Giao thức ${item.hlsTag}`
-                  : `Năm phát hành ${item.year} · Chuẩn phát ${item.hlsTag}`}
+                  ? `${item.groupTitle ?? item.categoryLabel} · ${item.hlsTag}`
+                  : `${item.year} · ${item.hlsTag}`}
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => onToggleSave(item.id)}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-none border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-zinc-100 hover:bg-white/10 whitespace-nowrap"
+                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
               >
-                <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-rose-500 text-rose-500' : ''}`} />
+                <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-white text-white' : 'text-zinc-300'}`} />
                 <span>{isSaved ? 'Đã lưu' : isLiveStream ? 'Lưu kênh' : 'Lưu video'}</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenShare}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-none border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-zinc-100 hover:bg-white/10 whitespace-nowrap"
+                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
               >
                 <Share2 className="h-4 w-4" />
                 <span>Chia sẻ</span>
@@ -697,24 +695,24 @@ export function VideoPlayerModal({
             </div>
           </div>
 
-          {/* Up Next */}
+          {/* Up Next (strictly single-column mobile portrait list) */}
           {upNext.length > 0 && (
-            <div className="space-y-3 border-t border-white/8 pt-4">
-              <h3 className="font-display text-sm font-semibold text-zinc-200">
-                {isLiveStream ? 'Kênh phát cùng nhóm' : 'Đề xuất tiếp theo'}
+            <div className="space-y-3 border-t border-white/[0.1] pt-4">
+              <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                {isLiveStream ? 'Kênh cùng nhóm' : 'Tiếp theo'}
               </h3>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2.5">
                 {upNext.map((nextItem) => (
                   <button
                     key={nextItem.id}
                     type="button"
                     onClick={() => onSelectVideo(nextItem)}
-                    className="flex items-center gap-3 rounded-none border border-white/8 bg-[#161618] p-2.5 text-left transition-colors hover:border-white/15 hover:bg-[#222228]"
+                    className="vercel-card flex items-center gap-3 rounded-none border border-white/[0.1] p-2 text-left transition-colors hover:border-white/35"
                   >
                     <UpNextThumb item={nextItem} />
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-zinc-100 truncate">{nextItem.title}</p>
-                      <p className="mt-0.5 font-mono text-xs text-zinc-400 tabular-nums truncate">
+                      <p className="text-sm font-medium text-white truncate">{nextItem.title}</p>
+                      <p className="mt-0.5 font-mono text-[11px] text-zinc-400 tabular-nums truncate">
                         {nextItem.isLive
                           ? `${nextItem.groupTitle ?? 'Trực tiếp'} · LIVE`
                           : `${nextItem.categoryLabel} · ${formatDuration(nextItem.durationSec)}`}
@@ -736,20 +734,20 @@ function UpNextThumb({item}: {item: MediaItem}) {
 
   if (item.thumbnail && !failed) {
     return (
-      <div className="flex h-14 w-24 shrink-0 items-center justify-center overflow-hidden rounded-none bg-zinc-900">
+      <div className="flex h-16 w-11 shrink-0 items-center justify-center overflow-hidden rounded-none border border-white/[0.1] bg-black">
         <img
-          src={item.thumbnail}
+          src={resolveAppUrl(item.thumbnail)}
           alt={item.title}
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
-          className={`h-full w-full ${item.isLive ? 'object-contain bg-[#90909A]/90 p-1.5' : 'object-cover'}`}
+          className={`h-full w-full ${item.isLive ? 'object-contain bg-[#90909A]/90 p-1' : 'object-cover'}`}
         />
       </div>
     );
   }
 
   return (
-    <div className={`flex h-14 w-24 shrink-0 items-center justify-center overflow-hidden rounded-none bg-gradient-to-br ${item.accentGradient}`}>
+    <div className="flex h-16 w-11 shrink-0 items-center justify-center overflow-hidden rounded-none border border-white/[0.1] bg-black">
       <span className="font-mono text-[10px] text-zinc-400">
         {item.isLive ? 'LIVE' : 'VOD'}
       </span>

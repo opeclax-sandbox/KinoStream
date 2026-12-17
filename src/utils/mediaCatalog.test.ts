@@ -8,6 +8,7 @@ import {
   formatSharePayload,
   toggleSavedId,
 } from './mediaCatalog';
+import {resolveAppUrl} from './assetUrl';
 
 test('formatDuration formats mm:ss and hh:mm:ss accurately', () => {
   assert.equal(formatDuration(0), '00:00');
@@ -67,4 +68,15 @@ test('formatSharePayload normalizes invite code and includes video id when prese
 
   const videoShare = formatSharePayload('kino-8829', 'tokyo-lantern-rain');
   assert.equal(videoShare.url, 'https://kinostream.app/watch/tokyo-lantern-rain?ref=KINO-8829');
+});
+
+test('resolveAppUrl prefixes root-relative paths with GitHub Pages base path cleanly', () => {
+  assert.equal(resolveAppUrl('/admin.html', '/'), '/admin.html');
+  assert.equal(resolveAppUrl('/admin.html', '/KinoStream/'), '/KinoStream/admin.html');
+  assert.equal(resolveAppUrl('/', '/KinoStream'), '/KinoStream/');
+  assert.equal(
+    resolveAppUrl('/assets/aistudio/playlist_cd52d4d2.m3u', '/KinoStream/'),
+    '/KinoStream/assets/aistudio/playlist_cd52d4d2.m3u'
+  );
+  assert.equal(resolveAppUrl('https://example.com/live.m3u8', '/KinoStream/'), 'https://example.com/live.m3u8');
 });

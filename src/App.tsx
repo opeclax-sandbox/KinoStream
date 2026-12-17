@@ -40,13 +40,14 @@ import {
   filterM3uChannels,
   parseM3uPlaylist,
 } from './utils/m3uParser';
+import {resolveAppUrl} from './utils/assetUrl';
 
 type NavTab = 'discover' | 'live' | 'categories' | 'saved';
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const CUSTOM_CATALOG_STORAGE_KEY = 'kinostream_custom_catalog_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
-const PLAYLIST_ASSET_URL = '/assets/aistudio/playlist_cd52d4d2.m3u';
+const PLAYLIST_ASSET_URL = resolveAppUrl('/assets/aistudio/playlist_cd52d4d2.m3u');
 
 function channelToMediaItem(ch: M3uChannel): MediaItem {
   return {
@@ -63,7 +64,7 @@ function channelToMediaItem(ch: M3uChannel): MediaItem {
     hlsTag: `${ch.protocol} ${ch.isHttps ? 'HTTPS' : 'HTTP'}`,
     director: ch.group,
     thumbnail: ch.logoUrl,
-    accentGradient: 'from-rose-950/70 via-[#1e1e22] to-[#161618]',
+    accentGradient: 'from-white/[0.06] via-[#09090b] to-black',
     isLive: true,
     streamUrl: ch.streamUrl,
     groupTitle: ch.groupLabel,
@@ -404,689 +405,588 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#161618] text-zinc-100 pb-24 lg:pb-12">
-      {/* Top Navigation Bar (3-zone contract) */}
-      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#161618]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 sm:h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
-          <a
-            href="#main-content"
-            onClick={(e) => {
-              e.preventDefault();
-              handleSelectNavTab('discover');
-              setQuery('');
-            }}
-            className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-          >
-            KinoStream
-          </a>
-
-          <nav aria-label="Điều hướng chính" className="hidden md:flex items-center gap-6 text-sm font-medium">
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('discover')}
-              className={`relative py-1 transition-colors duration-200 whitespace-nowrap shrink-0 ${
-                activeTab === 'discover' && category === 'all'
-                  ? 'text-white'
-                  : 'text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              <span>Khám phá</span>
-              <span
-                aria-hidden="true"
-                className={`absolute inset-x-0 -bottom-1 h-0.5 rounded-none bg-rose-500 transition-transform duration-200 ease-out origin-center ${
-                  activeTab === 'discover' && category === 'all' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('live')}
-              className={`relative inline-flex items-center gap-1.5 py-1 transition-colors duration-200 whitespace-nowrap shrink-0 ${
-                activeTab === 'live'
-                  ? 'text-white'
-                  : 'text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              <span>Truyền hình M3U</span>
-              {liveChannels.length > 0 && (
-                <span className="font-mono text-xs text-rose-400 tabular-nums">
-                  {liveChannels.length}
-                </span>
-              )}
-              <span
-                aria-hidden="true"
-                className={`absolute inset-x-0 -bottom-1 h-0.5 rounded-none bg-rose-500 transition-transform duration-200 ease-out origin-center ${
-                  activeTab === 'live' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('discover');
-                setCategory('cinema');
-              }}
-              className={`relative py-1 transition-colors duration-200 whitespace-nowrap shrink-0 ${
-                activeTab === 'discover' && category === 'cinema'
-                  ? 'text-white'
-                  : 'text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              <span>Điện ảnh</span>
-              <span
-                aria-hidden="true"
-                className={`absolute inset-x-0 -bottom-1 h-0.5 rounded-none bg-rose-500 transition-transform duration-200 ease-out origin-center ${
-                  activeTab === 'discover' && category === 'cinema' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('discover');
-                setCategory('documentary');
-              }}
-              className={`relative py-1 transition-colors duration-200 whitespace-nowrap shrink-0 ${
-                activeTab === 'discover' && category === 'documentary'
-                  ? 'text-white'
-                  : 'text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              <span>Tài liệu</span>
-              <span
-                aria-hidden="true"
-                className={`absolute inset-x-0 -bottom-1 h-0.5 rounded-none bg-rose-500 transition-transform duration-200 ease-out origin-center ${
-                  activeTab === 'discover' && category === 'documentary' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('saved')}
-              className={`relative py-1 transition-colors duration-200 whitespace-nowrap shrink-0 ${
-                activeTab === 'saved'
-                  ? 'text-white'
-                  : 'text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              <span>Đã lưu ({savedIds.length})</span>
-              <span
-                aria-hidden="true"
-                className={`absolute inset-x-0 -bottom-1 h-0.5 rounded-none bg-rose-500 transition-transform duration-200 ease-out origin-center ${
-                  activeTab === 'saved' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-2 shrink-0">
+    <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
+      {/* Strictly Mobile-Portrait Shell (max-w-[420px], 16px rhythm, no PC layout) */}
+      <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-20">
+        {/* Compact Sticky Top Bar (48px) */}
+        <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
+          <div className="flex h-12 items-center justify-between gap-3 px-4">
             <a
-              href="/admin.html"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none border border-white/15 bg-[#1E1E22] px-3 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:bg-[#27272D] hover:text-white whitespace-nowrap shrink-0"
+              href="#main-content"
+              onClick={(e) => {
+                e.preventDefault();
+                handleSelectNavTab('discover');
+                setQuery('');
+              }}
+              className="inline-flex items-center gap-2 font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0"
             >
-              <ShieldCheck className="h-4 w-4 text-rose-400" />
-              <span>Quản trị</span>
+              <svg viewBox="0 0 16 14" className="h-3.5 w-3.5 fill-white" aria-hidden="true">
+                <polygon points="8,0 16,14 0,14" />
+              </svg>
+              <span>KinoStream</span>
             </a>
-            <button
-              type="button"
-              onClick={handleOpenShareWidget}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-none bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-500 whitespace-nowrap shrink-0"
-            >
-              <QrCode className="h-4 w-4" />
-              <span>Mã QR</span>
-            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={resolveAppUrl('/admin.html')}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-white" />
+                <span>Quản trị</span>
+              </a>
+              <button
+                type="button"
+                onClick={handleOpenShareWidget}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none bg-white px-2.5 py-1 text-xs font-semibold text-black transition-colors hover:bg-zinc-200 whitespace-nowrap shrink-0"
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                <span>Mã QR</span>
+              </button>
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main id="main-content" className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 sm:pt-7 lg:px-8">
-        <div
-          key={activeTab === 'discover' ? `discover-${category}` : activeTab}
-          className="space-y-8 animate-tab-enter"
-        >
-        {activeTab === 'live' ? (
-          <>
-            {/* Live IPTV M3U Workspace */}
-            <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                    Truyền hình & Luồng phát M3U
-                  </h1>
-                  <p className="mt-1 text-sm text-zinc-400">
-                    Nguồn danh sách phát: <span className="font-mono text-zinc-200">{playlistSourceLabel}</span>
-                  </p>
-                </div>
+        <main id="main-content" className="px-4 pt-4">
+          <div
+            key={activeTab === 'discover' ? `discover-${category}` : activeTab}
+            className="space-y-4 animate-tab-enter"
+          >
+            {activeTab === 'live' ? (
+              <>
+                {/* Live IPTV M3U Workspace */}
+                <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
+                  <div className="space-y-1">
+                    <h1 className="font-display text-xl font-bold tracking-tight text-white">
+                      Truyền hình M3U
+                    </h1>
+                    <p className="font-mono text-xs text-zinc-400">
+                      Nguồn: <span className="text-zinc-200">{playlistSourceLabel}</span> ·{' '}
+                      <span className="tabular-nums">
+                        {visibleLiveChannels.length}/{liveChannels.length} kênh
+                      </span>
+                    </p>
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".m3u,.m3u8,text/plain"
-                    onChange={handleImportM3uFile}
-                    className="sr-only"
-                    aria-label="Chọn tệp M3U từ thiết bị"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-none border border-white/10 bg-[#1E1E22] px-4 py-2 text-xs sm:text-sm font-medium text-zinc-100 hover:bg-[#27272D] whitespace-nowrap"
-                  >
-                    <Upload className="h-4 w-4 text-rose-400" />
-                    <span>Nạp tệp M3U</span>
-                  </button>
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".m3u,.m3u8,text/plain"
+                      onChange={handleImportM3uFile}
+                      className="sr-only"
+                      aria-label="Chọn tệp M3U từ thiết bị"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.14] px-2.5 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Nạp M3U</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    aria-expanded={pasteM3uOpen}
-                    onClick={() => setPasteM3uOpen((prev) => !prev)}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-none border border-white/10 bg-[#1E1E22] px-4 py-2 text-xs sm:text-sm font-medium text-zinc-100 hover:bg-[#27272D] whitespace-nowrap"
-                  >
-                    <ClipboardPaste className="h-4 w-4 text-zinc-300" />
-                    <span>Dán M3U</span>
-                  </button>
+                    <button
+                      type="button"
+                      aria-expanded={pasteM3uOpen}
+                      onClick={() => setPasteM3uOpen((prev) => !prev)}
+                      className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.14] px-2.5 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+                    >
+                      <ClipboardPaste className="h-3.5 w-3.5" />
+                      <span>Dán M3U</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    aria-pressed={liveHttpsOnly}
-                    onClick={() => setLiveHttpsOnly((prev) => !prev)}
-                    className={`min-h-[44px] rounded-none border px-4 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
-                      liveHttpsOnly
-                        ? 'border-rose-500/60 bg-rose-600/20 text-rose-200'
-                        : 'border-white/10 bg-[#1E1E22] text-zinc-300 hover:bg-[#27272D]'
-                    }`}
-                  >
-                    Chỉ kênh HTTPS
-                  </button>
-                </div>
-              </div>
+                    <button
+                      type="button"
+                      aria-pressed={liveHttpsOnly}
+                      onClick={() => setLiveHttpsOnly((prev) => !prev)}
+                      className={`min-h-[42px] rounded-none border px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                        liveHttpsOnly
+                          ? 'border-white bg-white text-black'
+                          : 'vercel-card border-white/[0.14] text-zinc-200 hover:border-white/40'
+                      }`}
+                    >
+                      HTTPS
+                    </button>
+                  </div>
 
-              {pasteM3uOpen && (
-                <div className="rounded-2xl border border-white/10 bg-[#1E1E22] p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="m3u-paste-box" className="text-sm font-medium text-zinc-200">
-                      Dán nội dung #EXTM3U trực tiếp
+                  {pasteM3uOpen && (
+                    <div className="vercel-gloss rounded-none border border-white/[0.16] p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="m3u-paste-box" className="text-xs font-medium text-zinc-200">
+                          Dán nội dung #EXTM3U
+                        </label>
+                        {playlistSourceLabel !== 'playlist.m3u' && (
+                          <button
+                            type="button"
+                            onClick={loadDefaultPlaylist}
+                            className="inline-flex items-center gap-1 rounded-none text-xs text-zinc-300 hover:text-white whitespace-nowrap"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>Khôi phục</span>
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        id="m3u-paste-box"
+                        rows={4}
+                        value={pasteM3uText}
+                        onChange={(e) => setPasteM3uText(e.target.value)}
+                        placeholder={'#EXTM3U\n#EXTINF:-1 group-title="Thể thao",Kênh Demo\nhttps://example.com/live.m3u8'}
+                        className="w-full rounded-none border border-white/[0.14] bg-black p-3 font-mono text-xs text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPasteM3uOpen(false)}
+                          className="min-h-[40px] rounded-none border border-white/[0.16] bg-black text-xs font-medium text-zinc-300 hover:text-white"
+                        >
+                          Đóng
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleApplyPastedM3u}
+                          className="min-h-[40px] rounded-none bg-white text-xs font-semibold text-black hover:bg-zinc-200"
+                        >
+                          Áp dụng
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="relative">
+                    <label htmlFor="live-search" className="sr-only">
+                      Tìm kiếm kênh truyền hình hoặc nhóm kênh
                     </label>
-                    {playlistSourceLabel !== 'playlist.m3u' && (
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                    <input
+                      id="live-search"
+                      type="search"
+                      value={liveQuery}
+                      onChange={(e) => setLiveQuery(e.target.value)}
+                      placeholder="Tìm kênh truyền hình, nhóm..."
+                      className="min-h-[44px] w-full rounded-none border border-white/[0.14] bg-[#080808] pl-10 pr-4 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div
+                    role="tablist"
+                    aria-label="Lọc theo nhóm kênh M3U"
+                    className="flex items-center gap-1.5 overflow-x-auto pb-1"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={liveGroup === 'all'}
+                      onClick={() => setLiveGroup('all')}
+                      className={`min-h-[38px] rounded-none border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        liveGroup === 'all'
+                          ? 'border-white bg-white text-black'
+                          : 'border-white/[0.14] bg-[#080808] text-zinc-300 hover:border-white/35 hover:text-white'
+                      }`}
+                    >
+                      Tất cả ({liveChannels.length})
+                    </button>
+                    {liveGroups.map((grp) => {
+                      const active = liveGroup === grp.id;
+                      return (
+                        <button
+                          key={grp.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setLiveGroup(grp.id)}
+                          className={`min-h-[38px] rounded-none border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'border-white bg-white text-black'
+                              : 'border-white/[0.14] bg-[#080808] text-zinc-300 hover:border-white/35 hover:text-white'
+                          }`}
+                        >
+                          {grp.label} ({grp.count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section aria-label="Danh sách kênh truyền hình trực tiếp">
+                  {liveLoading ? (
+                    <div className="grid grid-cols-2 gap-4">
+                      {Array.from({length: 6}).map((_, idx) => (
+                        <div
+                          key={idx}
+                          className="aspect-[6/9] animate-pulse rounded-none border border-white/[0.1] bg-[#080808]"
+                        />
+                      ))}
+                    </div>
+                  ) : liveError ? (
+                    <div className="vercel-gloss flex flex-col items-center justify-center rounded-none border border-white/[0.14] px-4 py-12 text-center">
+                      <p className="font-display text-base font-semibold text-white">{liveError}</p>
                       <button
                         type="button"
                         onClick={loadDefaultPlaylist}
-                        className="inline-flex items-center gap-1.5 rounded-none text-xs text-rose-400 hover:text-rose-300 whitespace-nowrap"
+                        className="mt-4 min-h-[42px] rounded-none bg-white px-5 py-2 text-xs font-semibold text-black hover:bg-zinc-200"
                       >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>Khôi phục playlist.m3u</span>
+                        Tải lại danh sách
                       </button>
-                    )}
-                  </div>
-                  <textarea
-                    id="m3u-paste-box"
-                    rows={4}
-                    value={pasteM3uText}
-                    onChange={(e) => setPasteM3uText(e.target.value)}
-                    placeholder={'#EXTM3U\n#EXTINF:-1 group-title="Thể thao",Kênh Demo\nhttps://example.com/live.m3u8'}
-                    className="w-full rounded-xl border border-white/10 bg-[#141417] p-3 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
-                  />
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPasteM3uOpen(false)}
-                      className="min-h-[40px] rounded-none border border-white/10 px-4 text-xs font-medium text-zinc-300 hover:bg-white/5"
-                    >
-                      Đóng
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleApplyPastedM3u}
-                      className="min-h-[40px] rounded-none bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-500"
-                    >
-                      Áp dụng danh sách
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="relative flex-1 max-w-md">
-                  <label htmlFor="live-search" className="sr-only">
-                    Tìm kiếm kênh truyền hình hoặc nhóm kênh
-                  </label>
-                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                  <input
-                    id="live-search"
-                    type="search"
-                    value={liveQuery}
-                    onChange={(e) => setLiveQuery(e.target.value)}
-                    placeholder="Tìm tên kênh, Red Bull, France 24, iPanda..."
-                    className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#1E1E22] pl-10 pr-4 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
-                  />
-                </div>
-
-                <span className="font-mono text-xs text-zinc-400 tabular-nums">
-                  Hiển thị {visibleLiveChannels.length} / {liveChannels.length} kênh
-                </span>
-              </div>
-
-              <div
-                role="tablist"
-                aria-label="Lọc theo nhóm kênh M3U"
-                className="flex items-center gap-1.5 overflow-x-auto pb-1"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={liveGroup === 'all'}
-                  onClick={() => setLiveGroup('all')}
-                  className={`min-h-[40px] rounded-none px-4 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    liveGroup === 'all'
-                      ? 'bg-zinc-100 text-zinc-950'
-                      : 'bg-[#1E1E22] text-zinc-300 hover:bg-[#27272D] hover:text-white'
-                  }`}
-                >
-                  Tất cả ({liveChannels.length})
-                </button>
-                {liveGroups.map((grp) => {
-                  const active = liveGroup === grp.id;
-                  return (
-                    <button
-                      key={grp.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setLiveGroup(grp.id)}
-                      className={`min-h-[40px] rounded-none px-4 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-zinc-100 text-zinc-950'
-                          : 'bg-[#1E1E22] text-zinc-300 hover:bg-[#27272D] hover:text-white'
-                      }`}
-                    >
-                      {grp.label} ({grp.count})
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section aria-label="Danh sách kênh truyền hình trực tiếp">
-              {liveLoading ? (
-                <div className="grid grid-cols-2 gap-3 sm:gap-5">
-                  {Array.from({length: 8}).map((_, idx) => (
-                    <div
-                      key={idx}
-                      className="h-56 animate-pulse rounded-none border border-white/8 bg-[#1E1E22]"
-                    />
-                  ))}
-                </div>
-              ) : liveError ? (
-                <div className="flex flex-col items-center justify-center rounded-none border border-white/8 bg-[#1E1E22] px-6 py-14 text-center">
-                  <p className="font-display text-base font-semibold text-zinc-100">{liveError}</p>
-                  <button
-                    type="button"
-                    onClick={loadDefaultPlaylist}
-                    className="mt-4 min-h-[44px] rounded-none bg-rose-600 px-5 py-2 text-sm font-semibold text-white hover:bg-rose-500"
-                  >
-                    Tải lại danh sách
-                  </button>
-                </div>
-              ) : visibleLiveChannels.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-none border border-white/8 bg-[#1E1E22] px-6 py-14 text-center">
-                  <p className="font-display text-base font-semibold text-zinc-100">
-                    Không tìm thấy kênh phù hợp
-                  </p>
-                  <p className="mt-1.5 max-w-md text-sm text-zinc-400">
-                    Thử đổi từ khóa tìm kiếm hoặc chọn lại nhóm Tất cả.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLiveGroup('all');
-                      setLiveQuery('');
-                      setLiveHttpsOnly(false);
-                    }}
-                    className="mt-5 min-h-[44px] rounded-none bg-rose-600 px-5 py-2 text-sm font-semibold text-white hover:bg-rose-500"
-                  >
-                    Xem tất cả kênh
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-3 sm:gap-5">
-                  {visibleLiveChannels.map((ch) => (
-                    <LiveChannelCard
-                      key={ch.id}
-                      channel={ch}
-                      isSaved={savedIds.includes(ch.id)}
-                      onPlay={handlePlayChannel}
-                      onToggleSave={handleToggleSave}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          </>
-        ) : (
-          <>
-            {activeTab === 'discover' && !query && category === 'all' && (
-              <HeroCarousel
-                items={featuredItems}
-                savedIds={savedIds}
-                onPlay={handleOpenMedia}
-                onToggleSave={handleToggleSave}
-              />
-            )}
-
-            {/* Recently Watched Quick Strip */}
-            {activeTab === 'discover' && !query && category === 'all' && recentItems.length > 0 && (
-              <section aria-label="Đã xem gần đây" className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="inline-flex items-center gap-2 font-display text-sm font-semibold text-zinc-200">
-                    <Clock className="h-4 w-4 text-rose-400" aria-hidden="true" />
-                    <span>Đã xem gần đây</span>
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setRecentIds([])}
-                    className="rounded-none text-xs text-zinc-400 hover:text-zinc-200"
-                  >
-                    Xóa lịch sử
-                  </button>
-                </div>
-                <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-                  {recentItems.map((recent) => (
-                    <button
-                      key={recent.id}
-                      type="button"
-                      onClick={() => handleOpenMedia(recent)}
-                      className="inline-flex min-h-[40px] items-center gap-2 rounded-none border border-white/10 bg-[#1E1E22] px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-white/20 hover:bg-[#27272D] whitespace-nowrap shrink-0"
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${recent.isLive ? 'bg-rose-500' : 'bg-zinc-400'}`}
-                        aria-hidden="true"
-                      />
-                      <span className="max-w-[180px] truncate">{recent.title}</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Workspace Toolbar: Search, JSON Import, Category Filter & Sort */}
-            <section aria-label="Bộ lọc và tìm kiếm" className="space-y-4">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div className="relative flex-1 max-w-md">
-                  <label htmlFor="media-search" className="sr-only">
-                    Tìm kiếm video, đạo diễn hoặc thể loại
-                  </label>
-                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                  <input
-                    id="media-search"
-                    type="search"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Tìm kiếm phim, tài liệu, đạo diễn..."
-                    className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#1E1E22] pl-10 pr-4 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={jsonFileInputRef}
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={handleImportJsonFile}
-                    className="sr-only"
-                    aria-label="Nhập tệp danh mục JSON hợp lệ"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => jsonFileInputRef.current?.click()}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-none border border-white/10 bg-[#1E1E22] px-3.5 py-2 text-xs sm:text-sm font-medium text-zinc-100 hover:bg-[#27272D] whitespace-nowrap"
-                  >
-                    <Upload className="h-4 w-4 text-rose-400" />
-                    <span>Nạp JSON</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleDownloadSampleJson}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-none border border-white/10 bg-[#1E1E22] px-3.5 py-2 text-xs sm:text-sm font-medium text-zinc-300 hover:bg-[#27272D] hover:text-white whitespace-nowrap"
-                  >
-                    <Download className="h-4 w-4 text-zinc-400" />
-                    <span>Mẫu JSON</span>
-                  </button>
-
-                  <div className="flex items-center gap-2">
-                    <SlidersHorizontal className="h-4 w-4 text-zinc-400 shrink-0" aria-hidden="true" />
-                    <label htmlFor="sort-select" className="sr-only">
-                      Sắp xếp danh sách
-                    </label>
-                    <select
-                      id="sort-select"
-                      value={sort}
-                      onChange={(e) => setSort(e.target.value as SortMode)}
-                      className="min-h-[44px] rounded-xl border border-white/10 bg-[#1E1E22] px-3 py-2 text-sm text-zinc-200 focus:border-rose-500 focus:outline-none"
-                    >
-                      <option value="featured">Nổi bật nhất</option>
-                      <option value="views">Lượt xem cao</option>
-                      <option value="duration">Thời lượng dài</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {(jsonNotice || customVodItems.length > 0) && (
-                <div
-                  role="status"
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs sm:text-sm ${
-                    jsonNotice?.type === 'error'
-                      ? 'border-amber-500/30 bg-amber-950/25 text-amber-200'
-                      : 'border-emerald-500/25 bg-emerald-950/20 text-zinc-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-                    <span>
-                      {jsonNotice?.message ??
-                        `Đang hiển thị ${customVodItems.length} video nhập từ danh mục JSON cục bộ cùng kho mặc định.`}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {customVodItems.length > 0 && (
+                    </div>
+                  ) : visibleLiveChannels.length === 0 ? (
+                    <div className="vercel-gloss flex flex-col items-center justify-center rounded-none border border-white/[0.14] px-4 py-12 text-center">
+                      <p className="font-display text-base font-semibold text-white">
+                        Không tìm thấy kênh phù hợp
+                      </p>
+                      <p className="mt-1.5 text-sm text-zinc-400">
+                        Thử đổi từ khóa hoặc chọn lại nhóm Tất cả.
+                      </p>
                       <button
                         type="button"
                         onClick={() => {
-                          setCustomVodItems([]);
-                          setJsonNotice(null);
+                          setLiveGroup('all');
+                          setLiveQuery('');
+                          setLiveHttpsOnly(false);
                         }}
-                        className="inline-flex items-center gap-1 rounded-none border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-white/10 whitespace-nowrap"
+                        className="mt-4 min-h-[42px] rounded-none bg-white px-5 py-2 text-xs font-semibold text-black hover:bg-zinc-200"
                       >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>Xóa mục đã nhập</span>
+                        Xem tất cả kênh
                       </button>
-                    )}
-                    {jsonNotice && (
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-4">
+                      {visibleLiveChannels.map((ch) => (
+                        <LiveChannelCard
+                          key={ch.id}
+                          channel={ch}
+                          isSaved={savedIds.includes(ch.id)}
+                          onPlay={handlePlayChannel}
+                          onToggleSave={handleToggleSave}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </>
+            ) : (
+              <>
+                {activeTab === 'discover' && !query && category === 'all' && (
+                  <HeroCarousel
+                    items={featuredItems}
+                    savedIds={savedIds}
+                    onPlay={handleOpenMedia}
+                    onToggleSave={handleToggleSave}
+                  />
+                )}
+
+                {activeTab === 'discover' && !query && category === 'all' && recentItems.length > 0 && (
+                  <section aria-label="Đã xem gần đây" className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                        <Clock className="h-3.5 w-3.5 text-white" aria-hidden="true" />
+                        <span>Gần đây</span>
+                      </h2>
                       <button
                         type="button"
-                        onClick={() => setJsonNotice(null)}
-                        aria-label="Ẩn thông báo"
-                        className="rounded-none p-1 text-zinc-400 hover:text-white"
+                        onClick={() => setRecentIds([])}
+                        className="rounded-none text-xs text-zinc-400 hover:text-white"
                       >
-                        <X className="h-4 w-4" />
+                        Xóa
                       </button>
-                    )}
-                  </div>
-                </div>
-              )}
+                    </div>
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      {recentItems.map((recent) => (
+                        <button
+                          key={recent.id}
+                          type="button"
+                          onClick={() => handleOpenMedia(recent)}
+                          className="vercel-card inline-flex min-h-[38px] items-center gap-2 rounded-none border border-white/[0.14] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/40 hover:text-white whitespace-nowrap shrink-0"
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-none ${recent.isLive ? 'bg-rose-500' : 'bg-white'}`}
+                            aria-hidden="true"
+                          />
+                          <span className="max-w-[150px] truncate">{recent.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
 
-              <div
-                role="tablist"
-                aria-label="Lọc theo danh mục"
-                className="flex items-center gap-1.5 overflow-x-auto pb-1"
-              >
-                {CATEGORY_OPTIONS.map((opt) => {
-                  const active = category === opt.id;
-                  return (
+                {/* Search, JSON Import & Filters */}
+                <section aria-label="Bộ lọc và tìm kiếm" className="space-y-3">
+                  <div className="relative">
+                    <label htmlFor="media-search" className="sr-only">
+                      Tìm kiếm video, đạo diễn hoặc thể loại
+                    </label>
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                    <input
+                      id="media-search"
+                      type="search"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Tìm kiếm phim, tài liệu..."
+                      className="min-h-[44px] w-full rounded-none border border-white/[0.14] bg-[#080808] pl-10 pr-4 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      ref={jsonFileInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleImportJsonFile}
+                      className="sr-only"
+                      aria-label="Nhập tệp danh mục JSON hợp lệ"
+                    />
                     <button
-                      key={opt.id}
                       type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setCategory(opt.id)}
-                      className={`min-h-[40px] rounded-none px-4 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-zinc-100 text-zinc-950'
-                          : 'bg-[#1E1E22] text-zinc-300 hover:bg-[#27272D] hover:text-white'
+                      onClick={() => jsonFileInputRef.current?.click()}
+                      className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.14] px-2 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Nạp JSON</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleDownloadSampleJson}
+                      className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.14] px-2 py-2 text-xs font-medium text-zinc-200 hover:border-white/40 hover:text-white whitespace-nowrap"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Mẫu JSON</span>
+                    </button>
+
+                    <div className="relative flex items-center">
+                      <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                      <label htmlFor="sort-select" className="sr-only">
+                        Sắp xếp danh sách
+                      </label>
+                      <select
+                        id="sort-select"
+                        value={sort}
+                        onChange={(e) => setSort(e.target.value as SortMode)}
+                        className="min-h-[42px] w-full rounded-none border border-white/[0.14] bg-[#080808] pl-7 pr-2 text-xs text-white focus:border-white focus:outline-none"
+                      >
+                        <option value="featured">Nổi bật</option>
+                        <option value="views">Lượt xem</option>
+                        <option value="duration">Thời lượng</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {(jsonNotice || customVodItems.length > 0) && (
+                    <div
+                      role="status"
+                      className={`vercel-gloss flex items-center justify-between gap-2 rounded-none border px-3 py-2.5 text-xs ${
+                        jsonNotice?.type === 'error'
+                          ? 'border-amber-500/40 text-amber-200'
+                          : 'border-white/[0.18] text-zinc-200'
                       }`}
                     >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                        <span className="line-clamp-2">
+                          {jsonNotice?.message ??
+                            `Đang hiển thị ${customVodItems.length} video nhập cục bộ.`}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {customVodItems.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomVodItems([]);
+                              setJsonNotice(null);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-none border border-white/[0.16] bg-black px-2 py-1 text-[11px] font-medium text-white hover:border-white/40 whitespace-nowrap"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>Xóa</span>
+                          </button>
+                        )}
+                        {jsonNotice && (
+                          <button
+                            type="button"
+                            onClick={() => setJsonNotice(null)}
+                            aria-label="Ẩn thông báo"
+                            className="rounded-none p-1 text-zinc-400 hover:text-white"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
-            {/* Catalog Grid */}
-            <section aria-label="Danh sách nội dung">
-              <div className="mb-4 flex items-baseline justify-between gap-4">
-                <h2 className="font-display text-xl font-semibold text-white">
-                  {activeTab === 'saved'
-                    ? 'Danh sách đã lưu'
-                    : activeTab === 'categories'
-                      ? 'Kho nội dung theo chủ đề'
-                      : 'Tuyển chọn phát trực tuyến'}
-                </h2>
-                <span className="font-mono text-xs text-zinc-400 tabular-nums">
-                  {visibleVodItems.length + savedLiveChannels.length} mục
-                </span>
-              </div>
-
-              {visibleVodItems.length === 0 && savedLiveChannels.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-none border border-white/8 bg-[#1E1E22] px-6 py-14 text-center">
-                  <p className="font-display text-base font-semibold text-zinc-100">
-                    {activeTab === 'saved'
-                      ? 'Chưa có nội dung nào được lưu'
-                      : 'Không tìm thấy kết quả phù hợp'}
-                  </p>
-                  <p className="mt-1.5 max-w-md text-sm text-zinc-400">
-                    {activeTab === 'saved'
-                      ? 'Nhấn biểu tượng đánh dấu trên bất kỳ video hoặc kênh trực tiếp nào để lưu lại.'
-                      : 'Thử đổi từ khóa tìm kiếm hoặc chọn lại danh mục Tất cả.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('discover');
-                      setCategory('all');
-                      setQuery('');
-                    }}
-                    className="mt-5 min-h-[44px] rounded-none bg-rose-600 px-5 py-2 text-sm font-semibold text-white hover:bg-rose-500"
+                  <div
+                    role="tablist"
+                    aria-label="Lọc theo danh mục"
+                    className="flex items-center gap-1.5 overflow-x-auto pb-1"
                   >
-                    Xem tất cả nội dung
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-3 sm:gap-5">
-                  {visibleVodItems.map((item) => (
-                    <MediaCard
-                      key={item.id}
-                      item={item}
-                      isSaved={savedIds.includes(item.id)}
-                      onPlay={handleOpenMedia}
-                      onToggleSave={handleToggleSave}
-                    />
-                  ))}
-                  {savedLiveChannels.map((ch) => (
-                    <LiveChannelCard
-                      key={ch.id}
-                      channel={ch}
-                      isSaved={savedIds.includes(ch.id)}
-                      onPlay={handlePlayChannel}
-                      onToggleSave={handleToggleSave}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          </>
-        )}
-        </div>
-      </main>
+                    {CATEGORY_OPTIONS.map((opt) => {
+                      const active = category === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setCategory(opt.id)}
+                          className={`min-h-[38px] rounded-none border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'border-white bg-white text-black'
+                              : 'border-white/[0.14] bg-[#080808] text-zinc-300 hover:border-white/35 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
 
-      {/* Mobile Bottom Tab Bar (under 15% sticky height cap) */}
-      <nav
-        aria-label="Thanh điều hướng di động"
-        className="fixed bottom-0 left-0 right-0 z-30 border-t border-white/10 bg-[#161618]/95 backdrop-blur-md md:hidden pb-safe"
-      >
-        <div className="grid h-16 grid-cols-4 items-center">
-          <button
-            type="button"
-            onClick={() => handleSelectNavTab('discover')}
-            className={`relative flex min-h-[48px] flex-col items-center justify-center gap-1 transition-colors duration-200 ${
-              activeTab === 'discover' ? 'text-rose-400' : 'text-zinc-400'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`absolute top-0 h-0.5 w-8 rounded-none bg-rose-500 transition-transform duration-200 ease-out ${
-                activeTab === 'discover' ? 'scale-x-100' : 'scale-x-0'
-              }`}
-            />
-            <Compass className={`h-5 w-5 transition-transform duration-200 ease-out ${activeTab === 'discover' ? 'scale-110 -translate-y-0.5' : ''}`} />
-            <span className="text-[11px] font-medium whitespace-nowrap">Khám phá</span>
-          </button>
+                {/* 2-Column 6:9 Portrait Grid */}
+                <section aria-label="Danh sách nội dung">
+                  <div className="mb-3 flex items-baseline justify-between gap-2">
+                    <h2 className="font-display text-base font-semibold tracking-tight text-white">
+                      {activeTab === 'saved'
+                        ? 'Danh sách đã lưu'
+                        : activeTab === 'categories'
+                          ? 'Chủ đề tuyển chọn'
+                          : 'Tuyển chọn'}
+                    </h2>
+                    <span className="font-mono text-xs text-zinc-400 tabular-nums">
+                      {visibleVodItems.length + savedLiveChannels.length} mục
+                    </span>
+                  </div>
 
-          <button
-            type="button"
-            onClick={() => handleSelectNavTab('live')}
-            className={`relative flex min-h-[48px] flex-col items-center justify-center gap-1 transition-colors duration-200 ${
-              activeTab === 'live' ? 'text-rose-400' : 'text-zinc-400'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`absolute top-0 h-0.5 w-8 rounded-none bg-rose-500 transition-transform duration-200 ease-out ${
-                activeTab === 'live' ? 'scale-x-100' : 'scale-x-0'
-              }`}
-            />
-            <Radio className={`h-5 w-5 transition-transform duration-200 ease-out ${activeTab === 'live' ? 'scale-110 -translate-y-0.5' : ''}`} />
-            <span className="text-[11px] font-medium whitespace-nowrap">Trực tiếp</span>
-          </button>
+                  {visibleVodItems.length === 0 && savedLiveChannels.length === 0 ? (
+                    <div className="vercel-gloss flex flex-col items-center justify-center rounded-none border border-white/[0.14] px-4 py-12 text-center">
+                      <p className="font-display text-base font-semibold text-white">
+                        {activeTab === 'saved'
+                          ? 'Chưa có nội dung nào được lưu'
+                          : 'Không tìm thấy kết quả phù hợp'}
+                      </p>
+                      <p className="mt-1.5 text-sm text-zinc-400">
+                        {activeTab === 'saved'
+                          ? 'Nhấn biểu tượng lưu trên bất kỳ video hoặc kênh trực tiếp nào.'
+                          : 'Thử đổi từ khóa tìm kiếm hoặc chọn lại Tất cả.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('discover');
+                          setCategory('all');
+                          setQuery('');
+                        }}
+                        className="mt-4 min-h-[42px] rounded-none bg-white px-5 py-2 text-xs font-semibold text-black hover:bg-zinc-200"
+                      >
+                        Xem tất cả nội dung
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-4">
+                      {visibleVodItems.map((item) => (
+                        <MediaCard
+                          key={item.id}
+                          item={item}
+                          isSaved={savedIds.includes(item.id)}
+                          onPlay={handleOpenMedia}
+                          onToggleSave={handleToggleSave}
+                        />
+                      ))}
+                      {savedLiveChannels.map((ch) => (
+                        <LiveChannelCard
+                          key={ch.id}
+                          channel={ch}
+                          isSaved={savedIds.includes(ch.id)}
+                          onPlay={handlePlayChannel}
+                          onToggleSave={handleToggleSave}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
+          </div>
+        </main>
 
-          <button
-            type="button"
-            onClick={() => handleSelectNavTab('categories')}
-            className={`relative flex min-h-[48px] flex-col items-center justify-center gap-1 transition-colors duration-200 ${
-              activeTab === 'categories' ? 'text-rose-400' : 'text-zinc-400'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`absolute top-0 h-0.5 w-8 rounded-none bg-rose-500 transition-transform duration-200 ease-out ${
-                activeTab === 'categories' ? 'scale-x-100' : 'scale-x-0'
+        {/* Persistent Bottom Mobile Tab Bar (Locked to 420px portrait shell across all screen widths) */}
+        <nav
+          aria-label="Thanh điều hướng di động"
+          className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
+        >
+          <div className="grid h-14 grid-cols-4 items-center">
+            <button
+              type="button"
+              onClick={() => handleSelectNavTab('discover')}
+              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
+                activeTab === 'discover' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
               }`}
-            />
-            <FolderOpen className={`h-5 w-5 transition-transform duration-200 ease-out ${activeTab === 'categories' ? 'scale-110 -translate-y-0.5' : ''}`} />
-            <span className="text-[11px] font-medium whitespace-nowrap">Danh mục</span>
-          </button>
+            >
+              <span
+                aria-hidden="true"
+                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
+                  activeTab === 'discover' ? 'scale-x-100' : 'scale-x-0'
+                }`}
+              />
+              <Compass className="h-4 w-4" />
+              <span className="text-[11px] font-medium whitespace-nowrap">Khám phá</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => handleSelectNavTab('saved')}
-            className={`relative flex min-h-[48px] flex-col items-center justify-center gap-1 transition-colors duration-200 ${
-              activeTab === 'saved' ? 'text-rose-400' : 'text-zinc-400'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`absolute top-0 h-0.5 w-8 rounded-none bg-rose-500 transition-transform duration-200 ease-out ${
-                activeTab === 'saved' ? 'scale-x-100' : 'scale-x-0'
+            <button
+              type="button"
+              onClick={() => handleSelectNavTab('live')}
+              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
+                activeTab === 'live' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
               }`}
-            />
-            <Bookmark className={`h-5 w-5 transition-transform duration-200 ease-out ${activeTab === 'saved' ? 'scale-110 -translate-y-0.5' : ''}`} />
-            <span className="text-[11px] font-medium tabular-nums whitespace-nowrap">
-              Đã lưu ({savedIds.length})
-            </span>
-          </button>
-        </div>
-      </nav>
+            >
+              <span
+                aria-hidden="true"
+                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
+                  activeTab === 'live' ? 'scale-x-100' : 'scale-x-0'
+                }`}
+              />
+              <Radio className="h-4 w-4" />
+              <span className="text-[11px] font-medium whitespace-nowrap">Trực tiếp</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectNavTab('categories')}
+              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
+                activeTab === 'categories' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
+                  activeTab === 'categories' ? 'scale-x-100' : 'scale-x-0'
+                }`}
+              />
+              <FolderOpen className="h-4 w-4" />
+              <span className="text-[11px] font-medium whitespace-nowrap">Danh mục</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectNavTab('saved')}
+              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
+                activeTab === 'saved' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
+                  activeTab === 'saved' ? 'scale-x-100' : 'scale-x-0'
+                }`}
+              />
+              <Bookmark className="h-4 w-4" />
+              <span className="text-[11px] font-medium tabular-nums whitespace-nowrap">
+                Đã lưu ({savedIds.length})
+              </span>
+            </button>
+          </div>
+        </nav>
+      </div>
 
       {/* Floating QR & Share Widget (#drag-share-float) */}
       <DragShareFloat
