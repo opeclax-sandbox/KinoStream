@@ -1,3 +1,6 @@
+import {ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState} from 'react';
+import {ArrowLeft, Check, CheckCircle2, Link2, Play, Search, ShieldCheck, Trash2, Upload, X, XCircle} from 'lucide-react';
+import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
   createDirectStreamSource, inferStreamTag, parseAdminCandidateImport,
