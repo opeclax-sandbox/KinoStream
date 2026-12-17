@@ -305,20 +305,19 @@ export default function App() {
   }, [activeVideo, liveChannels, fullVodCatalog]);
 
   const handleOpenMedia = async (item: MediaItem) => {
-    if (customVodItems.some((source) => source.id === item.id)) {
-      try {
-        const response = await fetch(apiBase + '/api/video-sources/' + encodeURIComponent(item.id) + '/playback');
-        const payload = await response.json();
-        if (!response.ok || !payload.stream_url) throw new Error(payload.error || 'playback_locked');
-        setActiveVideo({...item, streamUrl: payload.stream_url});
-      } catch {
-        setJsonNotice({type: 'error', message: 'HGXXX đang khóa phát: nguồn chưa đủ bằng chứng quyền hợp lệ.'});
-        return;
-      }
-    } else {
-      setActiveVideo(item);
+    if (!customVodItems.some((source) => source.id === item.id)) {
+      setJsonNotice({type: 'error', message: 'Nguồn chưa được cấp quyền phát từ HGXXX. Hãy gửi nguồn vào hàng chờ kiểm duyệt.'});
+      return;
     }
-    setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+    try {
+      const response = await fetch(apiBase + '/api/video-sources/' + encodeURIComponent(item.id) + '/playback');
+      const payload = await response.json();
+      if (!response.ok || !payload.stream_url) throw new Error(payload.error || 'playback_locked');
+      setActiveVideo({...item, streamUrl: payload.stream_url});
+      setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+    } catch {
+      setJsonNotice({type: 'error', message: 'HGXXX đang khóa phát: nguồn chưa đủ bằng chứng quyền hợp lệ.'});
+    }
   };
 
   const handlePlayChannel = (channel: M3uChannel) => {
