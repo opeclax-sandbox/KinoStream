@@ -111,12 +111,7 @@ export default function AdminApp() {
     });
   }, [sources, filterTab, searchQuery]);
 
-  const handlePlayDirectUrl = (event?: FormEvent) => {
-    event?.preventDefault();
-    void handleAddDirectSource('pending');
-  };
-
-  const handleAddDirectSource = async (_targetStatus: AdminSourceStatus) => {
+  const handleAddDirectSource = async (targetStatus: AdminSourceStatus) => {
     const created = createDirectStreamSource({
       title: directTitle, streamUrl: directUrl, category: directCategory,
       resolution: directResolution, status: 'pending',
@@ -125,8 +120,25 @@ export default function AdminApp() {
       setNotice({type: 'error', message: created.error || 'URL không hợp lệ.'});
       return;
     }
+
+    let evidence: {distribution: string; age: string; consent: string; validUntil: string} | null = null;
+    if (targetStatus === 'approved') {
+      const distribution = window.prompt('Tham chiếu bằng chứng quyền phân phối:');
+      if (!distribution) return;
+      const age = window.prompt('Tham chiếu bằng chứng xác minh độ tuổi:');
+      if (!age) return;
+      const consent = window.prompt('Tham chiếu bằng chứng đồng ý:');
+      if (!consent) return;
+      const validUntil = window.prompt('Ngày hết hạn bằng chứng (ISO 8601, phải ở tương lai):');
+      if (!validUntil || !Number.isFinite(Date.parse(validUntil)) || Date.parse(validUntil) <= Date.now()) {
+        setNotice({type: 'error', message: 'Ngày hết hạn không hợp lệ hoặc không ở tương lai. Nguồn chưa được nhập.'});
+        return;
+      }
+      evidence = {distribution, age, consent, validUntil};
+    }
+
     try {
-      await apiRequest('/api/admin/video-sources/import', {
+      const imported = await apiRequest('/api/admin/video-sources/import', {
         method: 'POST',
         body: JSON.stringify({provider: 'kinostream', records: [{
           external_id: created.record.id, title: created.record.title,
@@ -135,13 +147,51 @@ export default function AdminApp() {
           stream_type: inferStreamTag(created.record.streamUrl),
         }]}),
       });
+      const sourceId = imported.source_ids?.[0];
+      if (!sourceId) {
+        throw new Error(imported.duplicate_or_invalid
+          ? 'Nguồn trùng lặp hoặc không hợp lệ; không có bản ghi mới để xử lý.'
+          : 'HGXXX không trả về ID nguồn sau khi nhập.');
+      }
+
+      if (evidence) {
+        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/rights', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            distribution_rights_verified: true, age_verified: true, consent_verified: true,
+            distribution_evidence_ref: evidence.distribution, age_evidence_ref: evidence.age,
+            consent_evidence_ref: evidence.consent, valid_until: evidence.validUntil,
+          }),
+        });
+        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/review', {
+          method: 'PATCH',
+          body: JSON.stringify({action: 'approve', reason: 'Rights evidence references supplied by admin during source creation.'}),
+        });
+      }
+
       await reloadSources();
       setDirectUrl('');
       setDirectTitle('');
-      setNotice({type: 'success', message: 'Đã đưa nguồn vào hàng chờ HGXXX. Playback vẫn khóa.'});
+      setNotice({
+        type: 'success',
+        message: evidence
+          ? 'Nguồn đã được nhập, ghi nhận bằng chứng và duyệt trên HGXXX.'
+          : 'Đã đưa nguồn vào hàng chờ HGXXX. Nguồn chưa được xuất bản hoặc phát.',
+      });
     } catch (error) {
-      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể nhập nguồn vào HGXXX.'});
+      await reloadSources().catch(() => undefined);
+      setNotice({
+        type: 'error',
+        message: error instanceof Error
+          ? error.message + ' Nếu nguồn đã được nhập, nguồn vẫn ở trạng thái chờ duyệt.'
+          : 'Không thể hoàn tất thao tác với HGXXX.',
+      });
     }
+  };
+
+  const handleSubmitDirectSource = (event: FormEvent) => {
+    event.preventDefault();
+    void handleAddDirectSource('pending');
   };
 
   const handleImportCandidateFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -369,7 +419,7 @@ export default function AdminApp() {
               ))}
             </div>
 
-            <form onSubmit={handlePlayDirectUrl} className="space-y-3">
+            <form onSubmit={handleSubmitDirectSource} className="space-y-3">
               <div>
                 <label htmlFor="direct-stream-url" className="block text-xs font-medium text-zinc-300 mb-1">
                   URL luồng phát video *
@@ -440,27 +490,21 @@ export default function AdminApp() {
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-none bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  <span>Phát trực tiếp ngay</span>
+                  <span>Gửi nguồn chờ duyệt</span>
                 </button>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleAddDirectSource('pending')}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
-                  >
-                    <Plus className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Gửi chờ duyệt</span>
-                  </button>
-
+                <div>
                   <button
                     type="button"
                     onClick={() => handleAddDirectSource('approved')}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap"
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap"
                   >
                     <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Duyệt & Xuất bản</span>
+                    <span>Nhập, xác minh và duyệt</span>
                   </button>
+                  <p className="mt-1 text-[10px] leading-4 text-zinc-500">
+                    Chỉ xuất bản sau khi cung cấp đủ tham chiếu bằng chứng quyền phân phối, độ tuổi, đồng ý và ngày hết hạn.
+                  </p>
                 </div>
               </div>
             </form>
