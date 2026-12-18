@@ -61,10 +61,6 @@ export default function AdminApp() {
       };
     }));
   };
-  useEffect(() => {
-    if (apiToken) reloadSources().catch((error) => setNotice({type: 'error', message: error.message}));
-  }, [apiToken]);
-
   const [savedIds, setSavedIds] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem(SAVED_STORAGE_KEY);
@@ -85,6 +81,21 @@ export default function AdminApp() {
   const [directCategory, setDirectCategory] = useState<Exclude<MediaCategory, 'all'>>('cinema');
   const [directResolution, setDirectResolution] = useState<StreamQuality>('1080p');
   const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
+  const [isConnecting, setIsConnecting] = useState(false);
+
+  const handleConnect = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!apiToken.trim() || isConnecting) return;
+    setIsConnecting(true);
+    try {
+      await reloadSources();
+      setNotice({type: 'success', message: 'Đã kết nối HGXXX Preview và tải danh sách nguồn.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể kết nối HGXXX Preview.'});
+    } finally {
+      setIsConnecting(false);
+    }
+  };
 
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -348,11 +359,27 @@ export default function AdminApp() {
 
         <main className="space-y-4 px-4 pt-4">
           <section className="vercel-gloss rounded-none border border-white/[0.15] p-3 space-y-2">
-            <label htmlFor="hgxxx-admin-token" className="block text-xs text-zinc-300">HGXXX Preview Admin API Token</label>
-            <input id="hgxxx-admin-token" type="password" value={apiToken} onChange={(event) => setApiToken(event.target.value)}
-              placeholder="Admin token — chỉ giữ trong bộ nhớ phiên"
-              className="min-h-[42px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white" />
-            <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái duyệt lưu trên HGXXX D1.</p>
+            <form onSubmit={handleConnect} className="space-y-2">
+              <label htmlFor="hgxxx-admin-token" className="block text-xs text-zinc-300">HGXXX Preview Admin API Token</label>
+              <input
+                id="hgxxx-admin-token"
+                type="password"
+                value={apiToken}
+                onChange={(event) => setApiToken(event.target.value)}
+                placeholder="Admin token — chỉ giữ trong bộ nhớ phiên"
+                autoComplete="off"
+                enterKeyHint="go"
+                className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white"
+              />
+              <button
+                type="submit"
+                disabled={!apiToken.trim() || isConnecting}
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-white bg-white px-4 py-2 text-xs font-semibold text-black disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {isConnecting ? 'Đang kết nối…' : 'Đăng nhập / Kết nối HGXXX Preview'}
+              </button>
+            </form>
+            <p className="text-[11px] text-zinc-500">API: {apiBase} · token chỉ dùng trong phiên hiện tại; không tự gửi khi đang nhập.</p>
           </section>
           {/* Overview */}
           <section aria-label="Tổng quan quản trị" className="space-y-3">
