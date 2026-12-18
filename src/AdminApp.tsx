@@ -13,6 +13,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import {Analytics} from '@vercel/analytics/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   ADMIN_SOURCES_STORAGE_KEY,
@@ -653,6 +654,9 @@ export default function AdminApp() {
           onOpenShare={() => {}}
         />
       )}
+
+      {/* Vercel Web Analytics */}
+      <Analytics />
     </div>
   );
 }
