@@ -40,16 +40,26 @@ export default function AdminApp() {
   };
   const reloadSources = async () => {
     const payload = await apiRequest('/api/admin/video-sources?provider=kinostream');
-    setSources((payload.items || []).map((item: any): AdminSourceRecord => ({
-      id: item.id, title: item.title, subtitle: item.stream_type || 'Nguồn KinoStream',
-      description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
-      categoryLabel: item.category || 'Chờ phân loại',
-      streamUrl: item.stream_url || item.manifest_url || item.metadata?.manifest_url || item.metadata?.source_manifest_url || '',
-      resolution: '1080p',
-      durationSec: 0, origin: item.provider,
-      status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
-      createdAt: item.created_at,
-    })));
+    setSources((payload.items || []).map((item: any): AdminSourceRecord => {
+      let metadata = item.metadata;
+      if (!metadata && typeof item.metadata_json === 'string') {
+        try {
+          metadata = JSON.parse(item.metadata_json);
+        } catch {
+          metadata = {};
+        }
+      }
+      return {
+        id: item.id, title: item.title, subtitle: item.stream_type || 'Nguồn KinoStream',
+        description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
+        categoryLabel: item.category || 'Chờ phân loại',
+        streamUrl: item.stream_url || item.manifest_url || metadata?.manifest_url || metadata?.source_manifest_url || '',
+        resolution: '1080p',
+        durationSec: 0, origin: item.provider,
+        status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
+        createdAt: item.created_at,
+      };
+    }));
   };
   useEffect(() => {
     if (apiToken) reloadSources().catch((error) => setNotice({type: 'error', message: error.message}));
