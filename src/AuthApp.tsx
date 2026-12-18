@@ -87,7 +87,7 @@ export default function AuthApp() {
               Tiếp tục với Google
             </button>
             <button type="button" onClick={() => handleOAuth('GitHub')} className="flex h-12 w-full items-center justify-center gap-3 border border-white/20 bg-white/[0.035] text-[14px] font-medium text-white/85 transition hover:border-white/45 hover:bg-white/[0.07]">
-              <img src="https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png" alt="" aria-hidden="true" width="24" height="24" className="h-6 w-6 object-contain brightness-0 invert" />
+              <img src="https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.svg" alt="" aria-hidden="true" width="24" height="24" className="h-6 w-6 object-contain brightness-0 invert" />
               Tiếp tục với GitHub
             </button>
           </div>
