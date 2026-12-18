@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, {type TestContext} from 'node:test';
 import {renderToStaticMarkup} from 'react-dom/server';
+import {ADMIN_SOURCES_STORAGE_KEY, DEFAULT_ADMIN_SOURCES} from './utils/adminSources';
 
 function mockAnalytics(t: TestContext) {
   // Observe renders without running the SDK or sending telemetry.
@@ -19,12 +20,40 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   assert.equal(analytics.callCount(), 1);
 });
 
-test('the admin page does not render Analytics', async (t) => {
+test('the admin page renders Analytics across initial source states', async (t) => {
   const analytics = mockAnalytics(t);
-
   const {default: AdminApp} = await import('./AdminApp');
-  const html = renderToStaticMarkup(<AdminApp />);
 
-  assert.match(html, /KinoStream Admin/);
-  assert.equal(analytics.callCount(), 0);
+  await t.test('renders exactly one Analytics instance without browser storage', () => {
+    const html = renderToStaticMarkup(<AdminApp />);
+
+    assert.match(html, /KinoStream Admin/);
+    assert.equal(analytics.callCount(), 1);
+  });
+
+  await t.test('renders exactly one Analytics instance alongside stored sources', (t) => {
+    analytics.resetCalls();
+    const storedSource = {...DEFAULT_ADMIN_SOURCES[0], id: 'stored-source', title: 'Stored test source'};
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (key: string) => key === ADMIN_SOURCES_STORAGE_KEY ? JSON.stringify([storedSource]) : null,
+        },
+      },
+    });
+    t.after(() => {
+      if (originalWindow) {
+        Object.defineProperty(globalThis, 'window', originalWindow);
+      } else {
+        Reflect.deleteProperty(globalThis, 'window');
+      }
+    });
+
+    const html = renderToStaticMarkup(<AdminApp />);
+
+    assert.match(html, /Stored test source/);
+    assert.equal(analytics.callCount(), 1);
+  });
 });
