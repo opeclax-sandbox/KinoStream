@@ -1,6 +1,7 @@
 import {ChangeEvent, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Bookmark,
+  Play,
   CheckCircle2,
   ClipboardPaste,
   Clock,
@@ -23,10 +24,6 @@ import {LiveChannelCard} from './components/LiveChannelCard';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
-  SAMPLE_COMPLIANT_JSON_CATALOG,
-  parseCompliantJsonCatalog,
-} from './utils/jsonCatalogParser';
-import {
   CATEGORY_OPTIONS,
   MEDIA_CATALOG,
   MediaCategory,
@@ -42,11 +39,11 @@ import {
   parseM3uPlaylist,
 } from './utils/m3uParser';
 import {resolveAppUrl} from './utils/assetUrl';
+import {SAMPLE_COMPLIANT_JSON_CATALOG} from './utils/jsonCatalogParser';
 
-type NavTab = 'discover' | 'live' | 'categories' | 'saved';
+type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved';
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
-const CUSTOM_CATALOG_STORAGE_KEY = 'kinostream_custom_catalog_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
 const PLAYLIST_ASSET_URL = resolveAppUrl('/assets/aistudio/playlist_cd52d4d2.m3u');
 
@@ -78,20 +75,8 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('featured');
 
-  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(CUSTOM_CATALOG_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Ignore storage read errors
-    }
-    return [];
-  });
+  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
+  const apiBase = (import.meta.env.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
   const [jsonNotice, setJsonNotice] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -158,36 +143,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(CUSTOM_CATALOG_STORAGE_KEY, JSON.stringify(customVodItems));
-    } catch {
-      // Ignore storage write errors
-    }
-  }, [customVodItems]);
-
-  useEffect(() => {
-    try {
       window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recentIds));
     } catch {
       // Ignore storage write errors
     }
   }, [recentIds]);
-
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === CUSTOM_CATALOG_STORAGE_KEY && event.newValue) {
-        try {
-          const parsed = JSON.parse(event.newValue);
-          if (Array.isArray(parsed)) {
-            setCustomVodItems(parsed);
-          }
-        } catch {
-          // Ignore malformed storage payload
-        }
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
 
   const loadDefaultPlaylist = async () => {
     setLiveLoading(true);
@@ -211,59 +171,35 @@ export default function App() {
 
   useEffect(() => {
     loadDefaultPlaylist();
+    fetch(apiBase + '/api/video-catalog')
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('HGXXX catalog unavailable')))
+      .then((payload) => setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
+        id: item.id, title: item.title, subtitle: item.category || item.provider,
+        description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
+        categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
+        hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
+        accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
+      }))))
+      .catch(() => setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
   }, []);
 
   const handleImportJsonFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-    try {
-      const text = await file.text();
-      const result = parseCompliantJsonCatalog(text);
-      const skippedTotal = result.skippedUnapproved + result.skippedUnsafe + result.skippedInvalid;
-
-      if (result.items.length === 0) {
-        setJsonNotice({
-          type: 'error',
-          message:
-            skippedTotal > 0
-              ? `Không có mục hợp lệ để nhập từ "${file.name}" (đã bỏ qua ${result.skippedUnapproved} mục chưa duyệt, ${result.skippedUnsafe} mục không phù hợp, ${result.skippedInvalid} mục lỗi).`
-              : `Tệp "${file.name}" không chứa mục video nào.`,
-        });
-      } else {
-        setCustomVodItems(result.items);
-        setCategory('all');
-        setQuery('');
-        const skippedNote =
-          skippedTotal > 0
-            ? ` (bỏ qua ${result.skippedUnapproved + result.skippedUnsafe + result.skippedInvalid} mục không hợp lệ/chưa duyệt)`
-            : '';
-        setJsonNotice({
-          type: 'success',
-          message: `Đã nhập ${result.items.length} video hợp lệ từ "${file.name}"${skippedNote}.`,
-        });
-      }
-    } catch (err) {
-      setJsonNotice({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Không thể đọc tệp JSON đã chọn.',
-      });
-    } finally {
-      event.target.value = '';
-    }
+    event.target.value = '';
+    setJsonNotice({type: 'error', message: 'JSON không được nhập và công khai trực tiếp từ trình duyệt. Hãy gửi vào hàng chờ duyệt trong KinoStream Admin.'});
   };
 
   const handleDownloadSampleJson = () => {
     const blob = new Blob([JSON.stringify(SAMPLE_COMPLIANT_JSON_CATALOG, null, 2)], {
-      type: 'application/json',
+      type: 'application/json;charset=utf-8',
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'kinostream-catalog-sample.json';
-    link.click();
-    URL.revokeObjectURL(url);
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = 'kinostream-catalog-sample.json';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(objectUrl);
   };
 
   const handleImportM3uFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -306,7 +242,7 @@ export default function App() {
   };
 
   const fullVodCatalog = useMemo(
-    () => (customVodItems.length > 0 ? [...customVodItems, ...MEDIA_CATALOG] : MEDIA_CATALOG),
+    () => [...customVodItems, ...MEDIA_CATALOG],
     [customVodItems]
   );
 
@@ -385,13 +321,32 @@ export default function App() {
     return fullVodCatalog.filter((item) => item.id !== activeVideo.id).slice(0, 3);
   }, [activeVideo, liveChannels, fullVodCatalog]);
 
-  const handleOpenMedia = (item: MediaItem) => {
-    setActiveVideo(item);
-    setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+  const handleOpenMedia = async (item: MediaItem) => {
+    if (!customVodItems.some((source) => source.id === item.id)) {
+      setJsonNotice({type: 'error', message: 'Nguồn chưa được cấp quyền phát từ HGXXX. Hãy gửi nguồn vào hàng chờ kiểm duyệt.'});
+      return;
+    }
+    try {
+      const response = await fetch(apiBase + '/api/video-sources/' + encodeURIComponent(item.id) + '/playback');
+      const payload = await response.json();
+      if (!response.ok || !payload.stream_url) throw new Error(payload.error || 'playback_locked');
+      setActiveVideo({...item, streamUrl: payload.stream_url});
+      setActiveTab('player');
+      setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+    } catch {
+      setJsonNotice({type: 'error', message: 'HGXXX đang khóa phát: nguồn chưa đủ bằng chứng quyền hợp lệ.'});
+    }
   };
 
   const handlePlayChannel = (channel: M3uChannel) => {
-    handleOpenMedia(channelToMediaItem(channel));
+    const item = channelToMediaItem(channel);
+    setActiveVideo(item);
+    setActiveTab('player');
+    setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+  };
+
+  const handleClosePlayer = () => {
+    setActiveTab('discover');
   };
 
   const handleToggleSave = (id: string) => {
@@ -452,7 +407,29 @@ export default function App() {
             key={activeTab === 'discover' ? `discover-${category}` : activeTab}
             className="space-y-4 animate-tab-enter"
           >
-            {activeTab === 'live' ? (
+            {activeTab === 'player' ? (
+              activeVideo ? (
+                <section aria-label="Phát video" className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <h1 className="font-display text-xl font-bold text-white">Phát video</h1>
+                    <button type="button" onClick={handleClosePlayer} className="min-h-[40px] border border-white/[0.16] px-3 text-xs text-zinc-200">Quay lại</button>
+                  </div>
+                  <VideoPlayerModal
+                    key={activeVideo.id}
+                    embedded
+                    item={activeVideo}
+                    upNext={upNextItems}
+                    isSaved={savedIds.includes(activeVideo.id)}
+                    onClose={handleClosePlayer}
+                    onSelectVideo={handleOpenMedia}
+                    onToggleSave={handleToggleSave}
+                    onOpenShare={handleOpenShareWidget}
+                  />
+                </section>
+              ) : (
+                <div className="border border-white/[0.14] p-6 text-center text-sm text-zinc-400">Chọn một video để phát.</div>
+              )
+            ) : activeTab === 'live' ? (
               <>
                 {/* Live IPTV M3U Workspace */}
                 <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
@@ -915,7 +892,7 @@ export default function App() {
           aria-label="Thanh điều hướng di động"
           className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
         >
-          <div className="grid h-14 grid-cols-4 items-center">
+          <div className="grid h-14 grid-cols-5 items-center">
             <button
               type="button"
               onClick={() => handleSelectNavTab('discover')}
@@ -948,6 +925,16 @@ export default function App() {
               />
               <Radio className="h-4 w-4" />
               <span className="text-[11px] font-medium whitespace-nowrap">Trực tiếp</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectNavTab('player')}
+              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'player' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
+            >
+              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-white transition-transform duration-200 ${activeTab === 'player' ? 'scale-x-100' : 'scale-x-0'}`} />
+              <Play className="h-4 w-4" />
+              <span className="text-[11px] font-medium whitespace-nowrap">Phát video</span>
             </button>
 
             <button
@@ -1012,6 +999,7 @@ export default function App() {
 
       {/* Vercel Web Analytics */}
       <Analytics />
+
     </div>
   );
 }

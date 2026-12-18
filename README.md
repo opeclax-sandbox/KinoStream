@@ -158,3 +158,13 @@ https://example.com/live/channel.m3u8
 - **CORS & Mixed Content**: Một số máy chủ luồng phát từ bên thứ ba không bật tiêu đề CORS cho trình duyệt hoặc sử dụng giao thức `http://` trên trang `https://`. Khi gặp trường hợp này, trình phát sẽ thông báo rõ và cung cấp nút **Sao chép URL luồng** để mở bằng phần mềm phát ngoài như VLC hoặc IINA.
 - **Định dạng `.ts` thô**: Trình duyệt web hiện đại chỉ giải mã trực tiếp HLS (`.m3u8`) hoặc `.mp4`/`.webm`/`.mov`; các luồng MPEG-TS (`.ts` đơn lẻ) cần mở qua trình phát IPTV chuyên dụng.
 - **Đồng bộ dữ liệu cục bộ**: Dữ liệu danh sách đã lưu, lịch sử xem, hàng đợi phê duyệt quản trị và danh mục đã duyệt được lưu trong `localStorage` của trình duyệt (`kinostream_*_v1`), giúp trang chủ `/` và `/admin.html` đồng bộ tức thì trên cùng nguồn gốc tên miền.
+
+
+## 6. Cloudflare Preview
+
+- Preview project: `kinostream-preview` (Cloudflare Pages).
+- Preview branch: `feature/hgxxx-backend-integration`.
+- Build command: `npm run build`; output directory: `dist`.
+- Preview API base: `https://ai-bot-preview.opeclax-ai.workers.dev` via `VITE_HGXXX_API_BASE`.
+- Production deployments are disabled for this Pages project; only the named feature branch is included for preview deployments.
+- Admin preview must preserve the source review state (`pending_review`) and publication state (`hidden`). Never use the public catalog/playback endpoints to preview hidden records.

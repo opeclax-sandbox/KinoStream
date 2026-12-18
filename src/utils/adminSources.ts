@@ -291,7 +291,7 @@ export function parseAdminCandidateImport(
     const obj = entry as Record<string, unknown>;
     const rawTitle = typeof obj.title === 'string' ? obj.title : obj.name;
     const title = typeof rawTitle === 'string' ? rawTitle.trim() : '';
-    const rawUrl = obj.playback_url ?? obj.streamUrl ?? obj.url;
+    const rawUrl = obj.playback_url ?? obj.manifest_url ?? obj.streamUrl ?? obj.url;
     const streamUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
 
     if (!title || !/^https?:\/\//i.test(streamUrl)) {
