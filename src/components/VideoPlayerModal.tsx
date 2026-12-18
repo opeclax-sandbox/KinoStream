@@ -311,6 +311,15 @@ export function VideoPlayerModal({
   }, []);
 
   useEffect(() => {
+    if (!isFullscreen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isFullscreen]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (isFullscreen) {
@@ -377,19 +386,19 @@ export function VideoPlayerModal({
           requestClose();
         }
       }}
-      className={`fixed inset-0 z-50 flex items-end justify-center bg-black/90 backdrop-blur-md transition-opacity duration-200 ease-out ${
+      className={`fixed inset-0 z-50 flex ${isFullscreen ? 'items-stretch justify-center overflow-hidden' : 'items-end justify-center'} bg-black/90 backdrop-blur-md transition-opacity duration-200 ease-out ${
         isClosing ? 'opacity-0' : 'animate-modal-backdrop-in opacity-100'
       }`}
     >
       <div
-        className={`vercel-gloss w-full max-w-[420px] rounded-none border-x border-t border-white/[0.16] shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col transition-[transform,opacity] duration-200 ease-in ${
+        className={`vercel-gloss w-full ${isFullscreen ? 'h-[100dvh] max-h-[100dvh] max-w-none border-0 pb-[env(safe-area-inset-bottom)]' : 'max-w-[420px] max-h-[94dvh] border-x border-t'} rounded-none border-white/[0.16] shadow-2xl overflow-hidden flex flex-col transition-[transform,opacity] duration-200 ease-in ${
           isClosing
             ? 'translate-y-4 scale-[0.98] opacity-0'
             : 'animate-modal-panel-in translate-y-0 scale-100 opacity-100'
         }`}
       >
         {/* Top bar */}
-        <div className="flex items-center justify-between gap-3 border-b border-white/[0.1] px-4 py-3">
+        <div className={`${isFullscreen ? 'hidden' : 'flex'} items-center justify-between gap-3 border-b border-white/[0.1] px-4 py-3`}>
           <div className="min-w-0">
             <h2 id="player-modal-title" className="font-display text-base font-semibold text-white truncate">
               {item.title}
@@ -404,20 +413,20 @@ export function VideoPlayerModal({
             type="button"
             onClick={requestClose}
             aria-label="Đóng trình phát"
-            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.12] bg-black text-zinc-300 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white shrink-0"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none border border-white/[0.12] bg-black text-zinc-300 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="overflow-y-auto p-4 space-y-4">
+        <div className={`${isFullscreen ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-0 space-y-0' : 'overflow-y-auto p-4 space-y-4'}`}>
           {/* Video viewport */}
           <div
             ref={viewportRef}
             data-fullscreen={isFullscreen ? 'true' : 'false'}
             className={
               isFullscreen
-                ? 'fixed inset-0 z-[55] flex flex-col bg-black'
+                ? 'relative z-[55] flex min-h-0 flex-1 flex-col overflow-hidden bg-black'
                 : 'overflow-hidden rounded-none border border-white/[0.14] bg-black'
             }
           >
@@ -432,7 +441,7 @@ export function VideoPlayerModal({
                   type="button"
                   onClick={handleExitFullscreen}
                   aria-label="Thoát phóng to màn hình"
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none border border-white/[0.18] bg-black px-3 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-none border border-white/[0.18] bg-black px-3 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap shrink-0"
                 >
                   <Minimize2 className="h-4 w-4" />
                   <span>Thu nhỏ</span>
@@ -480,7 +489,7 @@ export function VideoPlayerModal({
                         <button
                           type="button"
                           onClick={() => setRetryToken((prev) => prev + 1)}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-none bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
                           <span>Thử lại</span>
@@ -488,7 +497,7 @@ export function VideoPlayerModal({
                         <button
                           type="button"
                           onClick={handleCopyStreamUrl}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none border border-white/[0.18] bg-black px-3.5 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-none border border-white/[0.18] bg-black px-3.5 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
                         >
                           {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                           <span>{copiedUrl ? 'Đã sao chép' : 'Sao chép URL'}</span>
@@ -543,7 +552,7 @@ export function VideoPlayerModal({
             </div>
 
             {/* Player Controls */}
-            <div className={`space-y-3 border-t border-white/[0.1] bg-[#060606] px-3 py-3 ${isFullscreen ? 'shrink-0' : ''}`}>
+            <div className={`space-y-3 border-t border-white/[0.1] bg-[#060606] px-3 py-3 ${isFullscreen ? 'shrink-0 pb-[calc(env(safe-area-inset-bottom)+12px)]' : ''}`}>
               {!isStreamable && (
                 <div className="flex items-center gap-3">
                   <label htmlFor="video-seek" className="sr-only">
@@ -567,7 +576,7 @@ export function VideoPlayerModal({
                     type="button"
                     onClick={handleTogglePlay}
                     aria-label={isPlaying ? 'Tạm dừng' : 'Phát'}
-                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none bg-white text-black hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-white"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none bg-white text-black hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
                   </button>
@@ -576,7 +585,7 @@ export function VideoPlayerModal({
                     type="button"
                     onClick={() => setIsMuted((prev) => !prev)}
                     aria-label={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                   </button>
@@ -602,7 +611,7 @@ export function VideoPlayerModal({
                     <button
                       type="button"
                       onClick={handleCopyStreamUrl}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none border border-white/[0.14] bg-black px-2.5 text-xs font-medium text-zinc-200 hover:border-white/35 hover:text-white whitespace-nowrap"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-none border border-white/[0.14] bg-black px-2.5 text-xs font-medium text-zinc-200 hover:border-white/35 hover:text-white whitespace-nowrap"
                     >
                       {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                       <span>{copiedUrl ? 'Đã sao chép' : 'URL'}</span>
@@ -615,7 +624,7 @@ export function VideoPlayerModal({
                             key={q}
                             type="button"
                             onClick={() => setQuality(q)}
-                            className={`min-h-[38px] rounded-none px-2 font-mono text-[11px] font-medium transition-colors whitespace-nowrap ${
+                            className={`min-h-[44px] rounded-none px-2 font-mono text-[11px] font-medium transition-colors whitespace-nowrap ${
                               quality === q
                                 ? 'bg-white text-black'
                                 : 'text-zinc-400 hover:text-white'
@@ -633,7 +642,7 @@ export function VideoPlayerModal({
                           setSpeed(SPEEDS[nextIdx]);
                         }}
                         aria-label="Đổi tốc độ phát"
-                        className="min-h-[40px] rounded-none border border-white/[0.14] bg-black px-2.5 font-mono text-[11px] font-medium text-zinc-200 hover:border-white/35 hover:text-white whitespace-nowrap"
+                        className="min-h-[44px] rounded-none border border-white/[0.14] bg-black px-2.5 font-mono text-[11px] font-medium text-zinc-200 hover:border-white/35 hover:text-white whitespace-nowrap"
                       >
                         {speed}x
                       </button>
@@ -646,7 +655,7 @@ export function VideoPlayerModal({
                     aria-pressed={isFullscreen}
                     aria-label={isFullscreen ? 'Thu nhỏ màn hình' : 'Phóng to màn hình'}
                     title={isFullscreen ? 'Thu nhỏ màn hình (F)' : 'Phóng to màn hình (F)'}
-                    className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
                   </button>
@@ -679,7 +688,7 @@ export function VideoPlayerModal({
               <button
                 type="button"
                 onClick={() => onToggleSave(item.id)}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
               >
                 <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-white text-white' : 'text-zinc-300'}`} />
                 <span>{isSaved ? 'Đã lưu' : isLiveStream ? 'Lưu kênh' : 'Lưu video'}</span>
@@ -687,7 +696,7 @@ export function VideoPlayerModal({
               <button
                 type="button"
                 onClick={onOpenShare}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
               >
                 <Share2 className="h-4 w-4" />
                 <span>Chia sẻ</span>
