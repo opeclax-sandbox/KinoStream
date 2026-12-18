@@ -11,6 +11,7 @@ import {resolveAppUrl} from './utils/assetUrl';
 type FilterTab = 'all' | AdminSourceStatus;
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
+const API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
 
 const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}> = {
   pending: {
@@ -30,6 +31,8 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
   const [apiToken, setApiToken] = useState('');
+  const [isApiConnected, setIsApiConnected] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(false);
   const apiBase = (import.meta.env.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
   const apiRequest = async (path: string, init: RequestInit = {}) => {
     if (!apiToken.trim()) throw new Error('Nhập Admin API token để kết nối HGXXX.');
@@ -81,20 +84,47 @@ export default function AdminApp() {
   const [directCategory, setDirectCategory] = useState<Exclude<MediaCategory, 'all'>>('cinema');
   const [directResolution, setDirectResolution] = useState<StreamQuality>('1080p');
   const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
-  const [isConnecting, setIsConnecting] = useState(false);
 
-  const handleConnect = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  useEffect(() => {
+    try {
+      const storedToken = window.localStorage.getItem(API_TOKEN_STORAGE_KEY);
+      if (storedToken) setApiToken(storedToken);
+    } catch {
+      setNotice({type: 'error', message: 'Không thể đọc API key đã lưu trên thiết bị này.'});
+    }
+  }, []);
+
+  const handleConfirmApiKey = async () => {
     if (!apiToken.trim() || isConnecting) return;
+    const accepted = window.confirm('Bạn có muốn xác nhận API key này và kết nối HGXXX Preview không? Token sẽ được lưu trong bộ nhớ trình duyệt trên thiết bị này.');
+    if (!accepted) return;
     setIsConnecting(true);
     try {
       await reloadSources();
-      setNotice({type: 'success', message: 'Đã kết nối HGXXX Preview và tải danh sách nguồn.'});
+      window.localStorage.setItem(API_TOKEN_STORAGE_KEY, apiToken.trim());
+      setIsApiConnected(true);
+      setNotice({type: 'success', message: 'API key hợp lệ. Đã lưu trên thiết bị này và kết nối HGXXX Preview.'});
     } catch (error) {
-      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể kết nối HGXXX Preview.'});
+      setIsApiConnected(false);
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể xác nhận API key.'});
     } finally {
       setIsConnecting(false);
     }
+  };
+
+  const handleDisconnectApiKey = () => {
+    const accepted = window.confirm('Bạn có chắc muốn ngắt kết nối API key? Token đã lưu trên thiết bị này sẽ bị xóa và không được gửi trong các yêu cầu tiếp theo.');
+    if (!accepted) return;
+    try {
+      window.localStorage.removeItem(API_TOKEN_STORAGE_KEY);
+    } catch {
+      setNotice({type: 'error', message: 'Không thể xóa API key khỏi bộ nhớ trình duyệt.'});
+      return;
+    }
+    setApiToken('');
+    setIsApiConnected(false);
+    setSources([]);
+    setNotice({type: 'success', message: 'Đã ngắt kết nối và xóa API key đã lưu trên thiết bị này. Token phía máy chủ không bị thu hồi.'});
   };
 
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
@@ -359,27 +389,39 @@ export default function AdminApp() {
 
         <main className="space-y-4 px-4 pt-4">
           <section className="vercel-gloss rounded-none border border-white/[0.15] p-3 space-y-2">
-            <form onSubmit={handleConnect} className="space-y-2">
+            <div className="space-y-2">
               <label htmlFor="hgxxx-admin-token" className="block text-xs text-zinc-300">HGXXX Preview Admin API Token</label>
               <input
                 id="hgxxx-admin-token"
                 type="password"
                 value={apiToken}
-                onChange={(event) => setApiToken(event.target.value)}
-                placeholder="Admin token — chỉ giữ trong bộ nhớ phiên"
+                onChange={(event) => { setApiToken(event.target.value); setIsApiConnected(false); }}
+                placeholder="Dán Admin API key vào đây"
                 autoComplete="off"
-                enterKeyHint="go"
+                enterKeyHint="done"
                 className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white"
               />
-              <button
-                type="submit"
-                disabled={!apiToken.trim() || isConnecting}
-                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-white bg-white px-4 py-2 text-xs font-semibold text-black disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {isConnecting ? 'Đang kết nối…' : 'Đăng nhập / Kết nối HGXXX Preview'}
-              </button>
-            </form>
-            <p className="text-[11px] text-zinc-500">API: {apiBase} · token chỉ dùng trong phiên hiện tại; không tự gửi khi đang nhập.</p>
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmApiKey()}
+                  disabled={!apiToken.trim() || isConnecting}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-white bg-white px-4 py-2 text-xs font-semibold text-black disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isConnecting ? 'Đang xác nhận…' : 'Xác nhận API key'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDisconnectApiKey}
+                  disabled={!apiToken && !isApiConnected}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-rose-500/50 bg-rose-950/30 px-4 py-2 text-xs font-semibold text-rose-200 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Ngắt kết nối API key
+                </button>
+              </div>
+              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Đã xác nhận / đang kết nối' : 'Chưa xác nhận'}. Token chỉ được gửi sau khi bạn xác nhận.</p>
+              <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: API key được lưu trong localStorage của trình duyệt trên thiết bị này sau khi xác nhận. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy. Nút ngắt kết nối chỉ xóa token đã lưu ở thiết bị, không thu hồi token trên máy chủ.</p>
+            </div>
           </section>
           {/* Overview */}
           <section aria-label="Tổng quan quản trị" className="space-y-3">
