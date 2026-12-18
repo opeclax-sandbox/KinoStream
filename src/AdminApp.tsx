@@ -395,11 +395,12 @@ export default function AdminApp() {
                 id="hgxxx-admin-token"
                 type="password"
                 value={apiToken}
-                onChange={(event) => { setApiToken(event.target.value); setIsApiConnected(false); }}
-                placeholder="Dán Admin API key vào đây"
+                disabled={isApiConnected || isConnecting}
+                onChange={(event) => setApiToken(event.target.value)}
+                placeholder={isApiConnected ? 'API key đã khóa sau khi kết nối' : 'Dán Admin API key vào đây'}
                 autoComplete="off"
                 enterKeyHint="done"
-                className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white"
+                className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white disabled:cursor-not-allowed disabled:border-emerald-500/40 disabled:bg-zinc-950 disabled:text-zinc-400"
               />
               <div className="grid grid-cols-1 gap-2">
                 <button
@@ -419,7 +420,7 @@ export default function AdminApp() {
                   Ngắt kết nối API key
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Đã xác nhận / đang kết nối' : 'Chưa xác nhận'}. Token chỉ được gửi sau khi bạn xác nhận.</p>
+              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Đã xác nhận / đang kết nối · ô token đã khóa' : 'Chưa xác nhận · ô token đang mở'}. Token chỉ được gửi sau khi bạn xác nhận.
               <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: API key được lưu trong localStorage của trình duyệt trên thiết bị này sau khi xác nhận. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy. Nút ngắt kết nối chỉ xóa token đã lưu ở thiết bị, không thu hồi token trên máy chủ.</p>
             </div>
           </section>
