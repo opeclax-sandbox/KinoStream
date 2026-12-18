@@ -1,6 +1,7 @@
 import {ChangeEvent, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Bookmark,
+  Play,
   CheckCircle2,
   ClipboardPaste,
   Clock,
@@ -39,7 +40,7 @@ import {
 import {resolveAppUrl} from './utils/assetUrl';
 import {SAMPLE_COMPLIANT_JSON_CATALOG} from './utils/jsonCatalogParser';
 
-type NavTab = 'discover' | 'live' | 'categories' | 'saved';
+type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved';
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
@@ -329,6 +330,7 @@ export default function App() {
       const payload = await response.json();
       if (!response.ok || !payload.stream_url) throw new Error(payload.error || 'playback_locked');
       setActiveVideo({...item, streamUrl: payload.stream_url});
+      setActiveTab('player');
       setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
     } catch {
       setJsonNotice({type: 'error', message: 'HGXXX đang khóa phát: nguồn chưa đủ bằng chứng quyền hợp lệ.'});
@@ -336,7 +338,14 @@ export default function App() {
   };
 
   const handlePlayChannel = (channel: M3uChannel) => {
-    handleOpenMedia(channelToMediaItem(channel));
+    const item = channelToMediaItem(channel);
+    setActiveVideo(item);
+    setActiveTab('player');
+    setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+  };
+
+  const handleClosePlayer = () => {
+    setActiveTab('discover');
   };
 
   const handleToggleSave = (id: string) => {
@@ -397,7 +406,29 @@ export default function App() {
             key={activeTab === 'discover' ? `discover-${category}` : activeTab}
             className="space-y-4 animate-tab-enter"
           >
-            {activeTab === 'live' ? (
+            {activeTab === 'player' ? (
+              activeVideo ? (
+                <section aria-label="Phát video" className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <h1 className="font-display text-xl font-bold text-white">Phát video</h1>
+                    <button type="button" onClick={handleClosePlayer} className="min-h-[40px] border border-white/[0.16] px-3 text-xs text-zinc-200">Quay lại</button>
+                  </div>
+                  <VideoPlayerModal
+                    key={activeVideo.id}
+                    embedded
+                    item={activeVideo}
+                    upNext={upNextItems}
+                    isSaved={savedIds.includes(activeVideo.id)}
+                    onClose={handleClosePlayer}
+                    onSelectVideo={handleOpenMedia}
+                    onToggleSave={handleToggleSave}
+                    onOpenShare={handleOpenShareWidget}
+                  />
+                </section>
+              ) : (
+                <div className="border border-white/[0.14] p-6 text-center text-sm text-zinc-400">Chọn một video để phát.</div>
+              )
+            ) : activeTab === 'live' ? (
               <>
                 {/* Live IPTV M3U Workspace */}
                 <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
@@ -860,7 +891,7 @@ export default function App() {
           aria-label="Thanh điều hướng di động"
           className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
         >
-          <div className="grid h-14 grid-cols-4 items-center">
+          <div className="grid h-14 grid-cols-5 items-center">
             <button
               type="button"
               onClick={() => handleSelectNavTab('discover')}
@@ -893,6 +924,16 @@ export default function App() {
               />
               <Radio className="h-4 w-4" />
               <span className="text-[11px] font-medium whitespace-nowrap">Trực tiếp</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectNavTab('player')}
+              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'player' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
+            >
+              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-white transition-transform duration-200 ${activeTab === 'player' ? 'scale-x-100' : 'scale-x-0'}`} />
+              <Play className="h-4 w-4" />
+              <span className="text-[11px] font-medium whitespace-nowrap">Phát video</span>
             </button>
 
             <button
@@ -942,18 +983,7 @@ export default function App() {
         onDismiss={() => setShareWidgetOpen(false)}
       />
 
-      {/* Video Player Modal */}
-      {activeVideo && (
-        <VideoPlayerModal
-          item={activeVideo}
-          upNext={upNextItems}
-          isSaved={savedIds.includes(activeVideo.id)}
-          onClose={() => setActiveVideo(null)}
-          onSelectVideo={handleOpenMedia}
-          onToggleSave={handleToggleSave}
-          onOpenShare={handleOpenShareWidget}
-        />
-      )}
+
     </div>
   );
 }
