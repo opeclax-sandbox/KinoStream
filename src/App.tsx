@@ -5,7 +5,6 @@ import {
   ClipboardPaste,
   Clock,
   Compass,
-  Download,
   FolderOpen,
   QrCode,
   Radio,
@@ -22,10 +21,7 @@ import {HeroCarousel} from './components/HeroCarousel';
 import {LiveChannelCard} from './components/LiveChannelCard';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
-import {
-  SAMPLE_COMPLIANT_JSON_CATALOG,
-  parseCompliantJsonCatalog,
-} from './utils/jsonCatalogParser';
+import {parseCompliantJsonCatalog} from './utils/jsonCatalogParser';
 import {
   CATEGORY_OPTIONS,
   MEDIA_CATALOG,
@@ -252,18 +248,6 @@ export default function App() {
     } finally {
       event.target.value = '';
     }
-  };
-
-  const handleDownloadSampleJson = () => {
-    const blob = new Blob([JSON.stringify(SAMPLE_COMPLIANT_JSON_CATALOG, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'kinostream-catalog-sample.json';
-    link.click();
-    URL.revokeObjectURL(url);
   };
 
   const handleImportM3uFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -743,15 +727,6 @@ export default function App() {
                     >
                       <Upload className="h-3.5 w-3.5" />
                       <span>Nạp JSON</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleDownloadSampleJson}
-                      className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.14] px-2 py-2 text-xs font-medium text-zinc-200 hover:border-white/40 hover:text-white whitespace-nowrap"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Mẫu JSON</span>
                     </button>
 
                     <div className="relative flex items-center">
