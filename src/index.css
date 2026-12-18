@@ -41,7 +41,7 @@
 
   .admin-portrait-shell {
     width: min(100%, 480px);
-    min-height: 100svh;
+    min-height: max(100svh, calc(min(100vw, 480px) * 1.5));
     margin-inline: auto;
     container-type: inline-size;
     touch-action: pan-x pan-y pinch-zoom;
