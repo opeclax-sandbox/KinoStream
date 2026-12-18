@@ -43,7 +43,9 @@ export default function AdminApp() {
     setSources((payload.items || []).map((item: any): AdminSourceRecord => ({
       id: item.id, title: item.title, subtitle: item.stream_type || 'Nguồn KinoStream',
       description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
-      categoryLabel: item.category || 'Chờ phân loại', streamUrl: item.stream_url || '', resolution: '1080p',
+      categoryLabel: item.category || 'Chờ phân loại',
+      streamUrl: item.stream_url || item.manifest_url || item.metadata?.manifest_url || item.metadata?.source_manifest_url || '',
+      resolution: '1080p',
       durationSec: 0, origin: item.provider,
       status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
       createdAt: item.created_at,
@@ -213,12 +215,18 @@ export default function AdminApp() {
               external_id: record.id, title: record.title, description: record.description,
               category: record.category, source_url: record.streamUrl, stream_url: record.streamUrl,
               stream_type: inferStreamTag(record.streamUrl),
-              metadata: {origin: record.origin, imported_from: file.name},
+              metadata: {
+                origin: record.origin,
+                imported_from: file.name,
+                source_manifest_url: record.streamUrl,
+                rights_status: 'pending_review',
+                publication_status: 'hidden',
+              },
             })),
           }),
         });
         await reloadSources();
-        setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' nguồn lên hàng chờ HGXXX. Playback vẫn khóa.'});
+        setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' nguồn vào hàng chờ HGXXX. Trạng thái hidden / pending_review được giữ nguyên; xem thử chỉ dành cho quản trị.'});
       }
     } catch (error) {
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể nhập tệp nguồn.'});
@@ -286,14 +294,15 @@ export default function AdminApp() {
     setNotice({type: 'error', message: 'Không hỗ trợ duyệt hàng loạt. Mỗi nguồn cần bằng chứng quyền riêng.'});
   };
 
-  const handlePlaySource = async (record: AdminSourceRecord) => {
-    try {
-      const payload = await apiRequest('/api/video-sources/' + encodeURIComponent(record.id) + '/playback');
-      if (!payload.stream_url) throw new Error('playback_locked');
-      setActiveVideo({...adminSourceToMediaItem(record), streamUrl: payload.stream_url});
-    } catch (error) {
-      setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX đang khóa phát nguồn này.'});
+  const handlePlaySource = (record: AdminSourceRecord) => {
+    const previewUrl = record.streamUrl.trim();
+    if (!/^https:\/\//i.test(previewUrl)) {
+      setNotice({type: 'error', message: 'Bản ghi chưa có manifest HLS HTTPS để xem thử trong quản trị.'});
+      return;
     }
+    // This is an authenticated admin-only preview. It deliberately bypasses the
+    // public playback endpoint, which must continue to reject hidden/pending records.
+    setActiveVideo({...adminSourceToMediaItem(record), streamUrl: previewUrl});
   };
 
   const upNextForAdmin = useMemo(() => {
@@ -342,7 +351,7 @@ export default function AdminApp() {
                 Phê duyệt nguồn & URL
               </h1>
               <p className="mt-1 text-sm leading-relaxed text-zinc-400">
-                Nhập nguồn vào hàng chờ HGXXX. Không tự duyệt hoặc phát thử từ trình duyệt.
+                Nguồn vẫn hidden / pending_review. Chỉ phát thử trong phiên quản trị; không xuất bản.
               </p>
             </div>
 
