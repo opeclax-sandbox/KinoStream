@@ -85,3 +85,15 @@ test('parseAdminCandidateImport parses safe JSON/M3U candidates and blocks unsaf
   assert.equal(parsed.blockedCount, 1);
   assert.equal(parsed.invalidCount, 1);
 });
+
+test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pending', () => {
+  const parsed = parseAdminCandidateImport(JSON.stringify({items: [{
+    id: 'manifest-only',
+    title: 'Concert rehearsal',
+    manifest_url: 'https://example.com/rehearsal.m3u8',
+  }]}), 'partner.json');
+
+  assert.equal(parsed.records.length, 1);
+  assert.equal(parsed.records[0].streamUrl, 'https://example.com/rehearsal.m3u8');
+  assert.equal(parsed.records[0].status, 'pending');
+});

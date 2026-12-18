@@ -2,7 +2,9 @@
 
 ## Current phase: UI scaffold only
 
-The Stripcash Hub page is a navigation and readiness surface. It does not call Stripcash APIs and does not contain sample analytics or fabricated model records.
+The `/stripcash.html` entry point loads `src/stripcash.tsx` and `src/StripcashApp.tsx`. It is a navigation and readiness dashboard. It does not call Stripcash APIs and does not contain live model records, real analytics, player sessions, or connected account state.
+
+The page currently displays access/readiness placeholders for Models API, Statistics API, Official Player, and White-label. These labels are informational UI state, not results returned by Stripcash.
 
 ## Required access before live integration
 
@@ -13,7 +15,7 @@ The Stripcash Hub page is a navigation and readiness surface. It does not call S
 
 ## Security boundary
 
-Credentials must be stored as server-side deployment secrets and accessed only by server-side API routes. Never expose credentials through Vite `VITE_*` variables, browser JavaScript, localStorage, or client responses.
+Credentials must be stored as server-side deployment secrets and accessed only by server-side API routes. Never expose credentials through Vite `VITE_*` variables, browser JavaScript, `localStorage`, committed files, or client responses.
 
 ## Planned server-side modules
 
@@ -23,13 +25,15 @@ Credentials must be stored as server-side deployment secrets and accessed only b
 4. Campaign/creative configuration based only on documented endpoints and granted account capabilities.
 5. White-label configuration gated by explicit approval.
 
+No live adapter or API connection is currently implemented in this repository.
+
 ## Preservation requirements
 
 - Keep the existing KinoStream VOD catalog, M3U playlist workflow, player, and Admin approval queue unchanged.
 - Do not auto-approve or publish Stripcash model records.
 - Do not deploy to Production from this feature branch.
-- Do not fabricate API endpoints, tokens, statistics, or connected states.
+- Do not fabricate API endpoints, tokens, statistics, sample models, or connected states.
 
 ## Validation still required
 
-Run `npm run lint`, the existing unit tests, and `npm run build` in CI/Preview after the code is committed. A successful UI scaffold build does not mean Stripcash is connected.
+Run `npm ci --legacy-peer-deps`, `npm run lint`, and `npm run build` in CI/Preview after code changes. A successful static UI build does not mean Stripcash is connected. Test the page route itself in Preview and verify that no credentials or fabricated live data appear in the browser bundle.

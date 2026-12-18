@@ -35,25 +35,26 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   assert.equal(analytics.callCount(), 1);
 });
 
-test('the admin page renders Analytics across initial source states', async (t) => {
+test('the admin page renders Analytics before the API queue loads', async (t) => {
   const analytics = mockAnalytics(t);
   const {default: AdminApp} = await import('./AdminApp');
 
   await t.test('renders exactly one Analytics instance without browser storage', () => {
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /KinoStream Admin/);
+    assert.match(html, /HGXXX Admin/);
     assert.equal(analytics.callCount(), 1);
   });
 
-  await t.test('renders exactly one Analytics instance alongside stored sources', (t) => {
+  await t.test('renders exactly one Analytics instance without displaying legacy stored sources', (t) => {
     analytics.resetCalls();
     const storedSource = {...DEFAULT_ADMIN_SOURCES[0], id: 'stored-source', title: 'Stored test source'};
     mockBrowserStorage(t, (key) => key === ADMIN_SOURCES_STORAGE_KEY ? JSON.stringify([storedSource]) : null);
 
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /Stored test source/);
+    assert.doesNotMatch(html, /Stored test source/);
+    assert.match(html, /Không có nguồn nào trong trạng thái này/);
     assert.equal(analytics.callCount(), 1);
   });
 
@@ -68,7 +69,8 @@ test('the admin page renders Analytics across initial source states', async (t) 
 
       const html = renderToStaticMarkup(<AdminApp />);
 
-      assert.ok(html.includes(DEFAULT_ADMIN_SOURCES[0].title), 'renders a default source');
+      assert.match(html, /Không có nguồn nào trong trạng thái này/);
+      assert.ok(!html.includes(DEFAULT_ADMIN_SOURCES[0].title), 'does not render a default source');
       assert.equal(analytics.callCount(), 1);
     });
   }

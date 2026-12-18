@@ -1,5 +1,6 @@
 import {ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft, Check, CheckCircle2, Link2, Play, Search, ShieldCheck, Trash2, Upload, X, XCircle} from 'lucide-react';
+import {Analytics} from '@vercel/analytics/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
@@ -37,7 +38,7 @@ export default function AdminApp() {
     try { return Boolean(window.localStorage.getItem(API_TOKEN_STORAGE_KEY)); } catch { return false; }
   });
   const [isConnecting, setIsConnecting] = useState(false);
-  const apiBase = (import.meta.env.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
+  const apiBase = (import.meta.env?.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
   const apiRequest = async (path: string, init: RequestInit = {}) => {
     if (!apiToken.trim()) throw new Error('Nhập Admin API token để kết nối HGXXX.');
     const response = await fetch(apiBase + path, {...init, headers: {authorization: 'Bearer ' + apiToken.trim(), 'content-type': 'application/json', ...(init.headers || {})}});
@@ -793,6 +794,7 @@ export default function AdminApp() {
           onOpenShare={() => {}}
         />
       )}
+      <Analytics />
     </div>
   );
 }
