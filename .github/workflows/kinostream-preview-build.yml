@@ -4,8 +4,10 @@ on:
   push:
     branches:
       - feature/hgxxx-backend-integration
+      - feat/ai-bot-admin-api-client
     paths:
       - "src/**"
+      - "functions/**"
       - "index.html"
       - "admin.html"
       - "package.json"
@@ -18,12 +20,14 @@ on:
       - main
     paths:
       - "src/**"
+      - "functions/**"
       - "index.html"
       - "admin.html"
       - "package.json"
       - "bun.lock"
       - "vite.config.ts"
       - "tsconfig.json"
+      - ".github/workflows/kinostream-preview-build.yml"
 
 permissions:
   contents: read

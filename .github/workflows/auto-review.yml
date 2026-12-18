@@ -1,0 +1,32 @@
+name: AI Auto Code Review
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ai-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run AI Code Reviewer
+        uses: coderabbitai/ai-pr-reviewer@latest # Hoặc thay bằng action của OpenAI/Claude
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        with:
+          debug: false
+          review_simple_changes: false
+          review_comment_lgtm: false
+          system_message: |
+            Bạn là một Senior Software Engineer. Hãy review đoạn code diff này.
+            Tập trung tìm: lỗi logic, lỗ hổng bảo mật, vấn đề hiệu năng và edge cases.
+            Bỏ qua các lỗi format nhỏ. Gợi ý thẳng đoạn code sửa lỗi nếu có.

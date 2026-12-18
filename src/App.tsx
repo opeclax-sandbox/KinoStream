@@ -17,6 +17,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import {Analytics} from '@vercel/analytics/react';
 import {DragShareFloat} from './components/DragShareFloat';
 import {HeroCarousel} from './components/HeroCarousel';
 import {LiveChannelCard} from './components/LiveChannelCard';
@@ -983,6 +984,21 @@ export default function App() {
         onDismiss={() => setShareWidgetOpen(false)}
       />
 
+      {/* Video Player Modal */}
+      {activeVideo && (
+        <VideoPlayerModal
+          item={activeVideo}
+          upNext={upNextItems}
+          isSaved={savedIds.includes(activeVideo.id)}
+          onClose={() => setActiveVideo(null)}
+          onSelectVideo={handleOpenMedia}
+          onToggleSave={handleToggleSave}
+          onOpenShare={handleOpenShareWidget}
+        />
+      )}
+
+      {/* Vercel Web Analytics */}
+      <Analytics />
 
     </div>
   );

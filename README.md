@@ -65,13 +65,12 @@ Tại **thư mục gốc (`/`)** luôn có sẵn tệp `index.html` cùng tệp 
 - Cho phép kéo thả dọc, sao chép liên kết chia sẻ hoặc **Lưu mã** dưới dạng ảnh `.svg`.
 
 ### Trang quản trị (`/admin.html`)
-- Truy cập trực tiếp qua đường dẫn `/admin.html` hoặc nút **Quản trị** trên thanh đầu trang chủ.
-- **Nhập URL phát video trực tiếp**: Dán liên kết `.m3u8`, `.mp4`, `.webm`, chọn tiêu đề/thể loại/độ phân giải để **Phát trực tiếp ngay**, **Gửi chờ phê duyệt** hoặc **Duyệt & Xuất bản ngay**.
-- **Phê duyệt nguồn tích hợp**:
-  - Xem thống kê nhanh (`Tổng nguồn`, `Chờ duyệt`, `Đã duyệt`, `Từ chối`).
-  - Nạp tệp `.json` hoặc `.m3u` vào hàng đợi kiểm duyệt (tự động chặn nội dung vi phạm chính sách).
-  - Phát thử trực tiếp từng nguồn trước khi nhấn **Phê duyệt**, **Từ chối**, **Phê duyệt tất cả** hoặc **Xóa**.
-  - Các nguồn được phê duyệt sẽ tự động đồng bộ sang kho video trên trang chủ (`/`).
+- Đăng nhập bằng mật khẩu quản trị được cấu hình riêng trong Cloudflare Pages Preview secrets.
+- Phiên đăng nhập dùng cookie `HttpOnly; Secure; SameSite=Strict`; mật khẩu và token backend không được lưu trong `localStorage` hoặc gửi vào bundle trình duyệt.
+- Cloudflare Pages Functions xác thực phiên và proxy các yêu cầu tới `ai-bot` bằng secret `ADMIN_TOKEN`.
+- Danh sách và trạng thái kiểm duyệt được đọc từ API backend; không dùng `localStorage` làm nguồn dữ liệu video.
+- Chỉ duyệt hoặc từ chối từng video sau xác nhận. Không có chức năng duyệt hàng loạt.
+- Chức năng nhập video mới chưa bật trong giai đoạn này vì backend moderation API hiện chỉ hỗ trợ đọc danh sách và cập nhật trạng thái. Video mới tiếp tục ở trạng thái chờ duyệt qua luồng ingest hiện có.
 
 ---
 
@@ -160,11 +159,24 @@ https://example.com/live/channel.m3u8
 - **Đồng bộ dữ liệu cục bộ**: Dữ liệu danh sách đã lưu, lịch sử xem, hàng đợi phê duyệt quản trị và danh mục đã duyệt được lưu trong `localStorage` của trình duyệt (`kinostream_*_v1`), giúp trang chủ `/` và `/admin.html` đồng bộ tức thì trên cùng nguồn gốc tên miền.
 
 
-## 6. Cloudflare Preview
+## 6. Cloudflare Preview — Admin API proxy
 
-- Preview project: `kinostream-preview` (Cloudflare Pages).
-- Preview branch: `feature/hgxxx-backend-integration`.
-- Build command: `npm run build`; output directory: `dist`.
-- Preview API base: `https://ai-bot-preview.opeclax-ai.workers.dev` via `VITE_HGXXX_API_BASE`.
-- Production deployments are disabled for this Pages project; only the named feature branch is included for preview deployments.
-- Admin preview must preserve the source review state (`pending_review`) and publication state (`hidden`). Never use the public catalog/playback endpoints to preview hidden records.
+Cloudflare Pages Functions được đặt trong thư mục `functions/` và chạy cùng origin với trang quản trị. Cấu hình các biến sau trong **Cloudflare Pages → Settings → Variables and Secrets → Preview** (không đặt secret có tiền tố `VITE_`):
+
+| Tên | Loại | Mục đích |
+|---|---|---|
+| `KINOSTREAM_ADMIN_PASSWORD` | Secret | Mật khẩu đăng nhập trang quản trị Preview |
+| `KINOSTREAM_SESSION_SECRET` | Secret | Khóa ký cookie phiên, tối thiểu 32 ký tự ngẫu nhiên |
+| `ADMIN_TOKEN` | Secret | Bearer token backend của ai-bot |
+| `AI_BOT_API_BASE` | Variable | URL HTTPS của ai-bot Preview Worker |
+
+Endpoints cùng origin:
+- `POST /api/session/login`
+- `GET /api/session`
+- `POST /api/session/logout`
+- `GET /api/admin/videos?status=pending|approved|rejected|all&limit=50&offset=0`
+- `PATCH /api/admin/videos/:id/status` với body `{"status":"approved"|"rejected"}`
+
+Cookie phiên được ký HMAC và đặt `HttpOnly`, `Secure`, `SameSite=Strict`, thời hạn 8 giờ. Proxy chỉ chuyển tiếp các route kiểm duyệt được cho phép và giữ `ADMIN_TOKEN` ở phía máy chủ. Không cấu hình secrets trong client build hoặc repository.
+
+Chỉ bật các secrets trên môi trường Preview. Không triển khai Production hoặc thay đổi DNS trong giai đoạn này.
