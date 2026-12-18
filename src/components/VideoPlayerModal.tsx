@@ -33,6 +33,7 @@ interface VideoPlayerModalProps {
   onSelectVideo: (item: MediaItem) => void;
   onToggleSave: (id: string) => void;
   onOpenShare: () => void;
+  embedded?: boolean;
 }
 
 const DEMO_QUALITIES: StreamQuality[] = ['1080p', '720p', '480p'];
@@ -54,6 +55,7 @@ export function VideoPlayerModal({
   onSelectVideo,
   onToggleSave,
   onOpenShare,
+  embedded = false,
 }: VideoPlayerModalProps) {
   const isStreamable = Boolean(item.streamUrl);
   const isLiveStream = Boolean(item.isLive && item.streamUrl);
@@ -442,24 +444,16 @@ export function VideoPlayerModal({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      role={embedded ? 'region' : 'dialog'}
+      aria-modal={embedded ? undefined : true}
       aria-labelledby="player-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          requestClose();
-        }
+        if (!embedded && e.target === e.currentTarget) requestClose();
       }}
-      className={`fixed inset-0 z-50 flex items-end justify-center bg-black/90 backdrop-blur-md transition-opacity duration-200 ease-out ${
-        isClosing ? 'opacity-0' : 'animate-modal-backdrop-in opacity-100'
-      }`}
+      className={embedded ? 'w-full' : `fixed inset-0 z-50 flex items-end justify-center bg-black/90 backdrop-blur-md transition-opacity duration-200 ease-out ${isClosing ? 'opacity-0' : 'animate-modal-backdrop-in opacity-100'}`}
     >
       <div
-        className={`vercel-gloss w-full max-w-[420px] rounded-none border-x border-t border-white/[0.16] shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col transition-[transform,opacity] duration-200 ease-in ${
-          isClosing
-            ? 'translate-y-4 scale-[0.98] opacity-0'
-            : 'animate-modal-panel-in translate-y-0 scale-100 opacity-100'
-        }`}
+        className={embedded ? 'vercel-gloss w-full overflow-hidden border border-white/[0.16] bg-black' : `vercel-gloss w-full max-w-[420px] rounded-none border-x border-t border-white/[0.16] shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col transition-[transform,opacity] duration-200 ease-in ${isClosing ? 'translate-y-4 scale-[0.98] opacity-0' : 'animate-modal-panel-in translate-y-0 scale-100 opacity-100'}`}
       >
         {/* Top bar */}
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.1] px-4 py-3">
@@ -475,7 +469,7 @@ export function VideoPlayerModal({
           </div>
           <button
             type="button"
-            onClick={requestClose}
+            onClick={embedded ? onClose : requestClose}
             aria-label="Đóng trình phát"
             className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.12] bg-black text-zinc-300 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white shrink-0"
           >
