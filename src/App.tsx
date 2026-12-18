@@ -16,6 +16,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import {Analytics} from '@vercel/analytics/react';
 import {DragShareFloat} from './components/DragShareFloat';
 import {HeroCarousel} from './components/HeroCarousel';
 import {LiveChannelCard} from './components/LiveChannelCard';
@@ -1008,6 +1009,9 @@ export default function App() {
           onOpenShare={handleOpenShareWidget}
         />
       )}
+
+      {/* Vercel Web Analytics */}
+      <Analytics />
     </div>
   );
 }
