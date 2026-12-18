@@ -39,7 +39,7 @@ export default function AdminApp() {
     return payload;
   };
   const reloadSources = async () => {
-    const payload = await apiRequest('/api/admin/video-sources?provider=kinostream');
+    const payload = await apiRequest('/api/admin/video-sources');
     setSources((payload.items || []).map((item: any): AdminSourceRecord => {
       let metadata = item.metadata;
       if (!metadata && typeof item.metadata_json === 'string') {
@@ -50,7 +50,7 @@ export default function AdminApp() {
         }
       }
       return {
-        id: item.id, title: item.title, subtitle: item.stream_type || 'Nguồn KinoStream',
+        id: item.id, title: item.title, subtitle: item.stream_type || (item.stream_url ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || 'Chờ phân loại',
         streamUrl: item.stream_url || item.manifest_url || metadata?.manifest_url || metadata?.source_manifest_url || '',
@@ -343,7 +343,7 @@ export default function AdminApp() {
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="h-4 w-4 text-white shrink-0" aria-hidden="true" />
               <span className="font-display text-base font-bold tracking-tight text-white truncate">
-                KinoStream Admin
+                HGXXX Admin
               </span>
             </div>
 
@@ -648,7 +648,7 @@ export default function AdminApp() {
               <div className="grid grid-cols-1 gap-4">
                 {filteredSources.map((src) => {
                   const badge = STATUS_BADGE[src.status];
-                  const tag = inferStreamTag(src.streamUrl);
+                  const tag = src.streamUrl ? inferStreamTag(src.streamUrl) : 'Metadata only';
                   return (
                     <article
                       key={src.id}
@@ -660,7 +660,7 @@ export default function AdminApp() {
                             {badge.label}
                           </span>
                           <span className="font-mono text-[11px] text-zinc-400">
-                            {tag} · {src.resolution}
+                            {src.streamUrl ? `${tag} · ${src.resolution}` : 'Chưa có URL phát'}
                           </span>
                         </div>
 
@@ -672,7 +672,7 @@ export default function AdminApp() {
                         </div>
 
                         <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
-                          {src.streamUrl}
+                          {src.streamUrl || 'Metadata đã nhập · chưa có URL phát'}
                         </div>
                       </div>
 
@@ -680,10 +680,11 @@ export default function AdminApp() {
                         <button
                           type="button"
                           onClick={() => void handlePlaySource(src)}
+                          disabled={!src.streamUrl}
                           className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none bg-white px-3 py-1.5 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
-                          <span>Phát thử</span>
+                          <span>{src.streamUrl ? 'Phát thử' : 'Chưa có URL phát'}</span>
                         </button>
 
                         {src.status !== 'approved' && (
