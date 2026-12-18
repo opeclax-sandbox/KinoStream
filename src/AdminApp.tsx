@@ -337,7 +337,7 @@ export default function AdminApp() {
   return (
     <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
       {/* Strictly Mobile-Portrait Admin Shell (max-w-[420px], 16px rhythm, no PC layout) */}
-      <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-12">
+      <div className="admin-portrait-shell min-h-dvh w-full border-x border-white/[0.12] bg-black pb-12">
         <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
           <div className="flex h-12 items-center justify-between gap-3 px-4">
             <div className="flex items-center gap-2 min-w-0">
