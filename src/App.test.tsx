@@ -10,6 +10,21 @@ function mockAnalytics(t: TestContext) {
   return Analytics.mock;
 }
 
+function mockBrowserStorage(t: TestContext, getItem: Storage['getItem']) {
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {localStorage: {getItem}},
+  });
+  t.after(() => {
+    if (originalWindow) {
+      Object.defineProperty(globalThis, 'window', originalWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  });
+}
+
 test('the storefront renders exactly one Analytics instance on initial load', async (t) => {
   const analytics = mockAnalytics(t);
 
@@ -34,26 +49,27 @@ test('the admin page renders Analytics across initial source states', async (t) 
   await t.test('renders exactly one Analytics instance alongside stored sources', (t) => {
     analytics.resetCalls();
     const storedSource = {...DEFAULT_ADMIN_SOURCES[0], id: 'stored-source', title: 'Stored test source'};
-    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: {
-        localStorage: {
-          getItem: (key: string) => key === ADMIN_SOURCES_STORAGE_KEY ? JSON.stringify([storedSource]) : null,
-        },
-      },
-    });
-    t.after(() => {
-      if (originalWindow) {
-        Object.defineProperty(globalThis, 'window', originalWindow);
-      } else {
-        Reflect.deleteProperty(globalThis, 'window');
-      }
-    });
+    mockBrowserStorage(t, (key) => key === ADMIN_SOURCES_STORAGE_KEY ? JSON.stringify([storedSource]) : null);
 
     const html = renderToStaticMarkup(<AdminApp />);
 
     assert.match(html, /Stored test source/);
     assert.equal(analytics.callCount(), 1);
   });
+
+  for (const {state, raw} of [
+    {state: 'no saved sources', raw: null},
+    {state: 'an empty saved source list', raw: '[]'},
+    {state: 'malformed saved source data', raw: '[invalid JSON'},
+  ]) {
+    await t.test(`renders exactly one Analytics instance with ${state}`, (t) => {
+      analytics.resetCalls();
+      mockBrowserStorage(t, (key) => key === ADMIN_SOURCES_STORAGE_KEY ? raw : null);
+
+      const html = renderToStaticMarkup(<AdminApp />);
+
+      assert.ok(html.includes(DEFAULT_ADMIN_SOURCES[0].title), 'renders a default source');
+      assert.equal(analytics.callCount(), 1);
+    });
+  }
 });
