@@ -420,7 +420,7 @@ export default function AdminApp() {
                   Ngắt kết nối API key
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Đã xác nhận / đang kết nối · ô token đã khóa' : 'Chưa xác nhận · ô token đang mở'}. Token chỉ được gửi sau khi bạn xác nhận.
+              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Đã xác nhận / đang kết nối · ô token đã khóa' : 'Chưa xác nhận · ô token đang mở'}. Token chỉ được gửi sau khi bạn xác nhận.</p>
               <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: API key được lưu trong localStorage của trình duyệt trên thiết bị này sau khi xác nhận. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy. Nút ngắt kết nối chỉ xóa token đã lưu ở thiết bị, không thu hồi token trên máy chủ.</p>
             </div>
           </section>
