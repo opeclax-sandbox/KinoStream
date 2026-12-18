@@ -1,5 +1,6 @@
 import {FormEvent, useCallback, useEffect, useMemo, useState} from 'react';
 import {ArrowLeft, Check, LogOut, Play, RefreshCw, Search, ShieldCheck, XCircle} from 'lucide-react';
+import {Analytics} from '@vercel/analytics/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {MediaItem, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
@@ -15,7 +16,7 @@ type VideoRecord = {
   created_at?: string;
   moderation_status: Status;
 };
-type ApiResult = {ok?: boolean; error?: string; total?: number; items?: VideoRecord[]};
+type ApiResult = {authenticated?: boolean; ok?: boolean; error?: string; total?: number; items?: VideoRecord[]};
 type Notice = {kind: 'success' | 'error'; text: string} | null;
 
 const SAVED_KEY = 'kinostream_saved_ids_v1';
@@ -249,6 +250,7 @@ export default function AdminApp() {
         </main>
       </div>
       {activeVideo && <VideoPlayerModal item={activeVideo} upNext={[]} isSaved={savedIds.includes(activeVideo.id)} onClose={() => setActiveVideo(null)} onSelectVideo={setActiveVideo} onToggleSave={(id) => setSavedIds((prev) => toggleSavedId(prev, id))} onOpenShare={() => {}}/>}
+      <Analytics />
     </div>
   );
 }

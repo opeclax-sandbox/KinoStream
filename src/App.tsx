@@ -76,7 +76,7 @@ export default function App() {
   const [sort, setSort] = useState<SortMode>('featured');
 
   const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
-  const apiBase = (import.meta.env.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
+  const apiBase = (import.meta.env?.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
   const [jsonNotice, setJsonNotice] = useState<{
     type: 'success' | 'error';
     message: string;
