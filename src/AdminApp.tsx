@@ -1,36 +1,9 @@
 import {ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState} from 'react';
-import {
-  ArrowLeft,
-  Check,
-  CheckCircle2,
-  Link2,
-  Play,
-  Plus,
-  Search,
-  ShieldCheck,
-  Trash2,
-  Upload,
-  X,
-  XCircle,
-} from 'lucide-react';
-import {Analytics} from '@vercel/analytics/react';
+import {ArrowLeft, Check, CheckCircle2, Link2, Play, Search, ShieldCheck, Trash2, Upload, X, XCircle} from 'lucide-react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
-  ADMIN_SOURCES_STORAGE_KEY,
-  AdminSourceRecord,
-  AdminSourceStatus,
-  CUSTOM_CATALOG_STORAGE_KEY,
-  DEFAULT_ADMIN_SOURCES,
-  DIRECT_URL_SAMPLES,
-  adminSourceToMediaItem,
-  approveAllPendingSources,
-  createDirectStreamSource,
-  getApprovedMediaItems,
-  inferStreamTag,
-  parseAdminCandidateImport,
-  removeAdminSource,
-  setAdminSourceStatus,
-  validateDirectStreamUrl,
+  AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
+  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
@@ -38,6 +11,7 @@ import {resolveAppUrl} from './utils/assetUrl';
 type FilterTab = 'all' | AdminSourceStatus;
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
+const API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
 
 const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}> = {
   pending: {
@@ -55,21 +29,45 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 };
 
 export default function AdminApp() {
-  const [sources, setSources] = useState<AdminSourceRecord[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(ADMIN_SOURCES_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
+  const [sources, setSources] = useState<AdminSourceRecord[]>([]);
+  const [apiToken, setApiToken] = useState(() => {
+    try { return window.localStorage.getItem(API_TOKEN_STORAGE_KEY) || ''; } catch { return ''; }
+  });
+  const [isApiConnected, setIsApiConnected] = useState(() => {
+    try { return Boolean(window.localStorage.getItem(API_TOKEN_STORAGE_KEY)); } catch { return false; }
+  });
+  const [isConnecting, setIsConnecting] = useState(false);
+  const apiBase = (import.meta.env.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
+  const apiRequest = async (path: string, init: RequestInit = {}) => {
+    if (!apiToken.trim()) throw new Error('Nhập Admin API token để kết nối HGXXX.');
+    const response = await fetch(apiBase + path, {...init, headers: {authorization: 'Bearer ' + apiToken.trim(), 'content-type': 'application/json', ...(init.headers || {})}});
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || ('HGXXX API ' + response.status));
+    return payload;
+  };
+  const reloadSources = async () => {
+    const payload = await apiRequest('/api/admin/video-sources');
+    setSources((payload.items || []).map((item: any): AdminSourceRecord => {
+      let metadata = item.metadata;
+      if (!metadata && typeof item.metadata_json === 'string') {
+        try {
+          metadata = JSON.parse(item.metadata_json);
+        } catch {
+          metadata = {};
         }
       }
-    } catch {
-      // Ignore storage read errors
-    }
-    return DEFAULT_ADMIN_SOURCES;
-  });
-
+      return {
+        id: item.id, title: item.title, subtitle: item.stream_type || (item.stream_url ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
+        description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
+        categoryLabel: item.category || 'Chờ phân loại',
+        streamUrl: item.stream_url || item.manifest_url || metadata?.manifest_url || metadata?.source_manifest_url || '',
+        resolution: '1080p',
+        durationSec: 0, origin: item.provider,
+        status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
+        createdAt: item.created_at,
+      };
+    }));
+  };
   const [savedIds, setSavedIds] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem(SAVED_STORAGE_KEY);
@@ -91,22 +89,57 @@ export default function AdminApp() {
   const [directResolution, setDirectResolution] = useState<StreamQuality>('1080p');
   const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
 
+  useEffect(() => {
+    if (!apiToken.trim()) return;
+    let active = true;
+    // Revalidate a previously saved token when the admin page is reopened.
+    void reloadSources().then(() => {
+      if (active) setIsApiConnected(true);
+    }).catch((error) => {
+      if (!active) return;
+      setIsApiConnected(false);
+      setNotice({type: 'error', message: (error instanceof Error ? error.message : 'Không thể khôi phục kết nối API.') + ' Token vẫn được giữ để bạn có thể kiểm tra hoặc nhập lại.'});
+    });
+    return () => { active = false; };
+  }, []);
+
+  const handleConfirmApiKey = async () => {
+    if (!apiToken.trim() || isConnecting) return;
+    const accepted = window.confirm('Bạn có muốn xác nhận API key này và kết nối HGXXX Preview không? Token sẽ được lưu trong bộ nhớ trình duyệt trên thiết bị này.');
+    if (!accepted) return;
+    setIsConnecting(true);
+    try {
+      await reloadSources();
+      window.localStorage.setItem(API_TOKEN_STORAGE_KEY, apiToken.trim());
+      setIsApiConnected(true);
+      setNotice({type: 'success', message: 'API key hợp lệ. Đã lưu trên thiết bị này và kết nối HGXXX Preview.'});
+    } catch (error) {
+      setIsApiConnected(false);
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể xác nhận API key.'});
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const handleDisconnectApiKey = () => {
+    const accepted = window.confirm('Bạn có chắc muốn ngắt kết nối API key? Token đã lưu trên thiết bị này sẽ bị xóa và không được gửi trong các yêu cầu tiếp theo.');
+    if (!accepted) return;
+    try {
+      window.localStorage.removeItem(API_TOKEN_STORAGE_KEY);
+    } catch {
+      setNotice({type: 'error', message: 'Không thể xóa API key khỏi bộ nhớ trình duyệt.'});
+      return;
+    }
+    setApiToken('');
+    setIsApiConnected(false);
+    setSources([]);
+    setNotice({type: 'success', message: 'Đã ngắt kết nối và xóa API key đã lưu trên thiết bị này. Token phía máy chủ không bị thu hồi.'});
+  };
+
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(ADMIN_SOURCES_STORAGE_KEY, JSON.stringify(sources));
-      window.localStorage.setItem(
-        CUSTOM_CATALOG_STORAGE_KEY,
-        JSON.stringify(getApprovedMediaItems(sources))
-      );
-    } catch {
-      // Ignore storage write errors
-    }
-  }, [sources]);
 
   useEffect(() => {
     try {
@@ -143,121 +176,193 @@ export default function AdminApp() {
     });
   }, [sources, filterTab, searchQuery]);
 
-  const handlePlayDirectUrl = (event?: FormEvent) => {
-    event?.preventDefault();
-    const check = validateDirectStreamUrl(directUrl);
-    if (!check.valid || !check.normalizedUrl) {
-      setNotice({type: 'error', message: check.error ?? 'URL không hợp lệ.'});
-      return;
-    }
+  const handleAddDirectSource = async (targetStatus: AdminSourceStatus) => {
     const created = createDirectStreamSource({
-      title: directTitle || 'Phát trực tiếp từ URL',
-      streamUrl: check.normalizedUrl,
-      category: directCategory,
-      resolution: directResolution,
-      status: 'pending',
+      title: directTitle, streamUrl: directUrl, category: directCategory,
+      resolution: directResolution, status: 'pending',
     });
     if (created.error || !created.record) {
-      setNotice({type: 'error', message: created.error ?? 'Không thể mở URL.'});
+      setNotice({type: 'error', message: created.error || 'URL không hợp lệ.'});
       return;
     }
-    setNotice(null);
-    setActiveVideo(adminSourceToMediaItem(created.record));
+
+    let evidence: {distribution: string; age: string; consent: string; validUntil: string} | null = null;
+    if (targetStatus === 'approved') {
+      const distribution = window.prompt('Tham chiếu bằng chứng quyền phân phối:');
+      if (!distribution) return;
+      const age = window.prompt('Tham chiếu bằng chứng xác minh độ tuổi:');
+      if (!age) return;
+      const consent = window.prompt('Tham chiếu bằng chứng đồng ý:');
+      if (!consent) return;
+      const validUntil = window.prompt('Ngày hết hạn bằng chứng (ISO 8601, phải ở tương lai):');
+      if (!validUntil || !Number.isFinite(Date.parse(validUntil)) || Date.parse(validUntil) <= Date.now()) {
+        setNotice({type: 'error', message: 'Ngày hết hạn không hợp lệ hoặc không ở tương lai. Nguồn chưa được nhập.'});
+        return;
+      }
+      evidence = {distribution, age, consent, validUntil};
+    }
+
+    try {
+      const imported = await apiRequest('/api/admin/video-sources/import', {
+        method: 'POST',
+        body: JSON.stringify({provider: 'kinostream', records: [{
+          external_id: created.record.id, title: created.record.title,
+          description: created.record.description, category: created.record.category,
+          source_url: created.record.streamUrl, stream_url: created.record.streamUrl,
+          stream_type: inferStreamTag(created.record.streamUrl),
+        }]}),
+      });
+      const sourceId = imported.source_ids?.[0];
+      if (!sourceId) {
+        throw new Error(imported.duplicate_or_invalid
+          ? 'Nguồn trùng lặp hoặc không hợp lệ; không có bản ghi mới để xử lý.'
+          : 'HGXXX không trả về ID nguồn sau khi nhập.');
+      }
+
+      if (evidence) {
+        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/rights', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            distribution_rights_verified: true, age_verified: true, consent_verified: true,
+            distribution_evidence_ref: evidence.distribution, age_evidence_ref: evidence.age,
+            consent_evidence_ref: evidence.consent, valid_until: evidence.validUntil,
+          }),
+        });
+        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/review', {
+          method: 'PATCH',
+          body: JSON.stringify({action: 'approve', reason: 'Rights evidence references supplied by admin during source creation.'}),
+        });
+      }
+
+      await reloadSources();
+      setDirectUrl('');
+      setDirectTitle('');
+      setNotice({
+        type: 'success',
+        message: evidence
+          ? 'Nguồn đã được nhập, ghi nhận bằng chứng và duyệt trên HGXXX.'
+          : 'Đã đưa nguồn vào hàng chờ HGXXX. Nguồn chưa được xuất bản hoặc phát.',
+      });
+    } catch (error) {
+      await reloadSources().catch(() => undefined);
+      setNotice({
+        type: 'error',
+        message: error instanceof Error
+          ? error.message + ' Nếu nguồn đã được nhập, nguồn vẫn ở trạng thái chờ duyệt.'
+          : 'Không thể hoàn tất thao tác với HGXXX.',
+      });
+    }
   };
 
-  const handleAddDirectSource = (targetStatus: AdminSourceStatus) => {
-    const created = createDirectStreamSource({
-      title: directTitle,
-      streamUrl: directUrl,
-      category: directCategory,
-      resolution: directResolution,
-      status: targetStatus,
-    });
-    if (created.error || !created.record) {
-      setNotice({type: 'error', message: created.error ?? 'Không thể thêm nguồn.'});
-      return;
-    }
-    const record = created.record;
-    setSources((prev) => [record, ...prev]);
-    setDirectUrl('');
-    setDirectTitle('');
-    setNotice({
-      type: 'success',
-      message:
-        targetStatus === 'approved'
-          ? `Đã phê duyệt và xuất bản "${record.title}" lên trang chủ.`
-          : `Đã thêm "${record.title}" vào hàng đợi chờ phê duyệt.`,
-    });
+  const handleSubmitDirectSource = (event: FormEvent) => {
+    event.preventDefault();
+    void handleAddDirectSource('pending');
   };
 
   const handleImportCandidateFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
+    if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = parseAdminCandidateImport(text, file.name);
-      if (parsed.records.length === 0) {
-        setNotice({
-          type: 'error',
-          message: `Không có nguồn hợp lệ trong "${file.name}" (đã chặn ${parsed.blockedCount} mục vi phạm, bỏ qua ${parsed.invalidCount} mục lỗi).`,
-        });
+      const parsed = parseAdminCandidateImport(await file.text(), file.name);
+      if (!parsed.records.length) {
+        setNotice({type: 'error', message: 'Không có nguồn hợp lệ; đã chặn ' + parsed.blockedCount + ' mục.'});
       } else {
-        setSources((prev) => {
-          const existingUrls = new Set(prev.map((s) => s.streamUrl));
-          const uniqueNew = parsed.records.filter((r) => !existingUrls.has(r.streamUrl));
-          return [...uniqueNew, ...prev];
+        await apiRequest('/api/admin/video-sources/import', {
+          method: 'POST',
+          body: JSON.stringify({
+            provider: 'kinostream',
+            records: parsed.records.map((record) => ({
+              external_id: record.id, title: record.title, description: record.description,
+              category: record.category, source_url: record.streamUrl, stream_url: record.streamUrl,
+              stream_type: inferStreamTag(record.streamUrl),
+              metadata: {
+                origin: record.origin,
+                imported_from: file.name,
+                source_manifest_url: record.streamUrl,
+                rights_status: 'pending_review',
+                publication_status: 'hidden',
+              },
+            })),
+          }),
         });
-        const note =
-          parsed.blockedCount > 0
-            ? ` (đã tự động chặn ${parsed.blockedCount} mục vi phạm an toàn)`
-            : '';
-        setNotice({
-          type: 'success',
-          message: `Đã đưa ${parsed.records.length} nguồn từ "${file.name}" vào hàng đợi chờ phê duyệt${note}.`,
-        });
+        await reloadSources();
+        setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' nguồn vào hàng chờ HGXXX. Trạng thái hidden / pending_review được giữ nguyên; xem thử chỉ dành cho quản trị.'});
       }
-    } catch (err) {
-      setNotice({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Không thể đọc tệp nguồn.',
-      });
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể nhập tệp nguồn.'});
     } finally {
       event.target.value = '';
     }
   };
 
-  const handleApprove = (record: AdminSourceRecord) => {
-    setSources((prev) => setAdminSourceStatus(prev, record.id, 'approved'));
-    setNotice({
-      type: 'success',
-      message: `Đã phê duyệt "${record.title}" — nguồn đã sẵn sàng trên trang chủ.`,
-    });
+  const handleApprove = async (record: AdminSourceRecord) => {
+    const distribution = window.prompt('Tham chiếu bằng chứng quyền phân phối:');
+    const age = window.prompt('Tham chiếu bằng chứng xác minh độ tuổi:');
+    const consent = window.prompt('Tham chiếu bằng chứng đồng ý:');
+    const validUntil = window.prompt('Ngày hết hạn bằng chứng (ISO 8601):');
+    if (!distribution || !age || !consent || !validUntil) {
+      setNotice({type: 'error', message: 'Thiếu bằng chứng; nguồn vẫn chờ duyệt.'});
+      return;
+    }
+    try {
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          distribution_rights_verified: true, age_verified: true, consent_verified: true,
+          distribution_evidence_ref: distribution, age_evidence_ref: age,
+          consent_evidence_ref: consent, valid_until: validUntil,
+        }),
+      });
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+        method: 'PATCH',
+        body: JSON.stringify({action: 'approve', reason: 'Evidence references submitted by reviewer.'}),
+      });
+      await reloadSources();
+      setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt ' + record.title + '.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX từ chối duyệt.'});
+    }
   };
 
-  const handleReject = (record: AdminSourceRecord) => {
-    setSources((prev) => setAdminSourceStatus(prev, record.id, 'rejected'));
-    setNotice({
-      type: 'success',
-      message: `Đã từ chối nguồn "${record.title}".`,
-    });
+  const handleReject = async (record: AdminSourceRecord) => {
+    const reason = window.prompt('Lý do từ chối nguồn:', 'Không đủ bằng chứng quyền phát.');
+    if (!reason) return;
+    try {
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+        method: 'PATCH', body: JSON.stringify({action: 'reject', reason}),
+      });
+      await reloadSources();
+      setNotice({type: 'success', message: 'Đã ghi nhận từ chối nguồn trên HGXXX.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể từ chối nguồn.'});
+    }
   };
 
-  const handleDelete = (record: AdminSourceRecord) => {
-    setSources((prev) => removeAdminSource(prev, record.id));
-    setNotice({
-      type: 'success',
-      message: `Đã xóa nguồn "${record.title}" khỏi danh sách quản trị.`,
-    });
+  const handleDelete = async (record: AdminSourceRecord) => {
+    try {
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+        method: 'PATCH', body: JSON.stringify({action: 'block', reason: 'Blocked from KinoStream admin.'}),
+      });
+      await reloadSources();
+      setNotice({type: 'success', message: 'Đã khóa nguồn trên HGXXX.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể khóa nguồn.'});
+    }
   };
 
   const handleApproveAll = () => {
-    setSources((prev) => approveAllPendingSources(prev));
-    setNotice({
-      type: 'success',
-      message: `Đã phê duyệt toàn bộ ${counts.pending} nguồn đang chờ.`,
-    });
+    setNotice({type: 'error', message: 'Không hỗ trợ duyệt hàng loạt. Mỗi nguồn cần bằng chứng quyền riêng.'});
+  };
+
+  const handlePlaySource = (record: AdminSourceRecord) => {
+    const previewUrl = record.streamUrl.trim();
+    if (!/^https:\/\//i.test(previewUrl)) {
+      setNotice({type: 'error', message: 'Bản ghi chưa có manifest HLS HTTPS để xem thử trong quản trị.'});
+      return;
+    }
+    // This is an authenticated admin-only preview. It deliberately bypasses the
+    // public playback endpoint, which must continue to reject hidden/pending records.
+    setActiveVideo({...adminSourceToMediaItem(record), streamUrl: previewUrl});
   };
 
   const upNextForAdmin = useMemo(() => {
@@ -271,13 +376,13 @@ export default function AdminApp() {
   return (
     <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
       {/* Strictly Mobile-Portrait Admin Shell (max-w-[420px], 16px rhythm, no PC layout) */}
-      <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-12">
+      <div className="admin-portrait-shell min-h-dvh w-full border-x border-white/[0.12] bg-black pb-12">
         <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
           <div className="flex h-12 items-center justify-between gap-3 px-4">
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="h-4 w-4 text-white shrink-0" aria-hidden="true" />
               <span className="font-display text-base font-bold tracking-tight text-white truncate">
-                KinoStream Admin
+                HGXXX Admin
               </span>
             </div>
 
@@ -288,16 +393,46 @@ export default function AdminApp() {
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Trang chủ</span>
             </a>
-            <a
-              href={resolveAppUrl('/stripcash.html')}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0"
-            >
-              <span>Stripcash Hub</span>
-            </a>
           </div>
         </header>
 
         <main className="space-y-4 px-4 pt-4">
+          <section className="vercel-gloss rounded-none border border-white/[0.15] p-3 space-y-2">
+            <div className="space-y-2">
+              <label htmlFor="hgxxx-admin-token" className="block text-xs text-zinc-300">HGXXX Preview Admin API Token</label>
+              <input
+                id="hgxxx-admin-token"
+                type="password"
+                value={apiToken}
+                disabled={isApiConnected || isConnecting}
+                onChange={(event) => setApiToken(event.target.value)}
+                placeholder={isApiConnected ? 'API key đã khóa sau khi kết nối' : 'Dán Admin API key vào đây'}
+                autoComplete="off"
+                enterKeyHint="done"
+                className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white disabled:cursor-not-allowed disabled:border-emerald-500/40 disabled:bg-zinc-950 disabled:text-zinc-400"
+              />
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmApiKey()}
+                  disabled={!apiToken.trim() || isConnecting}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-white bg-white px-4 py-2 text-xs font-semibold text-black disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isConnecting ? 'Đang xác nhận…' : 'Xác nhận API key'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDisconnectApiKey}
+                  disabled={!apiToken && !isApiConnected}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-rose-500/50 bg-rose-950/30 px-4 py-2 text-xs font-semibold text-rose-200 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Ngắt kết nối API key
+                </button>
+              </div>
+              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Token đã lưu / kết nối đã xác thực · ô token đã khóa' : 'Chưa xác thực · ô token đang mở'}. Khi mở lại trang, token đã lưu sẽ được kiểm tra lại trước khi khôi phục kết nối.</p>
+              <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: API key được lưu trong localStorage của trình duyệt trên thiết bị này sau khi xác nhận. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy. Nút ngắt kết nối chỉ xóa token đã lưu ở thiết bị, không thu hồi token trên máy chủ.</p>
+            </div>
+          </section>
           {/* Overview */}
           <section aria-label="Tổng quan quản trị" className="space-y-3">
             <div>
@@ -305,7 +440,7 @@ export default function AdminApp() {
                 Phê duyệt nguồn & URL
               </h1>
               <p className="mt-1 text-sm leading-relaxed text-zinc-400">
-                Kiểm duyệt nguồn tích hợp hoặc nhập trực tiếp URL HLS/MP4 để phát thử ngay.
+                Nguồn vẫn hidden / pending_review. Chỉ phát thử trong phiên quản trị; không xuất bản.
               </p>
             </div>
 
@@ -355,7 +490,7 @@ export default function AdminApp() {
 
           {/* Direct Stream URL Player & Publisher */}
           <section
-            aria-label="Nhập URL phát video trực tiếp"
+            aria-label="Nhập nguồn vào hàng chờ HGXXX"
             className="vercel-gloss rounded-none border border-white/[0.15] p-4 space-y-4"
           >
             <div className="space-y-1">
@@ -385,7 +520,7 @@ export default function AdminApp() {
               ))}
             </div>
 
-            <form onSubmit={handlePlayDirectUrl} className="space-y-3">
+            <form onSubmit={handleSubmitDirectSource} className="space-y-3">
               <div>
                 <label htmlFor="direct-stream-url" className="block text-xs font-medium text-zinc-300 mb-1">
                   URL luồng phát video *
@@ -456,27 +591,21 @@ export default function AdminApp() {
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-none bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  <span>Phát trực tiếp ngay</span>
+                  <span>Gửi nguồn chờ duyệt</span>
                 </button>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleAddDirectSource('pending')}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
-                  >
-                    <Plus className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Gửi chờ duyệt</span>
-                  </button>
-
+                <div>
                   <button
                     type="button"
                     onClick={() => handleAddDirectSource('approved')}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap"
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap"
                   >
                     <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Duyệt & Xuất bản</span>
+                    <span>Nhập, xác minh và duyệt</span>
                   </button>
+                  <p className="mt-1 text-[10px] leading-4 text-zinc-500">
+                    Chỉ xuất bản sau khi cung cấp đủ tham chiếu bằng chứng quyền phân phối, độ tuổi, đồng ý và ngày hết hạn.
+                  </p>
                 </div>
               </div>
             </form>
@@ -571,7 +700,7 @@ export default function AdminApp() {
               <div className="grid grid-cols-1 gap-4">
                 {filteredSources.map((src) => {
                   const badge = STATUS_BADGE[src.status];
-                  const tag = inferStreamTag(src.streamUrl);
+                  const tag = src.streamUrl ? inferStreamTag(src.streamUrl) : 'Metadata only';
                   return (
                     <article
                       key={src.id}
@@ -583,7 +712,7 @@ export default function AdminApp() {
                             {badge.label}
                           </span>
                           <span className="font-mono text-[11px] text-zinc-400">
-                            {tag} · {src.resolution}
+                            {src.streamUrl ? `${tag} · ${src.resolution}` : 'Chưa có URL phát'}
                           </span>
                         </div>
 
@@ -595,18 +724,19 @@ export default function AdminApp() {
                         </div>
 
                         <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
-                          {src.streamUrl}
+                          {src.streamUrl || 'Metadata đã nhập · chưa có URL phát'}
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.1]">
                         <button
                           type="button"
-                          onClick={() => setActiveVideo(adminSourceToMediaItem(src))}
+                          onClick={() => void handlePlaySource(src)}
+                          disabled={!src.streamUrl}
                           className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none bg-white px-3 py-1.5 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
-                          <span>Phát thử</span>
+                          <span>{src.streamUrl ? 'Phát thử' : 'Chưa có URL phát'}</span>
                         </button>
 
                         {src.status !== 'approved' && (
@@ -660,9 +790,6 @@ export default function AdminApp() {
           onOpenShare={() => {}}
         />
       )}
-
-      {/* Vercel Web Analytics */}
-      <Analytics />
     </div>
   );
 }
