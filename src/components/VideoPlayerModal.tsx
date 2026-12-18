@@ -648,7 +648,7 @@ export function VideoPlayerModal({
                   )}
                   <button
                     type="button"
-                    onClick={() => setIsMuted((prev) => !prev)
+                    onClick={() => setIsMuted((prev) => !prev)}
                     aria-label={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
                     className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
                   >
