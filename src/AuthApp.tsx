@@ -25,7 +25,7 @@ export default function AuthApp() {
 
   return (
     <main className="auth-viewport min-h-[100svh] w-full bg-[#050505] text-[#f5f5f5]">
-      <div className="auth-shell relative mx-auto flex min-h-[100svh] w-full max-w-[430px] flex-col overflow-hidden border-x border-white/[0.10] px-4 pb-[max(18px,env(safe-area-inset-bottom))] pt-[max(12px,env(safe-area-inset-top))]">
+      <div className="auth-shell relative mx-auto flex min-h-[100svh] w-full max-w-[430px] flex-col overflow-x-hidden border-x border-white/[0.10] px-4 pb-[max(18px,env(safe-area-inset-bottom))] pt-[max(12px,env(safe-area-inset-top))]">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_18%,rgba(255,255,255,0.085),transparent_48%)]" />
 
         <header className="relative z-10 flex h-11 items-center">
