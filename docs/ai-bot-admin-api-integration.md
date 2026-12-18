@@ -1,8 +1,12 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:34615af5c10a4c27c58391027032723229cb2041b7d6912ef9ac8f1adc2407d8 -->
+
 # ai-bot Admin API integration — implementation status
 
 ## Status summary
 
-The repository contains server-side session and admin-proxy handlers, but the current Admin and Auth React screens are **not connected to them**. The Admin screen continues to use browser `localStorage` for source records and moderation state. The Auth screen displays a form and informational notices; it does not submit to the session endpoints.
+The repository contains server-side session and admin-proxy handlers, but the current Admin and Auth React screens are **not connected to them**. The Admin screen calls the HGXXX Preview API directly using an operator-provided bearer token. After confirmation, it stores that token in browser `localStorage` and loads moderation records from the API. The Auth screen displays a form and informational notices; it does not submit to the session endpoints.
 
 Accordingly, this is a **partial server-side foundation**, not a completed end-to-end Admin API integration.
 
@@ -28,8 +32,7 @@ Do not expose or commit these secrets. Do not pass them to Vite client variables
 ## Not yet implemented / not verified
 
 - `src/AuthApp.tsx` does not call `/api/session`, `/api/session/login`, or `/api/session/logout`; email/password, Google, GitHub, and password recovery controls are UI-only.
-- `src/AdminApp.tsx` reads and writes moderation state using `localStorage` and `src/utils/adminSources.ts`; it does not use the server admin-proxy routes.
-- The Admin UI still has local bulk-approve behavior. This is not a server-side moderation operation.
+- `src/AdminApp.tsx` does not use the server admin-proxy routes. It requires per-record review with rights evidence for approval.
 - No end-to-end proof currently establishes that the `functions/` handlers are deployed and active on the selected Cloudflare Worker Preview runtime.
 - No cross-device consistency, upstream authorization, session expiry, or server read-back acceptance test has been established.
 
@@ -47,11 +50,10 @@ These are source-level descriptions. Runtime behavior and upstream API compatibi
 
 1. Verify that the Preview runtime actually serves the `functions/api` routes; do not infer this from a successful Vite static build.
 2. Connect Auth UI to session status/login/logout and reflect server responses without storing bearer credentials in the browser.
-3. Connect Admin list and per-record moderation actions to the proxy routes; remove local-only success messaging for server actions.
-4. Remove or disable bulk approval in the shared-backend workflow; require human review per record.
-5. Add API contract tests for 401/403/404/5xx, invalid payloads, upstream errors, and successful read-back.
-6. Verify cross-device state consistency on Preview.
-7. Preserve current playback behavior and existing catalog records throughout the integration.
+3. Extend the proxy to cover the Admin import and rights operations, then move Admin API calls behind the proxy.
+4. Add API contract tests for 401/403/404/5xx, invalid payloads, upstream errors, and successful read-back.
+5. Verify cross-device state consistency on Preview.
+6. Preserve current playback behavior and existing catalog records throughout the integration.
 
 ## Non-goals for this phase
 
@@ -60,3 +62,5 @@ These are source-level descriptions. Runtime behavior and upstream API compatibi
 - No deletion or migration of existing records.
 - No change to playback permissions.
 - No claim that authentication or shared moderation is complete until the UI and runtime tests pass.
+
+<!-- /coderabbit-ai-generated:v1 -->
