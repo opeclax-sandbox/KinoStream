@@ -7,6 +7,60 @@
 }
 
 @layer base {
+  /* Admin: portrait-first 6:9 design canvas, fluid height for long content. */
+  #admin-root {
+    width: 100%;
+    min-height: 100svh;
+    font-size: 16px;
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+
+  #admin-root *,
+  #admin-root *::before,
+  #admin-root *::after {
+    box-sizing: border-box;
+  }
+
+  #admin-root input,
+  #admin-root select,
+  #admin-root textarea {
+    min-height: 44px;
+    font-size: 16px !important;
+    line-height: 1.4;
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+
+  #admin-root button,
+  #admin-root a {
+    touch-action: manipulation;
+  }
+
+  #admin-root button {
+    min-height: 44px;
+  }
+
+  .admin-portrait-shell {
+    width: min(100%, 480px);
+    min-height: 100svh;
+    margin-inline: auto;
+    container-type: inline-size;
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+
+  @media (max-width: 360px) {
+    .admin-portrait-shell main {
+      padding-left: 12px;
+      padding-right: 12px;
+    }
+  }
+
+  @media (min-width: 481px) {
+    .admin-portrait-shell {
+      border-left-width: 1px;
+      border-right-width: 1px;
+    }
+  }
+
   html {
     background-color: #000000;
     color: #ededed;
