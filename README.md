@@ -1,160 +1,111 @@
-# KinoStream — Nền tảng phát video trực tuyến & Truyền hình M3U
+# KinoStream
 
-**KinoStream** là ứng dụng web phát video trực tuyến và truyền hình IPTV xây dựng bằng **React**, **TypeScript**, **Vite**, **Tailwind CSS** và **hls.js**. Giao diện tối giản với các ô video và nút bấm vuông góc cạnh, bố cục lưới **2 ô video mỗi hàng** tối ưu cho cả máy tính lẫn điện thoại, đi kèm trang quản trị nguồn phát riêng tại `/admin.html`.
+KinoStream is a mobile-first video and live-channel web app built with React 19, TypeScript, Vite 8, Tailwind CSS 4, and hls.js. The repository currently builds four HTML entry pages: the main catalog, Admin, Auth, and Stripcash Hub.
 
----
+> **Implementation status:** the public catalog and M3U player are client-side features; the Admin UI still uses browser-local storage; the Auth page is a UI scaffold; server-side session and admin-proxy handlers exist in `functions/` but are not yet wired into the Admin/Auth screens; Stripcash is a UI scaffold only. Do not interpret the presence of server handlers or screens as proof of a live integration.
 
-## 1. Cấu trúc thư mục dự án
+## Pages
 
-Tại **thư mục gốc (`/`)** luôn có sẵn tệp `index.html` cùng tệp `admin.html` theo cấu trúc Multi-Page App (MPA) của Vite:
+| Page | Entry point | Current behavior |
+| --- | --- | --- |
+| `/` ( `index.html` ) | `src/main.tsx` → `src/App.tsx` | VOD discovery, search/filter/sort, saved/recent items, JSON catalog import, M3U live channels, HLS/MP4 playback, QR sharing. |
+| `/admin.html` | `src/admin.tsx` → `src/AdminApp.tsx` | Direct stream preview, JSON/M3U candidate import, local moderation queue and local catalog sync. State is stored in browser `localStorage`; it is not yet backed by the server admin API. |
+| `/auth.html` | `src/auth.tsx` → `src/AuthApp.tsx` | Login form and Google/GitHub/forgot-password UI. These actions currently show informational notices; the screen does not submit credentials to the session endpoints or perform OAuth. |
+| `/stripcash.html` | `src/stripcash.tsx` → `src/StripcashApp.tsx` | Integration readiness dashboard only. No Stripcash API calls, live models, statistics, or player integration. |
+
+## Repository layout
 
 ```text
 .
-├── index.html                  # Trang chính của KinoStream (thư mục gốc)
-├── admin.html                  # Trang quản trị phê duyệt nguồn & phát URL trực tiếp
-├── package.json                # Khai báo thư viện và các lệnh build/dev/lint
-├── tsconfig.json               # Cấu hình TypeScript
-├── vite.config.ts              # Cấu hình Vite MPA (xuất cả index.html & admin.html)
-├── README.md                   # Tài liệu hướng dẫn chi tiết dự án
-├── public/
-│   └── assets/aistudio/
-│       └── playlist_cd52d4d2.m3u   # Danh sách kênh M3U mặc định tích hợp sẵn
+├── index.html
+├── admin.html
+├── auth.html
+├── stripcash.html
+├── package.json
+├── package-lock.json
+├── bun.lock
+├── tsconfig.json
+├── vite.config.ts
+├── wrangler.jsonc
+├── functions/
+│   ├── _lib/session.ts
+│   └── api/
+│       ├── session.ts
+│       ├── session/login.ts
+│       ├── session/logout.ts
+│       └── admin/videos.ts
+│           └── [id]/status.ts
+├── docs/
+│   ├── ai-bot-admin-api-integration.md
+│   └── stripcash-integration.md
+├── public/assets/aistudio/
+│   ├── playlist_cd52d4d2.m3u
+│   └── hxx-catalog-pending_faf29029.json
 └── src/
-    ├── main.tsx                # Điểm khởi chạy của trang chính (index.html)
-    ├── admin.tsx               # Điểm khởi chạy của trang quản trị (admin.html)
-    ├── App.tsx                 # Giao diện người dùng chính, điều hướng tab & bộ lọc
-    ├── AdminApp.tsx            # Giao diện quản trị: duyệt nguồn & phát URL trực tiếp
-    ├── index.css               # Tailwind CSS và hiệu ứng chuyển động mượt mà
+    ├── App.tsx
+    ├── AdminApp.tsx
+    ├── AuthApp.tsx
+    ├── StripcashApp.tsx
+    ├── main.tsx
+    ├── admin.tsx
+    ├── auth.tsx
+    ├── stripcash.tsx
+    ├── index.css
     ├── components/
-    │   ├── HeroCarousel.tsx    # Khu vực tiêu điểm nổi bật có chuyển slide
-    │   ├── MediaCard.tsx       # Thẻ video VOD vuông góc cạnh (2 ô/hàng)
-    │   ├── LiveChannelCard.tsx # Thẻ kênh truyền hình trực tiếp M3U
-    │   ├── VideoPlayerModal.tsx# Trình phát HLS/MP4 hỗ trợ phóng to toàn màn hình
-    │   └── DragShareFloat.tsx  # Tiện ích chia sẻ mã QR có thể kéo thả & tải SVG
     └── utils/
-        ├── mediaCatalog.ts     # Dữ liệu mẫu, định dạng thời lượng, tìm kiếm & sắp xếp
-        ├── m3uParser.ts        # Bộ phân tích cú pháp #EXTM3U và nhóm kênh
-        ├── jsonCatalogParser.ts# Bộ nhập danh mục JSON hợp lệ & kiểm tra an toàn
-        ├── adminSources.ts     # Logic kiểm duyệt nguồn, xác thực URL trực tiếp
-        └── *.test.ts           # Bộ kiểm thử đơn vị (node:test)
 ```
 
----
+Vite's multi-page build inputs are configured in `vite.config.ts` for `index.html`, `admin.html`, and `stripcash.html`. The Auth HTML entry is present in the repository, but it is **not currently listed** in the Vite `build.rollupOptions.input`; therefore, do not assume `auth.html` is emitted in `dist/` until that build configuration is updated and verified.
 
-## 2. Các tính năng chính
+## Main catalog and live channels
 
-### Trang chính (`/index.html`)
-- **Tiêu điểm nổi bật (Hero Carousel)**: Trình chiếu nội dung chọn lọc, hỗ trợ chuyển slide mượt mà, nút phát nhanh và đánh dấu lưu.
-- **Lưới 2 ô video mỗi hàng**: Hiển thị đồng nhất 2 cột trên mọi kích thước màn hình với thiết kế vuông góc cạnh (`rounded-none`).
-- **Tìm kiếm, lọc & sắp xếp**: Lọc theo danh mục (`Tất cả`, `Điện ảnh`, `Tài liệu`, `Âm nhạc`, `Thể thao`, `Văn hóa`), sắp xếp theo mức nổi bật, lượt xem hoặc thời lượng.
-- **Đã xem gần đây & Đã lưu**: Lưu tự động vào `localStorage` để truy cập lại nhanh chóng.
-- **Nạp danh mục JSON cục bộ**: Cho phép nhập tệp `.json` hợp lệ (chỉ nhận mục đã duyệt bản quyền và an toàn nội dung) hoặc tải về **Mẫu JSON** chuẩn.
+- VOD content is assembled from the in-code `MEDIA_CATALOG` and optional user-imported JSON items.
+- Saved items, recent items, and custom catalog data use browser `localStorage`; they are device/browser-origin local, not shared server records.
+- The default M3U playlist is loaded from `public/assets/aistudio/playlist_cd52d4d2.m3u`. Users can also import an M3U file or paste playlist text.
+- The player supports HLS through hls.js and browser-native supported media formats. CORS, mixed-content, and third-party stream restrictions remain outside the app's control.
+- JSON catalog import applies the validation rules in `src/utils/jsonCatalogParser.ts`. Review the parser before changing acceptance rules.
 
-### Truyền hình trực tiếp M3U
-- Tự động tải danh sách kênh từ `public/assets/aistudio/playlist_cd52d4d2.m3u`.
-- Lọc theo nhóm kênh, tìm kiếm theo tên kênh, bật/tắt chế độ **Chỉ kênh HTTPS**.
-- Hỗ trợ **Nạp tệp M3U** từ máy hoặc **Dán M3U** trực tiếp bằng đoạn văn bản `#EXTM3U`.
+## Admin and authentication boundaries
 
-### Trình phát video & Chế độ phóng to toàn màn hình
-- Giải mã luồng **HLS (`.m3u8`)** bằng `hls.js` và phát trực tiếp tệp **`.mp4`, `.webm`, `.mov`**.
-- **Chế độ phóng to toàn màn hình**: Nhấn nút **Phóng to** (hoặc phím `F`) để mở rộng khung phát toàn bộ màn hình; nhấn **Thu nhỏ** (hoặc phím `Esc`) để quay lại cửa sổ trình phát.
-- Xử lý rõ ràng các luồng bị hạn chế CORS/HTTP hoặc định dạng `.ts` kèm nút **Sao chép URL luồng** để mở bằng trình phát ngoài (VLC, IINA).
+The Admin screen currently reads and writes its moderation queue through `src/utils/adminSources.ts` and browser `localStorage`. Its current UI includes local approve/reject/delete and bulk-approve actions. These are **local UI state changes**, not confirmed writes to the shared ai-bot backend.
 
-### Tiện ích chia sẻ mã QR (`#drag-share-float`)
-- Hiển thị nổi phía trên trình phát khi nhấn **Mã QR** trên thanh đầu trang hoặc **Chia sẻ** trong trình phát.
-- Cho phép kéo thả dọc, sao chép liên kết chia sẻ hoặc **Lưu mã** dưới dạng ảnh `.svg`.
+The repository also contains server-side handlers under `functions/api/`:
+- `GET /api/session` checks whether a signed session cookie is present.
+- `POST /api/session/login` validates the configured admin password and issues an HttpOnly session cookie.
+- `POST /api/session/logout` clears the session cookie.
+- `GET /api/admin/videos` proxies an authenticated list request to the configured ai-bot API.
+- `PATCH /api/admin/videos/:id/status` proxies a per-record approve/reject request.
 
-### Trang quản trị (`/admin.html`)
-- Truy cập trực tiếp qua đường dẫn `/admin.html` hoặc nút **Quản trị** trên thanh đầu trang chủ.
-- **Nhập URL phát video trực tiếp**: Dán liên kết `.m3u8`, `.mp4`, `.webm`, chọn tiêu đề/thể loại/độ phân giải để **Phát trực tiếp ngay**, **Gửi chờ phê duyệt** hoặc **Duyệt & Xuất bản ngay**.
-- **Phê duyệt nguồn tích hợp**:
-  - Xem thống kê nhanh (`Tổng nguồn`, `Chờ duyệt`, `Đã duyệt`, `Từ chối`).
-  - Nạp tệp `.json` hoặc `.m3u` vào hàng đợi kiểm duyệt (tự động chặn nội dung vi phạm chính sách).
-  - Phát thử trực tiếp từng nguồn trước khi nhấn **Phê duyệt**, **Từ chối**, **Phê duyệt tất cả** hoặc **Xóa**.
-  - Các nguồn được phê duyệt sẽ tự động đồng bộ sang kho video trên trang chủ (`/`).
+These handlers require server-side environment values: `KINOSTREAM_ADMIN_PASSWORD`, `KINOSTREAM_SESSION_SECRET` (at least 32 characters), `AI_BOT_API_BASE` (HTTPS), and `ADMIN_TOKEN`. Never place these values in browser code, `VITE_*` variables, or committed files. The handlers use the session helper in `functions/_lib/session.ts`. Their presence in source does not prove that the current deployment runtime exposes them or that the UI calls them.
 
----
+The Auth page currently does not call these routes. It is a presentation scaffold and must not be described as working email/password or OAuth authentication.
 
-## 3. Hướng dẫn cài đặt và chạy dự án
+See [Admin API integration status](docs/ai-bot-admin-api-integration.md).
 
-### Yêu cầu môi trường
-- **Node.js** phiên bản `18.x` trở lên (khuyến nghị `20.x` hoặc `22.x`)
-- **npm** đi kèm Node.js
+## Stripcash boundary
 
-### Các bước khởi chạy cục bộ
+Stripcash Hub is currently a UI-only readiness surface. It reports that credentials and access are not configured and does not fetch real model, player, campaign, or statistics data. Live integration requires approved access and server-side secret handling. See [Stripcash integration status](docs/stripcash-integration.md).
 
-1. **Cài đặt thư viện phụ thuộc**:
-   ```bash
-   npm install
-   ```
+## Local development and validation
 
-2. **Chạy máy chủ phát triển (Development Server)**:
-   ```bash
-   npm run dev
-   ```
-   Sau khi khởi động, mở trình duyệt tại:
-   - Trang chính: `http://localhost:3000/`
-   - Trang quản trị: `http://localhost:3000/admin.html`
+Requirements: Node.js 22 is used by the Integration CI workflow. Use the lockfile and package manager expected by the command being run.
 
-3. **Kiểm tra kiểu dữ liệu TypeScript**:
-   ```bash
-   npm run lint
-   ```
-
-4. **Chạy kiểm thử đơn vị (Unit Tests)**:
-   ```bash
-   npx --yes tsx --test src/utils/adminSources.test.ts src/utils/jsonCatalogParser.test.ts src/utils/m3uParser.test.ts src/utils/mediaCatalog.test.ts
-   ```
-
-5. **Biên dịch bản phát hành (Production Build)**:
-   ```bash
-   npm run build
-   ```
-   Kết quả được xuất ra thư mục `dist/` bao gồm đầy đủ `dist/index.html` và `dist/admin.html`. Có thể xem thử bản build bằng lệnh:
-   ```bash
-   npm run preview
-   ```
-
----
-
-## 4. Định dạng tệp tích hợp chuẩn
-
-### Mẫu tệp JSON danh mục video
-```json
-{
-  "catalog": "KinoStream Safe Catalog",
-  "items": [
-    {
-      "id": "sample-sunset-harbor",
-      "title": "Hoàng Hôn Cảng Biển Miền Trung",
-      "subtitle": "Tài liệu ngắn · Ghi hình 4K HDR",
-      "description": "Nhịp sống ngư dân và những con tàu trở về bến cảng lúc chiều tà.",
-      "category": "documentary",
-      "durationSec": 1240,
-      "views": 18500,
-      "year": 2026,
-      "resolution": "1080p",
-      "director": "Minh Nhật",
-      "rights_status": "approved",
-      "publication_status": "published",
-      "playback_url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
-    }
-  ]
-}
-```
-> **Lưu ý**: Trang chủ chỉ nhập trực tiếp các mục có `rights_status: "approved"` (hoặc `cleared`/`licensed`) và `publication_status: "published"` (hoặc `public`/`active`). Các mục hợp lệ đang ở trạng thái chờ duyệt có thể nạp vào trang `/admin.html` để kiểm duyệt thủ công.
-
-### Mẫu danh sách kênh M3U (`#EXTM3U`)
-```m3u
-#EXTM3U
-#EXTINF:-1 tvg-logo="https://example.com/logo.png" group-title="Thể thao",Kênh Thể Thao HD
-https://example.com/live/channel.m3u8
+```bash
+npm ci --legacy-peer-deps
+npm run dev
+npm run lint
+npm run build
+npm run preview
 ```
 
----
+The dev server runs on port 3000. The Integration CI workflow at `.github/workflows/kinostream-integration-ci.yml` runs `npm ci --legacy-peer-deps`, `npm run lint`, and `npm run build`. Unit tests are present under `src/utils/`; the current Integration CI workflow does not run a test command.
 
-## 5. Lưu ý kỹ thuật khi phát luồng trực tuyến
+Cloudflare Preview build settings may use a separate build command. The repository's `wrangler.jsonc` declares static assets from `dist/` and SPA fallback behavior; it does not by itself configure production secrets or prove that all `functions/` routes are active in a given runtime.
 
-- **CORS & Mixed Content**: Một số máy chủ luồng phát từ bên thứ ba không bật tiêu đề CORS cho trình duyệt hoặc sử dụng giao thức `http://` trên trang `https://`. Khi gặp trường hợp này, trình phát sẽ thông báo rõ và cung cấp nút **Sao chép URL luồng** để mở bằng phần mềm phát ngoài như VLC hoặc IINA.
-- **Định dạng `.ts` thô**: Trình duyệt web hiện đại chỉ giải mã trực tiếp HLS (`.m3u8`) hoặc `.mp4`/`.webm`/`.mov`; các luồng MPEG-TS (`.ts` đơn lẻ) cần mở qua trình phát IPTV chuyên dụng.
-- **Đồng bộ dữ liệu cục bộ**: Dữ liệu danh sách đã lưu, lịch sử xem, hàng đợi phê duyệt quản trị và danh mục đã duyệt được lưu trong `localStorage` của trình duyệt (`kinostream_*_v1`), giúp trang chủ `/` và `/admin.html` đồng bộ tức thì trên cùng nguồn gốc tên miền.
+## Safety and change constraints
+
+- Keep new catalog records pending until a human review; do not silently auto-approve imported content.
+- Do not change existing catalog, M3U, player, moderation, or playback permissions as part of documentation-only work.
+- Keep credentials server-side and out of Git history and browser bundles.
+- Do not treat UI placeholders, localStorage changes, sample data, or a successful static build as proof of a live backend integration.
+- Do not deploy this feature branch to Production or change DNS as part of Preview validation.
