@@ -64,6 +64,12 @@ Tại **thư mục gốc (`/`)** luôn có sẵn tệp `index.html` cùng tệp 
 - Hiển thị nổi phía trên trình phát khi nhấn **Mã QR** trên thanh đầu trang hoặc **Chia sẻ** trong trình phát.
 - Cho phép kéo thả dọc, sao chép liên kết chia sẻ hoặc **Lưu mã** dưới dạng ảnh `.svg`.
 
+### Stripcash Hub (`/stripcash.html`)
+- Bảng điều khiển tích hợp riêng, liên kết từ trang Admin.
+- Hiển thị trạng thái chờ cấp quyền cho Models API, Official Player, Statistics API và White-label.
+- Đây hiện là giao diện khung (UI scaffold), chưa gọi API Stripcash và không hiển thị dữ liệu mẫu giả.
+- Chi tiết kiến trúc, bảo mật và các điều kiện kết nối: `docs/stripcash-integration.md`.
+
 ### Trang quản trị (`/admin.html`)
 - Truy cập trực tiếp qua đường dẫn `/admin.html` hoặc nút **Quản trị** trên thanh đầu trang chủ.
 - **Nhập URL phát video trực tiếp**: Dán liên kết `.m3u8`, `.mp4`, `.webm`, chọn tiêu đề/thể loại/độ phân giải để **Phát trực tiếp ngay**, **Gửi chờ phê duyệt** hoặc **Duyệt & Xuất bản ngay**.
