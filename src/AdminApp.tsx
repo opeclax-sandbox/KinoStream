@@ -30,8 +30,12 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
-  const [apiToken, setApiToken] = useState('');
-  const [isApiConnected, setIsApiConnected] = useState(false);
+  const [apiToken, setApiToken] = useState(() => {
+    try { return window.localStorage.getItem(API_TOKEN_STORAGE_KEY) || ''; } catch { return ''; }
+  });
+  const [isApiConnected, setIsApiConnected] = useState(() => {
+    try { return Boolean(window.localStorage.getItem(API_TOKEN_STORAGE_KEY)); } catch { return false; }
+  });
   const [isConnecting, setIsConnecting] = useState(false);
   const apiBase = (import.meta.env.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
   const apiRequest = async (path: string, init: RequestInit = {}) => {
@@ -86,12 +90,17 @@ export default function AdminApp() {
   const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
 
   useEffect(() => {
-    try {
-      const storedToken = window.localStorage.getItem(API_TOKEN_STORAGE_KEY);
-      if (storedToken) setApiToken(storedToken);
-    } catch {
-      setNotice({type: 'error', message: 'Không thể đọc API key đã lưu trên thiết bị này.'});
-    }
+    if (!apiToken.trim()) return;
+    let active = true;
+    // Revalidate a previously saved token when the admin page is reopened.
+    void reloadSources().then(() => {
+      if (active) setIsApiConnected(true);
+    }).catch((error) => {
+      if (!active) return;
+      setIsApiConnected(false);
+      setNotice({type: 'error', message: (error instanceof Error ? error.message : 'Không thể khôi phục kết nối API.') + ' Token vẫn được giữ để bạn có thể kiểm tra hoặc nhập lại.'});
+    });
+    return () => { active = false; };
   }, []);
 
   const handleConfirmApiKey = async () => {
@@ -420,7 +429,7 @@ export default function AdminApp() {
                   Ngắt kết nối API key
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Đã xác nhận / đang kết nối · ô token đã khóa' : 'Chưa xác nhận · ô token đang mở'}. Token chỉ được gửi sau khi bạn xác nhận.</p>
+              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Token đã lưu / kết nối đã xác thực · ô token đã khóa' : 'Chưa xác thực · ô token đang mở'}. Khi mở lại trang, token đã lưu sẽ được kiểm tra lại trước khi khôi phục kết nối.</p>
               <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: API key được lưu trong localStorage của trình duyệt trên thiết bị này sau khi xác nhận. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy. Nút ngắt kết nối chỉ xóa token đã lưu ở thiết bị, không thu hồi token trên máy chủ.</p>
             </div>
           </section>
