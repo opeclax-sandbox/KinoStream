@@ -55,7 +55,7 @@ KinoStream is a mobile-first video and live-channel web app built with React 19,
     └── utils/
 ```
 
-Vite's multi-page build inputs are configured in `vite.config.ts` for `index.html`, `admin.html`, and `stripcash.html`. The Auth HTML entry is present in the repository, but it is **not currently listed** in the Vite `build.rollupOptions.input`; therefore, do not assume `auth.html` is emitted in `dist/` until that build configuration is updated and verified.
+Vite's multi-page build inputs are configured in `vite.config.ts` for `index.html`, `admin.html`, `auth.html`, and `stripcash.html`. The Auth page is included as a separate build entry and should be emitted as `dist/auth.html`; confirm the emitted file in the Integration CI/Preview build.
 
 ## Main catalog and live channels
 
