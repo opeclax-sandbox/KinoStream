@@ -178,7 +178,7 @@ test('concurrent OTP starts send one email, retire the previous code, and preser
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM auth_challenges WHERE email_normalized='limited@example.test' AND consumed_at IS NULL").get()?.count, 5);
 });
 
-test('concurrent Live starts reuse the winning room and delete only the losing input', async (t) => {
+test('Live inputs support HLS, reuse the winning room, and disable ingest before ending', async (t) => {
   const env = {...fixtures(t), STREAM_ACCOUNT_ID: 'fixture-account', STREAM_API_TOKEN: 'fixture-stream-token'};
   const db = env.DB.sqlite;
   db.exec(`
@@ -189,11 +189,16 @@ test('concurrent Live starts reuse the winning room and delete only the losing i
   db.prepare("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES(?, 'user-1', datetime('now','+1 minute'))").run(digest('fixture-session'));
   let created = 0;
   const deleted: string[] = [];
+  let failDisable = true;
+  const disabled: string[] = [];
   let release!: () => void;
   const bothStarted = new Promise<void>((resolve) => { release = resolve; });
   const input = (uid: string) => ({uid, playback: {hls: 'https://stream.example.test/' + uid}, rtmps: {url: 'rtmps://example.test/live', streamKey: 'fixture-' + uid}});
   t.mock.method(globalThis,'fetch',async (url: string, init: RequestInit) => {
     if (init.method === 'POST') {
+      const payload = JSON.parse(String(init.body));
+      assert.equal(payload.recording.mode, 'automatic');
+      assert.ok(!('deleteRecordingAfterDays' in payload));
       const uid = 'input-' + ++created;
       if (created === 2) release();
       await bothStarted;
@@ -201,6 +206,12 @@ test('concurrent Live starts reuse the winning room and delete only the losing i
     }
     const uid = new URL(url).pathname.split('/').at(-1)!;
     if (init.method === 'DELETE') deleted.push(uid);
+    if (init.method === 'PUT') {
+      assert.deepEqual(JSON.parse(String(init.body)), {enabled: false});
+      assert.equal(db.prepare('SELECT status FROM live_rooms WHERE provider_room_ref=?').get(uid)?.status, 'scheduled');
+      if (failDisable) return Response.json({success: false}, {status: 502});
+      disabled.push(uid);
+    }
     return Response.json({success: true, result: input(uid)});
   });
   const start = () => worker.fetch(new Request(origin + '/api/creator/live/start', {
@@ -215,6 +226,21 @@ test('concurrent Live starts reuse the winning room and delete only the losing i
   assert.equal(rooms.length,1);
   assert.equal(rooms[0].id,roomId);
   assert.deepEqual(deleted, ['input-1','input-2'].filter((uid) => uid !== rooms[0].provider_room_ref));
+
+  const end = () => worker.fetch(new Request(origin + '/api/creator/live/end', {
+    method: 'POST', headers: {origin, cookie: '__Host-vitamin_live_session=fixture-session'},
+    body: JSON.stringify({roomId}),
+  }), env);
+  const failed = await end();
+  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), {error: 'stream_provider_unavailable'});
+  assert.equal(db.prepare('SELECT status FROM live_rooms WHERE id=?').get(roomId)?.status, 'scheduled');
+
+  failDisable = false;
+  const ended = await end();
+  assert.equal(ended.status, 200);
+  assert.deepEqual(disabled, [rooms[0].provider_room_ref]);
+  assert.equal(db.prepare('SELECT status FROM live_rooms WHERE id=?').get(roomId)?.status, 'ended');
 });
 
 test('inactive accounts consume the OTP without getting a wallet or session', async (t) => {
@@ -231,7 +257,9 @@ test('inactive accounts consume the OTP without getting a wallet or session', as
     }), env);
     const denied = await verify();
     assert.equal(denied.status, 403);
-    assert.deepEqual(await denied.json(), {error: 'account_not_active'});
+    const payload = await denied.json();
+    assert.equal(payload.error, 'account_not_active');
+    assert.match(payload.message, /Tài khoản.*không hoạt động/);
     assert.equal(denied.headers.get('set-cookie'), null);
     assert.ok(db.prepare('SELECT consumed_at FROM auth_challenges WHERE id=?').get(status)?.consumed_at);
     assert.equal(db.prepare('SELECT account_status FROM app_users WHERE id=?').get(status)?.account_status,status);

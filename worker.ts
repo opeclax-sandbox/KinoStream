@@ -167,7 +167,7 @@ async function verifyEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
     ON CONFLICT(email_normalized) DO UPDATE SET email_verified_at=COALESCE(app_users.email_verified_at,excluded.email_verified_at)
     RETURNING id,role,account_status`).bind(crypto.randomUUID(),email,email.split("@")[0].slice(0,64)).first<Pick<UserRow,"id"|"role"|"account_status">>();
   if(!account)return json({error:"account_creation_failed"},503);
-  if(account.account_status!=="active")return json({error:"account_not_active"},403);
+  if(account.account_status!=="active")return json({error:"account_not_active",message:"Tài khoản của bạn không hoạt động. Vui lòng liên hệ bộ phận hỗ trợ."},403);
   const userId=account.id;
   await env.DB.prepare("INSERT OR IGNORE INTO wallet_accounts(user_id,currency,coin_balance,status) VALUES(?,'VND',0,'disabled')").bind(userId).run();
   const token=randomHex(32), tokenHash=await sha256(token);
@@ -202,7 +202,7 @@ async function creatorApply(request:Request,env:WorkerEnv):Promise<Response>{
 }
 
 type StreamLiveInput = {uid:string;status:string|null;playback?:{hls?:string};rtmps?:{url?:string;streamKey?:string}};
-async function streamRequest(env:WorkerEnv,path:string,method:"GET"|"POST"|"DELETE",body?:unknown):Promise<any>{
+async function streamRequest(env:WorkerEnv,path:string,method:"GET"|"POST"|"PUT"|"DELETE",body?:unknown):Promise<any>{
   if(!env.STREAM_API_TOKEN||!env.STREAM_ACCOUNT_ID)throw new Error("stream_provider_not_configured");
   const response=await fetch("https://api.cloudflare.com/client/v4/accounts/"+env.STREAM_ACCOUNT_ID+"/stream/live_inputs"+path,{
     method,headers:{"authorization":"Bearer "+env.STREAM_API_TOKEN,"content-type":"application/json"},
@@ -244,7 +244,7 @@ async function creatorLiveStart(request:Request,env:WorkerEnv):Promise<Response>
     catch { console.error("live_input_cleanup_failed"); return false; }
   };
   try{
-    live=await streamRequest(env,"","POST",{enabled:true,preferLowLatency:false,recording:{mode:"off"},meta:{roomId,creatorId:creator.id,creatorHandle:creator.handle}});
+    live=await streamRequest(env,"","POST",{enabled:true,preferLowLatency:false,recording:{mode:"automatic"},meta:{roomId,creatorId:creator.id,creatorHandle:creator.handle}});
     if(!live?.uid||!live.rtmps?.url||!live.rtmps.streamKey||!live.playback?.hls)throw new Error("stream_provider_invalid_response");
     const result=await env.DB.prepare(`INSERT INTO live_rooms(id,creator_id,title,description,status,stream_provider,provider_room_ref,aspect_ratio,playback_url)
       VALUES(?,?,?,?,'scheduled','cloudflare_stream',?,'9:16',?)
@@ -271,7 +271,7 @@ async function creatorLiveEnd(request:Request,env:WorkerEnv):Promise<Response>{
   if(typeof body.roomId!=="string")return json({error:"invalid_room_id"},400);
   const room=await env.DB.prepare("SELECT id,provider_room_ref FROM live_rooms WHERE id=? AND creator_id=? AND status IN ('scheduled','live') LIMIT 1").bind(body.roomId,creator.id).first<{id:string;provider_room_ref:string|null}>();
   if(!room)return json({error:"live_room_not_found"},404);
-  try{if(room.provider_room_ref)await streamRequest(env,"/"+encodeURIComponent(room.provider_room_ref)+"/disable","POST");}catch{return json({error:"stream_provider_unavailable"},503);}
+  try{if(room.provider_room_ref)await streamRequest(env,"/"+encodeURIComponent(room.provider_room_ref),"PUT",{enabled:false});}catch{return json({error:"stream_provider_unavailable"},503);}
   await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=datetime('now') WHERE id=? AND creator_id=?").bind(room.id,creator.id).run();
   return json({ok:true,roomId:room.id,status:"ended"});
 }
