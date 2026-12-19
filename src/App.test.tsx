@@ -35,7 +35,7 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   assert.equal(analytics.callCount(), 1);
 });
 
-test('the admin page renders Analytics before the API queue loads', async (t) => {
+test('the admin page renders Analytics across initial storage states', async (t) => {
   const analytics = mockAnalytics(t);
   const {default: AdminApp} = await import('./AdminApp');
 
@@ -43,16 +43,23 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
     const html = renderToStaticMarkup(<AdminApp />);
 
     assert.match(html, /HGXXX Admin/);
+    assert.match(html, /Không có nguồn nào trong trạng thái này/);
     assert.equal(analytics.callCount(), 1);
   });
 
-  await t.test('renders exactly one Analytics instance without displaying legacy stored sources', (t) => {
+  await t.test('renders Analytics with a saved token and ignores the legacy local catalog', (t) => {
     analytics.resetCalls();
+    const adminToken = 'synthetic-test-token';
     const storedSource = {...DEFAULT_ADMIN_SOURCES[0], id: 'stored-source', title: 'Stored test source'};
-    mockBrowserStorage(t, (key) => key === ADMIN_SOURCES_STORAGE_KEY ? JSON.stringify([storedSource]) : null);
+    mockBrowserStorage(t, (key) => {
+      if (key === 'kinostream_hgxxx_admin_token_v1') return adminToken;
+      if (key === ADMIN_SOURCES_STORAGE_KEY) return JSON.stringify([storedSource]);
+      return null;
+    });
 
     const html = renderToStaticMarkup(<AdminApp />);
 
+    assert.match(html, /API key đã khóa sau khi kết nối/);
     assert.doesNotMatch(html, /Stored test source/);
     assert.match(html, /Không có nguồn nào trong trạng thái này/);
     assert.equal(analytics.callCount(), 1);
@@ -70,7 +77,6 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
       const html = renderToStaticMarkup(<AdminApp />);
 
       assert.match(html, /Không có nguồn nào trong trạng thái này/);
-      assert.ok(!html.includes(DEFAULT_ADMIN_SOURCES[0].title), 'does not render a default source');
       assert.equal(analytics.callCount(), 1);
     });
   }

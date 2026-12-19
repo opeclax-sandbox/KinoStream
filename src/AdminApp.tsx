@@ -771,6 +771,8 @@ export default function AdminApp() {
           onOpenShare={() => {}}
         />
       )}
+
+      {/* Vercel Web Analytics */}
       <Analytics />
     </div>
   );
