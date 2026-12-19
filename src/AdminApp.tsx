@@ -104,16 +104,58 @@ export default function AdminApp() {
     return () => { active = false; };
   }, []);
 
+  const bytesToBase64 = (bytes: Uint8Array): string => {
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    return window.btoa(binary);
+  };
+
+  const encryptTokenForStorage = async (token: string, passphrase: string): Promise<string> => {
+    const encoder = new TextEncoder();
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const keyMaterial = await window.crypto.subtle.importKey(
+      'raw',
+      encoder.encode(passphrase),
+      'PBKDF2',
+      false,
+      ['deriveKey'],
+    );
+    const key = await window.crypto.subtle.deriveKey(
+      {name: 'PBKDF2', salt, iterations: 210000, hash: 'SHA-256'},
+      keyMaterial,
+      {name: 'AES-GCM', length: 256},
+      false,
+      ['encrypt'],
+    );
+    const encrypted = await window.crypto.subtle.encrypt({name: 'AES-GCM', iv}, key, encoder.encode(token));
+    return JSON.stringify({
+      v: 1,
+      alg: 'AES-GCM',
+      kdf: 'PBKDF2-SHA256',
+      iat: Date.now(),
+      salt: bytesToBase64(salt),
+      iv: bytesToBase64(iv),
+      data: bytesToBase64(new Uint8Array(encrypted)),
+    });
+  };
+
   const handleConfirmApiKey = async () => {
     if (!apiToken.trim() || isConnecting) return;
     const accepted = window.confirm('Bạn có muốn xác nhận API key này và kết nối HGXXX Preview không? Token sẽ được lưu trong bộ nhớ trình duyệt trên thiết bị này.');
     if (!accepted) return;
+    const passphrase = window.prompt('Nhập mật khẩu cục bộ để mã hóa API key trước khi lưu trên thiết bị này:');
+    if (!passphrase?.trim()) {
+      setNotice({type: 'error', message: 'Cần mật khẩu cục bộ để mã hóa API key trước khi lưu.'});
+      return;
+    }
     setIsConnecting(true);
     try {
       await reloadSources();
-      window.localStorage.setItem(API_TOKEN_STORAGE_KEY, apiToken.trim());
+      const encryptedToken = await encryptTokenForStorage(apiToken.trim(), passphrase.trim());
+      window.localStorage.setItem(API_TOKEN_STORAGE_KEY, encryptedToken);
       setIsApiConnected(true);
-      setNotice({type: 'success', message: 'API key hợp lệ. Đã lưu trên thiết bị này và kết nối HGXXX Preview.'});
+      setNotice({type: 'success', message: 'API key hợp lệ. Đã mã hóa và lưu trên thiết bị này, kết nối HGXXX Preview thành công.'});
     } catch (error) {
       setIsApiConnected(false);
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể xác nhận API key.'});
