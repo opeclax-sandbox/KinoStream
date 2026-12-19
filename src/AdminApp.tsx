@@ -470,9 +470,9 @@ export default function AdminApp() {
         <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
           <div className="flex h-12 items-center justify-between gap-3 px-4">
             <div className="flex items-center gap-2 min-w-0">
-              <ShieldCheck className="h-4 w-4 text-white shrink-0" aria-hidden="true" />
+              <span className="inline-flex h-7 w-7 items-center justify-center border border-violet-400/60 bg-violet-500/10 text-violet-300"><ShieldCheck className="h-4 w-4" aria-hidden="true" /></span>
               <span className="font-display text-base font-bold tracking-tight text-white truncate">
-                HGXXX Admin
+                VITAMIN<span className="text-fuchsia-400">.LIVE</span> · ADMIN
               </span>
             </div>
 
