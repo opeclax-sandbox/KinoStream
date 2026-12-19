@@ -12,6 +12,20 @@ interface D1Statement {
   first<T = Record<string, unknown>>(): Promise<T | null>;
   run(): Promise<{success: boolean; meta?: {changes?: number}}>;
 }
+
+function secureRandomInt(maxExclusive: number): number {
+  if (!Number.isInteger(maxExclusive) || maxExclusive <= 0 || maxExclusive > 0x100000000) {
+    throw new RangeError("maxExclusive must be an integer in the range 1..2^32");
+  }
+  const maxUint32PlusOne = 0x100000000;
+  const limit = Math.floor(maxUint32PlusOne / maxExclusive) * maxExclusive;
+  const buf = new Uint32Array(1);
+  while (true) {
+    crypto.getRandomValues(buf);
+    const value = buf[0];
+    if (value < limit) return value % maxExclusive;
+  }
+}
 interface D1Database { prepare(query: string): D1Statement; }
 type WorkerEnv = Env & {
   ASSETS: {fetch(request: Request): Promise<Response>};
@@ -103,7 +117,7 @@ async function startEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   if((recentEmail?.count||0)>=5 || (recentIp?.count||0)>=15) return json({error:"rate_limited"},429);
   if(latest && Date.now()-Date.parse(latest.created_at)<60000) return json({error:"please_wait_before_retry"},429);
   await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now'),attempts=5 WHERE email_normalized=? AND consumed_at IS NULL").bind(email).run();
-  const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
+  const code=String(secureRandomInt(1000000)).padStart(6,"0");
   const id=crypto.randomUUID();
   const codeHash=await sha256(env.AUTH_SESSION_SECRET+":"+id+":"+code);
   await env.DB.prepare("INSERT INTO auth_challenges(id,email_normalized,code_hash,request_ip_hash,expires_at) VALUES(?,?,?,?,datetime('now','+10 minutes'))").bind(id,email,codeHash,ipHash).run();
