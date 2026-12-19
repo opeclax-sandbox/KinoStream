@@ -123,7 +123,7 @@ async function passwordRegister(request:Request,env:WorkerEnv):Promise<Response>
   if(existing)return json({error:"account_exists"},409);
   const userId=crypto.randomUUID(),salt=randomHex(16),hash=await passwordDigest(password,salt);
   try{
-    await env.DB.prepare("INSERT INTO app_users(id,email_normalized,display_name,role,account_status,email_verified_at,password_hash) VALUES(?,?,?,'member','active',datetime('now'),?)").bind(userId,email,email.split("@")[0].slice(0,64),salt+":"+hash).run();
+    await env.DB.prepare("INSERT INTO app_users(id,email_normalized,display_name,role,account_status,email_verified_at,password_hash) VALUES(?,?,?,'member','active',NULL,?)").bind(userId,email,email.split("@")[0].slice(0,64),salt+":"+hash).run();
     await env.DB.prepare("INSERT OR IGNORE INTO wallet_accounts(user_id,currency,coin_balance,status) VALUES(?,'VND',0,'disabled')").bind(userId).run();
     const session=await issueMemberSession(env,userId);
     return json({ok:true,user:{id:userId,email,role:"member"}},201,{"set-cookie":userCookie(session.token)});
@@ -135,7 +135,7 @@ async function passwordLogin(request:Request,env:WorkerEnv):Promise<Response>{
   const email=normalizeEmail(body.email),password=body.password;
   if(!email||typeof password!=="string"||password.length>128)return json({error:"invalid_credentials"},401);
   const user=await env.DB.prepare("SELECT id,password_hash,role,account_status FROM app_users WHERE email_normalized=? LIMIT 1").bind(email).first<{id:string;password_hash:string|null;role:string;account_status:string}>();
-  if(!user?.password_hash||user.account_status!=="active")return json({error:"invalid_credentials"},401);
+  if(!user?.password_hash||user.account_status!=="active"||user.role!=="member")return json({error:"invalid_credentials"},401);
   const [salt,expected]=user.password_hash.split(":");
   if(!salt||!expected||await passwordDigest(password,salt)!==expected)return json({error:"invalid_credentials"},401);
   const session=await issueMemberSession(env,user.id);
@@ -198,7 +198,7 @@ async function oauthCallback(request:Request,env:WorkerEnv,provider:"google"|"gi
     else await env.DB.prepare("UPDATE app_users SET email_verified_at=COALESCE(email_verified_at,datetime('now')) WHERE id=?").bind(userId).run();
     await env.DB.prepare("INSERT OR IGNORE INTO oauth_accounts(provider,provider_user_id,user_id,email_normalized) VALUES(?,?,?,?)").bind(provider,providerId,userId,normalized).run();
   }
-  const active=await env.DB.prepare("SELECT id FROM app_users WHERE id=? AND account_status='active' LIMIT 1").bind(userId).first();
+  const active=await env.DB.prepare("SELECT id FROM app_users WHERE id=? AND account_status='active' AND role='member' LIMIT 1").bind(userId).first();
   if(!active)return json({error:"account_unavailable"},403);
   await env.DB.prepare("INSERT OR IGNORE INTO wallet_accounts(user_id,currency,coin_balance,status) VALUES(?,'VND',0,'disabled')").bind(userId).run();
   const session=await issueMemberSession(env,userId);
