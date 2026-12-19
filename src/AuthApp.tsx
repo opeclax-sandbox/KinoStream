@@ -37,9 +37,9 @@ export default function AuthApp() {
         <section className="relative z-10 flex flex-1 flex-col pt-7">
           <div className="mb-8 text-center">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center border border-white/25 bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]">
-              <span className="font-display text-[27px] font-bold tracking-[-0.08em] text-white">K</span>
+              <span className="font-display text-[27px] font-bold tracking-[-0.08em] text-white">M</span>
             </div>
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-white/45">KinoStream</p>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.28em] text-white/45">MiTaMin.Live</p>
             <h1 className="font-display text-[25px] font-semibold tracking-[-0.04em] text-white">Đăng nhập tài khoản</h1>
             <p className="mt-2 text-[13px] text-white/45">Tiếp tục hành trình giải trí của bạn</p>
           </div>
