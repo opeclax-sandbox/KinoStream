@@ -79,6 +79,7 @@ function setup(t: TestContext, {migrate = true} = {}) {
     assert.equal(result.expiresInSeconds, 600);
     assert.equal(typeof result.challengeId, 'string');
     const [url, init] = mail.mock.calls.at(-1)!.arguments;
+    assert.ok(init, 'expected mail request options');
     assert.equal(url, 'https://api.resend.com/emails');
     assert.equal(init.method, 'POST');
     const message = JSON.parse(String(init.body));
@@ -128,6 +129,22 @@ test('first verification creates one member, issues an opaque session, and consu
   assert.deepEqual(await me.json(), {authenticated: true, user: {...user, displayName: 'member'}});
   await assertError(await verify(id, code), 400, 'challenge_expired_or_invalid');
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM user_sessions').get()?.count, 1);
+});
+
+test('concurrent verification of one challenge issues only one session', async (t) => {
+  const {db, signIn, issue, verify} = setup(t);
+  await signIn();
+  db.exec("UPDATE auth_challenges SET created_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 minutes')");
+  const {id, code} = await issue();
+
+  const responses = await Promise.all([verify(id, code), verify(id, code)]);
+  responses.sort((a, b) => a.status - b.status);
+  const [accepted, rejected] = responses;
+  assert.equal(accepted.status, 200);
+  assert.ok(accepted.headers.get('set-cookie'));
+  await assertError(rejected, 400, 'challenge_expired_or_invalid');
+  assert.equal(rejected.headers.get('set-cookie'), null);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM user_sessions').get()?.count, 2);
 });
 
 test('repeat sign-in reuses the account, profile, and wallet', async (t) => {
@@ -212,6 +229,7 @@ for (const failure of ['provider rejection', 'network failure']) {
     const row = db.prepare('SELECT id, consumed_at FROM auth_challenges').get()!;
     assert.ok(row.consumed_at);
     const [, init] = mail.mock.calls[0].arguments;
+    assert.ok(init, 'expected mail request options');
     const code = JSON.parse(String(init.body)).text.match(/\b\d{6}\b/)[0];
     await assertError(await verify(String(row.id), code), 400, 'challenge_expired_or_invalid');
   });

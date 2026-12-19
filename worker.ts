@@ -142,7 +142,8 @@ async function verifyEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
     await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE id=? AND consumed_at IS NULL").bind(challenge.id).run();
     return json({error:"invalid_code"},401);
   }
-  await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now') WHERE id=? AND consumed_at IS NULL").bind(challenge.id).run();
+  const consumed=await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now') WHERE id=? AND consumed_at IS NULL").bind(challenge.id).run();
+  if(!consumed.success||consumed.meta?.changes!==1) return json({error:"challenge_expired_or_invalid"},400);
   const existing=await env.DB.prepare("SELECT id,role FROM app_users WHERE email_normalized=? LIMIT 1").bind(challenge.email_normalized).first<{id:string;role:string}>();
   const userId=existing?.id||crypto.randomUUID();
   if(!existing){
