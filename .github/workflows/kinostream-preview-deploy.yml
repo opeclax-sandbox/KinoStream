@@ -1,0 +1,133 @@
+name: KinoStream Preview Deploy
+
+on:
+  push:
+    branches:
+      - feat/free-live-video-preview
+      - feat/vitamin-live-stream-provider
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kinostream-preview-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy-preview:
+    name: Build, deploy and verify isolated Preview Worker
+    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Preview branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Validate required deployment secrets
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+          ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+          SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
+          API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$CF_API_TOKEN" ]] || missing+=(CLOUDFLARE_API_TOKEN)
+          [[ -n "$CF_ACCOUNT_ID" ]] || missing+=(CLOUDFLARE_ACCOUNT_ID)
+          [[ -n "$ADMIN_PASSWORD" ]] || missing+=(KINOSTREAM_ADMIN_PASSWORD)
+          [[ -n "$SESSION_SECRET" ]] || missing+=(KINOSTREAM_SESSION_SECRET)
+          [[ -n "$API_BASE" ]] || missing+=(KINOSTREAM_AI_BOT_API_BASE)
+          [[ -n "$ADMIN_TOKEN" ]] || missing+=(KINOSTREAM_ADMIN_TOKEN)
+          if (( ${#missing[@]} )); then
+            printf 'Missing GitHub Actions secrets: %s\n' "${missing[*]}"
+            exit 1
+          fi
+          if (( ${#SESSION_SECRET} < 32 )); then
+            echo "KINOSTREAM_SESSION_SECRET must contain at least 32 characters."
+            exit 1
+          fi
+          case "$API_BASE" in
+            https://*) ;;
+            *) echo "KINOSTREAM_AI_BOT_API_BASE must be an HTTPS URL."; exit 1 ;;
+          esac
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Build application
+        run: npm run build
+
+      - name: Check Preview D1 for duplicate active rooms
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+        run: bash .github/scripts/check-preview-active-rooms.sh
+
+      - name: Apply pending migrations to isolated Preview D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+        run: npx --yes wrangler@4 d1 migrations apply kinostream-preview-db --remote --force
+
+      - name: Deploy isolated Preview Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
+          PREVIEW_URL="$(grep -Eo 'https://[^[:space:]]+workers\.dev' deploy.log | head -n 1 || true)"
+          if [[ -z "$PREVIEW_URL" ]]; then
+            echo "Wrangler did not report a workers.dev URL; refusing to claim Preview verification."
+            exit 1
+          fi
+          echo "PREVIEW_URL=$PREVIEW_URL" >> "$GITHUB_ENV"
+
+      - name: Configure KinoStream-only runtime secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+          KINOSTREAM_ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+          KINOSTREAM_SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
+          AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KINOSTREAM_ADMIN_PASSWORD" | npx --yes wrangler@4 secret put KINOSTREAM_ADMIN_PASSWORD --name kinostream-preview
+          printf '%s' "$KINOSTREAM_SESSION_SECRET" | npx --yes wrangler@4 secret put KINOSTREAM_SESSION_SECRET --name kinostream-preview
+          printf '%s' "$AI_BOT_API_BASE" | npx --yes wrangler@4 secret put AI_BOT_API_BASE --name kinostream-preview
+          printf '%s' "$ADMIN_TOKEN" | npx --yes wrangler@4 secret put ADMIN_TOKEN --name kinostream-preview
+
+      - name: Verify Preview API routes
+        run: |
+          set -euo pipefail
+          ROOT_STATUS="$(curl --silent --show-error --output /tmp/preview-root.txt --write-out '%{http_code}' "$PREVIEW_URL/")"
+          echo "Preview root HTTP status: $ROOT_STATUS"
+          PLATFORM_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/platform/status")"
+          printf '%s' "$PLATFORM_RESPONSE" | grep -q '"database":"ready"'
+          SESSION_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/session")"
+          printf '%s' "$SESSION_RESPONSE" | grep -q '"configured":true'
+          LIVE_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/public/live-rooms")"
+          printf '%s' "$LIVE_RESPONSE" | grep -q '"freeViewing":true'
+          CREATOR_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/public/creators")"
+          printf '%s' "$CREATOR_RESPONSE" | grep -q '"items":'
+          if [[ "$ROOT_STATUS" != "200" ]]; then
+            echo "Preview API routes are healthy, but the static root page is not HTTP 200."
+            cat /tmp/preview-root.txt
+            exit 1
+          fi
+          echo "Preview static page, D1 schema, session and public API routes verified: $PREVIEW_URL"

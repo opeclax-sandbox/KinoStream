@@ -1,18 +1,5 @@
 import {ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState} from 'react';
-import {
-  ArrowLeft,
-  Check,
-  CheckCircle2,
-  Link2,
-  Play,
-  Plus,
-  Search,
-  ShieldCheck,
-  Trash2,
-  Upload,
-  X,
-  XCircle,
-} from 'lucide-react';
+import {ArrowLeft, Check, CheckCircle2, Link2, Play, Search, ShieldCheck, Trash2, Upload, X, XCircle} from 'lucide-react';
 import {Analytics} from '@vercel/analytics/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
@@ -22,29 +9,10 @@ import {
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
 
-type Status = 'pending' | 'approved' | 'rejected';
-type VideoRecord = {
-  id: string;
-  title: string;
-  source_type?: string;
-  external_url?: string | null;
-  content_type?: string | null;
-  size_bytes?: number | null;
-  created_at?: string;
-  moderation_status: Status;
-};
-type ApiResult = {authenticated?: boolean; ok?: boolean; error?: string; total?: number; items?: VideoRecord[]};
-type Notice = {kind: 'success' | 'error'; text: string} | null;
-
-const SAVED_KEY = 'kinostream_saved_ids_v1';
-const BADGES: Record<Status, string> = {
-  pending: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-  approved: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-  rejected: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
-};
+type FilterTab = 'all' | AdminSourceStatus;
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
-const API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
+const LEGACY_API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
 
 const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}> = {
   pending: {
@@ -63,17 +31,20 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
-  const [apiToken, setApiToken] = useState(() => {
-    try { return window.localStorage.getItem(API_TOKEN_STORAGE_KEY) || ''; } catch { return ''; }
-  });
-  const [isApiConnected, setIsApiConnected] = useState(() => {
-    try { return Boolean(window.localStorage.getItem(API_TOKEN_STORAGE_KEY)); } catch { return false; }
-  });
-  const [isConnecting, setIsConnecting] = useState(false);
-  const apiBase = (import.meta.env?.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
+  const [password, setPassword] = useState('');
+  const [isApiConnected, setIsApiConnected] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(true);
   const apiRequest = async (path: string, init: RequestInit = {}) => {
-    if (!apiToken.trim()) throw new Error('Nhập Admin API token để kết nối HGXXX.');
-    const response = await fetch(apiBase + path, {...init, headers: {authorization: 'Bearer ' + apiToken.trim(), 'content-type': 'application/json', ...(init.headers || {})}});
+    const response = await fetch(path, {
+      ...init,
+      credentials: 'same-origin',
+      headers: {'content-type': 'application/json'},
+    });
+    if (response.status === 401 && path.startsWith('/api/admin/')) {
+      setIsApiConnected(false);
+      setSources([]);
+      setActiveVideo(null);
+    }
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || ('HGXXX API ' + response.status));
     return payload;
@@ -103,110 +74,120 @@ export default function AdminApp() {
   };
   const [savedIds, setSavedIds] = useState<string[]>(() => {
     try {
-      const raw = localStorage.getItem(SAVED_KEY);
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-    } catch { return []; }
+      const raw = window.localStorage.getItem(SAVED_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((id): id is string => typeof id === 'string');
+        }
+      }
+    } catch {
+      // Ignore
+    }
+    return [];
   });
 
-  const api = useCallback(async (path: string, init: RequestInit = {}) => {
-    const response = await fetch(path, {
-      ...init,
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: {'content-type': 'application/json', ...(init.headers || {})},
-    });
-    const payload = await response.json().catch(() => ({})) as ApiResult;
-    if (!response.ok) {
-      if (response.status === 401) setAuthenticated(false);
-      throw new Error(payload.error || 'Yêu cầu thất bại (' + response.status + ').');
-    }
-    return payload;
+  const [directUrl, setDirectUrl] = useState('');
+  const [directTitle, setDirectTitle] = useState('');
+  const [directCategory, setDirectCategory] = useState<Exclude<MediaCategory, 'all'>>('cinema');
+  const [directResolution, setDirectResolution] = useState<StreamQuality>('1080p');
+  const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
+
+  useEffect(() => {
+    // Discard both plaintext and encrypted credentials from older releases.
+    try { window.localStorage.removeItem(LEGACY_API_TOKEN_STORAGE_KEY); } catch { /* storage may be unavailable */ }
+    let active = true;
+    void (async () => {
+      try {
+        const session = await apiRequest('/api/session');
+        if (active && session.authenticated) {
+          setIsApiConnected(true);
+          await reloadSources();
+        }
+      } catch (error) {
+        if (active) setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể khôi phục phiên quản trị.'});
+      } finally {
+        if (active) setIsConnecting(false);
+      }
+    })();
+    return () => { active = false; };
   }, []);
 
-  const reload = useCallback(async () => {
-    const [list, pending, approved, rejected] = await Promise.all([
-      api('/api/admin/videos?status=' + filter + '&limit=100&offset=0'),
-      api('/api/admin/videos?status=pending&limit=1&offset=0'),
-      api('/api/admin/videos?status=approved&limit=1&offset=0'),
-      api('/api/admin/videos?status=rejected&limit=1&offset=0'),
-    ]);
-    setRecords(list.items || []);
-    setCounts({pending: pending.total || 0, approved: approved.total || 0, rejected: rejected.total || 0});
-  }, [api, filter]);
+  const handleLogin = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!password || isConnecting || isApiConnected) return;
+    setIsConnecting(true);
+    try {
+      await apiRequest('/api/session/login', {method: 'POST', body: JSON.stringify({password})});
+      setPassword('');
+      setIsApiConnected(true);
+      await reloadSources();
+      setNotice({type: 'success', message: 'Đã kết nối phiên quản trị HGXXX Preview.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể đăng nhập.'});
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (!isApiConnected || isConnecting) return;
+    if (!window.confirm('Bạn có chắc muốn đăng xuất khỏi phiên quản trị?')) return;
+    setIsConnecting(true);
+    try {
+      await apiRequest('/api/session/logout', {method: 'POST'});
+      setPassword('');
+      setIsApiConnected(false);
+      setSources([]);
+      setActiveVideo(null);
+      setNotice({type: 'success', message: 'Đã đăng xuất khỏi phiên quản trị.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể đăng xuất.'});
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const [filterTab, setFilterTab] = useState<FilterTab>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    let active = true;
-    void api('/api/session').then((result) => {
-      if (active && result.authenticated) setAuthenticated(true);
-    }).catch(() => {
-      if (active) setNotice({kind: 'error', text: 'Không thể kiểm tra phiên quản trị. Kiểm tra cấu hình Preview.'});
-    }).finally(() => { if (active) setCheckingSession(false); });
-    return () => { active = false; };
-  }, [api]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    setBusy(true);
-    void reload().catch((error) => setNotice({kind: 'error', text: error instanceof Error ? error.message : 'Không thể tải danh sách.'}))
-      .finally(() => setBusy(false));
-  }, [authenticated, reload]);
-
-  useEffect(() => {
-    try { localStorage.setItem(SAVED_KEY, JSON.stringify(savedIds)); } catch { /* UI preference only */ }
+    try {
+      window.localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(savedIds));
+    } catch {
+      // Ignore
+    }
   }, [savedIds]);
 
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return records;
-    return records.filter((item) => (item.title + ' ' + item.id + ' ' + (item.source_type || '')).toLowerCase().includes(query));
-  }, [records, search]);
+  const counts = useMemo(() => {
+    let pending = 0;
+    let approved = 0;
+    let rejected = 0;
+    for (const s of sources) {
+      if (s.status === 'pending') pending += 1;
+      else if (s.status === 'approved') approved += 1;
+      else rejected += 1;
+    }
+    return {total: sources.length, pending, approved, rejected};
+  }, [sources]);
 
-  const login = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!password || busy) return;
-    setBusy(true);
-    try {
-      await api('/api/session/login', {method: 'POST', body: JSON.stringify({password})});
-      setPassword('');
-      setAuthenticated(true);
-      setNotice({kind: 'success', text: 'Đăng nhập quản trị thành công.'});
-    } catch (error) {
-      setNotice({kind: 'error', text: error instanceof Error ? error.message : 'Đăng nhập thất bại.'});
-    } finally { setBusy(false); }
-  };
+  const filteredSources = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sources.filter((item) => {
+      if (filterTab !== 'all' && item.status !== filterTab) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return `${item.title} ${item.streamUrl} ${item.origin} ${item.categoryLabel}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [sources, filterTab, searchQuery]);
 
-  const logout = async () => {
-    setBusy(true);
-    try {
-      await api('/api/session/logout', {method: 'POST', body: '{}'});
-      setAuthenticated(false);
-      setRecords([]);
-      setNotice({kind: 'success', text: 'Đã đăng xuất.'});
-    } catch (error) {
-      setNotice({kind: 'error', text: error instanceof Error ? error.message : 'Không thể đăng xuất.'});
-    } finally { setBusy(false); }
-  };
-
-  const changeStatus = async (record: VideoRecord, status: 'approved' | 'rejected') => {
-    const verb = status === 'approved' ? 'phê duyệt' : 'từ chối';
-    if (!window.confirm('Xác nhận ' + verb + ' video “' + record.title + '”?')) return;
-    setBusy(true);
-    try {
-      await api('/api/admin/videos/' + encodeURIComponent(record.id) + '/status', {
-        method: 'PATCH', body: JSON.stringify({status}),
-      });
-      await reload();
-      setNotice({kind: 'success', text: 'Máy chủ đã xác nhận ' + verb + ' video.'});
-    } catch (error) {
-      setNotice({kind: 'error', text: error instanceof Error ? error.message : 'Không thể cập nhật trạng thái.'});
-    } finally { setBusy(false); }
-  };
-
-  const statusLabel = (status: Status) => status === 'pending' ? 'Chờ duyệt' : status === 'approved' ? 'Đã duyệt' : 'Từ chối';
-
-  return (
-    <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
   const handleAddDirectSource = async (targetStatus: AdminSourceStatus) => {
     const created = createDirectStreamSource({
       title: directTitle, streamUrl: directUrl, category: directCategory,
@@ -411,52 +392,59 @@ export default function AdminApp() {
         <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
           <div className="flex h-12 items-center justify-between gap-3 px-4">
             <div className="flex items-center gap-2 min-w-0">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-white" />
-              <span className="font-display text-base font-bold tracking-tight text-white">KinoStream Admin</span>
+              <ShieldCheck className="h-4 w-4 text-white shrink-0" aria-hidden="true" />
+              <span className="font-display text-base font-bold tracking-tight text-white truncate">
+                HGXXX Admin
+              </span>
             </div>
-            <div className="flex items-center gap-2">
-              {authenticated && <button type="button" onClick={() => void logout()} disabled={busy} className="inline-flex min-h-[34px] items-center gap-1.5 border border-white/20 px-2.5 text-xs text-zinc-200"><LogOut size={14}/> Đăng xuất</button>}
-              <a href={resolveAppUrl('/')} className="inline-flex min-h-[34px] items-center gap-1.5 border border-white/[0.16] px-2.5 text-xs text-zinc-200"><ArrowLeft size={14}/> Trang chủ</a>
-            </div>
+
+            <a
+              href={resolveAppUrl('/')}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Trang chủ</span>
+            </a>
+            <a href={resolveAppUrl('/stripcash.html')} className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0">
+              <span>Stripcash Hub</span>
+            </a>
           </div>
         </header>
 
         <main className="space-y-4 px-4 pt-4">
           <section className="vercel-gloss rounded-none border border-white/[0.15] p-3 space-y-2">
-            <div className="space-y-2">
-              <label htmlFor="hgxxx-admin-token" className="block text-xs text-zinc-300">HGXXX Preview Admin API Token</label>
+            <form className="space-y-2" onSubmit={handleLogin}>
+              <label htmlFor="hgxxx-admin-password" className="block text-xs text-zinc-300">Mật khẩu quản trị HGXXX Preview</label>
               <input
-                id="hgxxx-admin-token"
+                id="hgxxx-admin-password"
                 type="password"
-                value={apiToken}
+                value={password}
                 disabled={isApiConnected || isConnecting}
-                onChange={(event) => setApiToken(event.target.value)}
-                placeholder={isApiConnected ? 'API key đã khóa sau khi kết nối' : 'Dán Admin API key vào đây'}
-                autoComplete="off"
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder='Nhập mật khẩu quản trị'
+                autoComplete="current-password"
                 enterKeyHint="done"
                 className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white disabled:cursor-not-allowed disabled:border-emerald-500/40 disabled:bg-zinc-950 disabled:text-zinc-400"
               />
               <div className="grid grid-cols-1 gap-2">
                 <button
-                  type="button"
-                  onClick={() => void handleConfirmApiKey()}
-                  disabled={!apiToken.trim() || isConnecting}
+                  type="submit"
+                  disabled={!password || isConnecting || isApiConnected}
                   className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-white bg-white px-4 py-2 text-xs font-semibold text-black disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {isConnecting ? 'Đang xác nhận…' : 'Xác nhận API key'}
+                  {isConnecting ? 'Đang xác nhận…' : 'Đăng nhập'}
                 </button>
                 <button
                   type="button"
-                  onClick={handleDisconnectApiKey}
-                  disabled={!apiToken && !isApiConnected}
+                  onClick={() => void handleLogout()}
+                  disabled={!isApiConnected || isConnecting}
                   className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-rose-500/50 bg-rose-950/30 px-4 py-2 text-xs font-semibold text-rose-200 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  Ngắt kết nối API key
+                  Đăng xuất
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Token đã lưu / kết nối đã xác thực · ô token đã khóa' : 'Chưa xác thực · ô token đang mở'}. Khi mở lại trang, token đã lưu sẽ được kiểm tra lại trước khi khôi phục kết nối.</p>
-              <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: API key được lưu trong localStorage của trình duyệt trên thiết bị này sau khi xác nhận. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy. Nút ngắt kết nối chỉ xóa token đã lưu ở thiết bị, không thu hồi token trên máy chủ.</p>
-            </div>
+              <p className="text-[11px] text-zinc-500">{isApiConnected ? 'Phiên quản trị đã xác thực' : 'Chưa xác thực'}</p>
+            </form>
           </section>
           {/* Overview */}
           <section aria-label="Tổng quan quản trị" className="space-y-3">
@@ -561,39 +549,53 @@ export default function AdminApp() {
               </div>
 
               <div>
-                <h1 className="font-display text-xl font-semibold text-white">Đăng nhập quản trị</h1>
-                <p className="mt-1 text-sm text-zinc-400">Phiên được bảo vệ bằng cookie HttpOnly. Mật khẩu không được lưu trên thiết bị.</p>
+                <label htmlFor="direct-stream-title" className="block text-xs font-medium text-zinc-300 mb-1">
+                  Tiêu đề hiển thị
+                </label>
+                <input
+                  id="direct-stream-title"
+                  type="text"
+                  value={directTitle}
+                  onChange={(e) => setDirectTitle(e.target.value)}
+                  placeholder="Ví dụ: Luồng sự kiện trực tiếp"
+                  className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
+                />
               </div>
-              {checkingSession && <p className="text-xs text-zinc-500">Đang kiểm tra phiên…</p>}
-              <form onSubmit={login} className="space-y-3">
-                <label htmlFor="admin-password" className="block text-xs text-zinc-300">Mật khẩu quản trị</label>
-                <input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="min-h-[46px] w-full border border-white/20 bg-black px-3 text-base text-white" placeholder="Nhập mật khẩu" />
-                <button disabled={busy || !password} className="min-h-[44px] w-full border border-white bg-white text-xs font-semibold text-black disabled:opacity-40">{busy ? 'Đang xác thực…' : 'Đăng nhập'}</button>
-              </form>
-            </section>
-          ) : (
-            <>
-              <section className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h1 className="font-display text-xl font-bold text-white">Hàng đợi kiểm duyệt</h1>
-                    <p className="mt-1 text-xs text-zinc-400">Dữ liệu và trạng thái được đọc trực tiếp từ ai-bot.</p>
-                  </div>
-                  <button type="button" onClick={() => void reload()} disabled={busy} aria-label="Tải lại" className="flex h-10 w-10 items-center justify-center border border-white/20 text-white"><RefreshCw size={16}/></button>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="direct-stream-category" className="block text-xs font-medium text-zinc-300 mb-1">
+                    Thể loại
+                  </label>
+                  <select
+                    id="direct-stream-category"
+                    value={directCategory}
+                    onChange={(e) => setDirectCategory(e.target.value as Exclude<MediaCategory, 'all'>)}
+                    className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-xs text-white focus:border-white focus:outline-none"
+                  >
+                    <option value="cinema">Điện ảnh</option>
+                    <option value="documentary">Tài liệu</option>
+                    <option value="music">Âm nhạc</option>
+                    <option value="sports">Thể thao</option>
+                    <option value="culture">Văn hóa</option>
+                  </select>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['pending','approved','rejected'] as Status[]).map((status) => (
-                    <button key={status} type="button" onClick={() => setFilter(status)} className={'border px-2 py-3 text-left ' + (filter === status ? BADGES[status] : 'border-white/15 bg-black text-zinc-400')}>
-                      <span className="block text-[10px]">{statusLabel(status)}</span>
-                      <span className="mt-1 block font-mono text-lg tabular-nums">{counts[status]}</span>
-                    </button>
-                  ))}
+
+                <div>
+                  <label htmlFor="direct-stream-resolution" className="block text-xs font-medium text-zinc-300 mb-1">
+                    Độ phân giải
+                  </label>
+                  <select
+                    id="direct-stream-resolution"
+                    value={directResolution}
+                    onChange={(e) => setDirectResolution(e.target.value as StreamQuality)}
+                    className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-xs text-white focus:border-white focus:outline-none"
+                  >
+                    <option value="1080p">1080p</option>
+                    <option value="720p">720p</option>
+                    <option value="480p">480p</option>
+                  </select>
                 </div>
-                <button type="button" onClick={() => setFilter('all')} className={'min-h-9 w-full border text-xs ' + (filter === 'all' ? 'border-white bg-white text-black' : 'border-white/20 text-zinc-300')}>Xem tất cả video</button>
-              </section>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500"/>
-                <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo tiêu đề hoặc ID…" className="min-h-[44px] w-full border border-white/15 bg-[#080808] pl-10 pr-3 text-base text-white"/>
               </div>
 
               <div className="space-y-2 pt-1">
@@ -782,12 +784,11 @@ export default function AdminApp() {
                         </button>
                       </div>
                     </article>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-          {notice && <div role="status" className={'border px-3 py-3 text-xs ' + (notice.kind === 'error' ? 'border-rose-500/40 text-rose-200' : 'border-white/20 text-zinc-200')}>{notice.text}</div>}
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </main>
       </div>
 
@@ -802,8 +803,6 @@ export default function AdminApp() {
           onOpenShare={() => {}}
         />
       )}
-
-      {/* Vercel Web Analytics */}
       <Analytics />
     </div>
   );

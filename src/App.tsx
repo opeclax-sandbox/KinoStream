@@ -6,7 +6,6 @@ import {
   ClipboardPaste,
   Clock,
   Compass,
-  Download,
   FolderOpen,
   QrCode,
   Radio,
@@ -39,9 +38,13 @@ import {
   parseM3uPlaylist,
 } from './utils/m3uParser';
 import {resolveAppUrl} from './utils/assetUrl';
-import {SAMPLE_COMPLIANT_JSON_CATALOG} from './utils/jsonCatalogParser';
 
-type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved';
+type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved' | 'creators' | 'profile';
+
+type PublicCreator = {id:string;handle:string;display_name:string;bio:string;avatar_url:string|null;verified_at:string|null;is_live:number};
+type PublicLiveRoom = {id:string;title:string;description:string;aspect_ratio:string;started_at:string|null;playback_url:string;creator_handle:string;creator_name:string};
+type CreatorConsole = {creator:{id:string;handle:string;verificationStatus:string};room:{id:string;title:string;description:string;status:string;playback_url:string|null;started_at:string|null}|null;providerConfigured:boolean};
+type LiveIngest = {roomId:string;provider:string;playbackUrl:string;ingest:{url:string;streamKey:string};providerStatus:string|null};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
@@ -71,6 +74,8 @@ function channelToMediaItem(ch: M3uChannel): MediaItem {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('discover');
+  const [ageAllowed, setAgeAllowed] = useState(() => { try { return window.localStorage.getItem('vitamin_age_gate_v1') === 'accepted'; } catch { return false; } });
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [category, setCategory] = useState<MediaCategory>('all');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('featured');
@@ -84,6 +89,15 @@ export default function App() {
   const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [liveChannels, setLiveChannels] = useState<M3uChannel[]>([]);
+  const [publicCreators, setPublicCreators] = useState<PublicCreator[]>([]);
+  const [publicLiveRooms, setPublicLiveRooms] = useState<PublicLiveRoom[]>([]);
+  const [creatorConsole, setCreatorConsole] = useState<CreatorConsole | null>(null);
+  const [creatorTitle, setCreatorTitle] = useState('Buổi phát trực tiếp');
+  const [creatorDescription, setCreatorDescription] = useState('');
+  const [creatorIngest, setCreatorIngest] = useState<LiveIngest | null>(null);
+  const [creatorBusy, setCreatorBusy] = useState(false);
+  const [creatorMessage, setCreatorMessage] = useState('');
+  const [creatorQuery, setCreatorQuery] = useState('');
   const [liveLoading, setLiveLoading] = useState(true);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [liveGroup, setLiveGroup] = useState<string>('all');
@@ -123,6 +137,13 @@ export default function App() {
     }
     return [];
   });
+
+  const pendingPlayback = useRef<AbortController | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  useEffect(() => () => {
+    pendingPlayback.current?.abort();
+    pendingPlayback.current = null;
+  }, []);
 
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
   const [shareWidgetOpen, setShareWidgetOpen] = useState(true);
@@ -171,35 +192,73 @@ export default function App() {
 
   useEffect(() => {
     loadDefaultPlaylist();
+    let cancelled = false;
     fetch(apiBase + '/api/video-catalog')
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('HGXXX catalog unavailable')))
-      .then((payload) => setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
+      .then((payload) => !cancelled && setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
         id: item.id, title: item.title, subtitle: item.category || item.provider,
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
         hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
         accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
       }))))
-      .catch(() => setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
+      .catch(() => !cancelled && setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
+    Promise.all([
+      fetch('/api/public/creators').then((response) => response.ok ? response.json() : {items: []}),
+      fetch('/api/public/live-rooms').then((response) => response.ok ? response.json() : {items: []}),
+    ]).then(([creatorData, roomData]) => {
+      if (cancelled) return;
+      setPublicCreators(Array.isArray(creatorData.items) ? creatorData.items : []);
+      setPublicLiveRooms(Array.isArray(roomData.items) ? roomData.items : []);
+    }).catch(() => {
+      if (!cancelled) {
+        setPublicCreators([]);
+        setPublicLiveRooms([]);
+      }
+    });
+    return () => { cancelled = true; };
   }, []);
+
+  const refreshCreatorConsole = async () => {
+    try {
+      const response = await fetch('/api/creator/me', {credentials:'same-origin'});
+      if (!response.ok) { setCreatorConsole(null); return; }
+      const data = await response.json() as CreatorConsole;
+      setCreatorConsole(data);
+    } catch { setCreatorConsole(null); }
+  };
+
+  useEffect(() => { void refreshCreatorConsole(); }, []);
+
+  const startCreatorLive = async () => {
+    setCreatorBusy(true); setCreatorMessage('');
+    try {
+      const response = await fetch('/api/creator/live/start', {method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({title:creatorTitle,description:creatorDescription})});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || data.error || 'Không thể tạo phiên Live.');
+      setCreatorIngest(data as LiveIngest);
+      setCreatorMessage('Đã tạo cấu hình phát. Nhập RTMPS URL và Stream Key vào OBS hoặc encoder của bạn.');
+      await refreshCreatorConsole();
+    } catch (error) { setCreatorMessage(error instanceof Error ? error.message : 'Có lỗi khi tạo phiên Live.'); }
+    finally { setCreatorBusy(false); }
+  };
+
+  const endCreatorLive = async () => {
+    if (!creatorConsole?.room?.id) return;
+    setCreatorBusy(true); setCreatorMessage('');
+    try {
+      const response = await fetch('/api/creator/live/end', {method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({roomId:creatorConsole.room.id})});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || data.error || 'Không thể kết thúc Live.');
+      setCreatorIngest(null); setCreatorMessage('Đã kết thúc phiên Live.');
+      await refreshCreatorConsole();
+    } catch (error) { setCreatorMessage(error instanceof Error ? error.message : 'Có lỗi khi kết thúc Live.'); }
+    finally { setCreatorBusy(false); }
+  };
 
   const handleImportJsonFile = async (event: ChangeEvent<HTMLInputElement>) => {
     event.target.value = '';
     setJsonNotice({type: 'error', message: 'JSON không được nhập và công khai trực tiếp từ trình duyệt. Hãy gửi vào hàng chờ duyệt trong KinoStream Admin.'});
-  };
-
-  const handleDownloadSampleJson = () => {
-    const blob = new Blob([JSON.stringify(SAMPLE_COMPLIANT_JSON_CATALOG, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = objectUrl;
-    anchor.download = 'kinostream-catalog-sample.json';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(objectUrl);
   };
 
   const handleImportM3uFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -321,32 +380,55 @@ export default function App() {
     return fullVodCatalog.filter((item) => item.id !== activeVideo.id).slice(0, 3);
   }, [activeVideo, liveChannels, fullVodCatalog]);
 
-  const handleOpenMedia = async (item: MediaItem) => {
-    if (!customVodItems.some((source) => source.id === item.id)) {
-      setJsonNotice({type: 'error', message: 'Nguồn chưa được cấp quyền phát từ HGXXX. Hãy gửi nguồn vào hàng chờ kiểm duyệt.'});
-      return;
-    }
-    try {
-      const response = await fetch(apiBase + '/api/video-sources/' + encodeURIComponent(item.id) + '/playback');
-      const payload = await response.json();
-      if (!response.ok || !payload.stream_url) throw new Error(payload.error || 'playback_locked');
-      setActiveVideo({...item, streamUrl: payload.stream_url});
-      setActiveTab('player');
-      setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
-    } catch {
-      setJsonNotice({type: 'error', message: 'HGXXX đang khóa phát: nguồn chưa đủ bằng chứng quyền hợp lệ.'});
-    }
+  const cancelPlaybackRequest = () => {
+    pendingPlayback.current?.abort();
+    pendingPlayback.current = null;
+    setPlaybackError(null);
   };
 
-  const handlePlayChannel = (channel: M3uChannel) => {
-    const item = channelToMediaItem(channel);
+  const openPlayer = (item: MediaItem) => {
+    cancelPlaybackRequest();
     setActiveVideo(item);
     setActiveTab('player');
     setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
   };
 
+  const handleOpenMedia = async (item: MediaItem) => {
+    cancelPlaybackRequest();
+    const channel = liveChannels.find((entry) => entry.id === item.id);
+    if (item.isLive && channel) {
+      openPlayer(channelToMediaItem(channel));
+      return;
+    }
+    if (!customVodItems.some((source) => source.id === item.id)) {
+      setPlaybackError('Nguồn chưa được cấp quyền phát từ HGXXX. Hãy gửi nguồn vào hàng chờ kiểm duyệt.');
+      return;
+    }
+
+    const controller = new AbortController();
+    pendingPlayback.current = controller;
+    try {
+      const response = await fetch(apiBase + '/api/video-sources/' + encodeURIComponent(item.id) + '/playback', {
+        signal: controller.signal,
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.stream_url) throw new Error('playback_locked');
+      if (pendingPlayback.current === controller) openPlayer({...item, streamUrl: payload.stream_url});
+    } catch {
+      if (pendingPlayback.current === controller) {
+        setPlaybackError('HGXXX không cấp quyền phát cho nguồn này hoặc hiện không thể kết nối.');
+      }
+    } finally {
+      if (pendingPlayback.current === controller) pendingPlayback.current = null;
+    }
+  };
+
+  const handlePlayChannel = (channel: M3uChannel) => {
+    openPlayer(channelToMediaItem(channel));
+  };
+
   const handleClosePlayer = () => {
-    setActiveTab('discover');
+    handleSelectNavTab('discover');
   };
 
   const handleToggleSave = (id: string) => {
@@ -354,6 +436,7 @@ export default function App() {
   };
 
   const handleSelectNavTab = (tab: NavTab) => {
+    cancelPlaybackRequest();
     setActiveTab(tab);
     if (tab === 'discover') {
       setCategory('all');
@@ -379,7 +462,7 @@ export default function App() {
               <svg viewBox="0 0 16 14" className="h-3.5 w-3.5 fill-white" aria-hidden="true">
                 <polygon points="8,0 16,14 0,14" />
               </svg>
-              <span>KinoStream</span>
+              <span>VITAMIN.LIVE</span>
             </a>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -405,7 +488,7 @@ export default function App() {
         <main id="main-content" className="px-4 pt-4">
           <div
             key={activeTab === 'discover' ? `discover-${category}` : activeTab}
-            className="space-y-4 animate-tab-enter"
+            className={activeTab === 'player' ? 'space-y-4' : 'space-y-4 animate-tab-enter'}
           >
             {activeTab === 'player' ? (
               activeVideo ? (
@@ -431,7 +514,11 @@ export default function App() {
               )
             ) : activeTab === 'live' ? (
               <>
-                {/* Live IPTV M3U Workspace */}
+                <section aria-label="Creator đang phát trực tiếp" className="space-y-3">
+                  <div className="flex items-center justify-between"><h2 className="font-display text-base font-semibold text-white">Creator đang phát</h2><span className="font-mono text-[11px] text-zinc-400">{publicLiveRooms.length} phòng</span></div>
+                  {publicLiveRooms.length===0 ? <p className="border border-white/15 p-3 text-xs text-zinc-400">Chưa có phòng Live được kết nối nguồn phát. Khi Creator có playback URL hợp lệ, phòng sẽ xuất hiện tại đây.</p> : <div className="grid grid-cols-2 gap-3">{publicLiveRooms.map((room)=>{const item:MediaItem={id:`room-${room.id}`,title:room.title,subtitle:`@ ${room.creator_handle}`,description:room.description,category:'documentary',categoryLabel:room.creator_name,durationSec:0,views:0,year:2026,resolution:'1080p',hlsTag:'HLS Live',director:room.creator_handle,thumbnail:null,accentGradient:'from-rose-950 via-black to-black',isLive:true,streamUrl:room.playback_url,groupTitle:room.creator_name};return <article key={room.id} className="border border-white/15 p-3"><p className="mb-2 border border-rose-400/40 px-2 py-1 text-[10px] text-rose-200">LIVE · @{room.creator_handle}</p><h3 className="line-clamp-2 text-sm font-semibold text-white">{room.title}</h3><p className="mt-1 line-clamp-2 text-xs text-zinc-400">{room.description}</p><button type="button" onClick={()=>openPlayer(item)} className="mt-3 min-h-[40px] w-full border border-white bg-white text-xs font-semibold text-black">Xem trực tiếp</button></article>;})}</div>}
+                </section>
+                {/* Existing licensed M3U live channel workspace */}
                 <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
                   <div className="space-y-1">
                     <h1 className="font-display text-xl font-bold tracking-tight text-white">
@@ -642,6 +729,29 @@ export default function App() {
                   )}
                 </section>
               </>
+            ) : activeTab === 'creators' ? (
+              <section className="space-y-4">
+                <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">CREATOR DIRECTORY</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Creator</h1><p className="mt-1 text-sm text-zinc-400">Hồ sơ đã xác minh và trạng thái phát trực tiếp.</p></div>
+                <input aria-label="Tìm creator" value={creatorQuery} onChange={(e)=>setCreatorQuery(e.target.value)} placeholder="Tìm creator..." className="min-h-[44px] w-full border border-white/15 bg-[#080808] px-3 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"/>
+                {creatorConsole && <section className="space-y-3 border border-violet-300/30 bg-violet-300/[0.04] p-3" aria-label="Creator Live Studio">
+                  <div className="flex items-center justify-between gap-2"><div><p className="text-[10px] tracking-widest text-violet-200">CREATOR LIVE STUDIO</p><h2 className="mt-1 text-sm font-semibold text-white">@{creatorConsole.creator.handle}</h2></div><span className={`border px-2 py-1 text-[10px] ${creatorConsole.room?.status==='live'?'border-rose-400/40 text-rose-200':'border-white/15 text-zinc-300'}`}>{creatorConsole.room?.status==='live'?'ĐANG LIVE':creatorConsole.room?'CHỜ TÍN HIỆU':'OFFLINE'}</span></div>
+                  {!creatorConsole.providerConfigured && <p className="text-xs text-amber-200">Cloudflare Stream chưa được cấu hình secrets trên Worker Preview.</p>}
+                  {!creatorConsole.room && <div className="space-y-2"><input value={creatorTitle} onChange={e=>setCreatorTitle(e.target.value)} maxLength={100} placeholder="Tiêu đề buổi Live" className="min-h-[42px] w-full border border-white/15 bg-black px-3 text-sm text-white"/><textarea value={creatorDescription} onChange={e=>setCreatorDescription(e.target.value)} maxLength={500} placeholder="Mô tả (không bắt buộc)" className="min-h-[70px] w-full border border-white/15 bg-black p-3 text-sm text-white"/><button type="button" disabled={creatorBusy||!creatorConsole.providerConfigured} onClick={startCreatorLive} className="min-h-[44px] w-full border border-white bg-white px-3 text-xs font-semibold text-black disabled:opacity-40">{creatorBusy?'ĐANG XỬ LÝ…':'TẠO PHIÊN LIVE'}</button></div>}
+                  {creatorConsole.room && <div className="space-y-2"><p className="text-xs text-zinc-300">{creatorConsole.room.title}</p><div className="flex gap-2"><button type="button" disabled={creatorBusy} onClick={refreshCreatorConsole} className="min-h-[40px] flex-1 border border-white/20 px-2 text-xs text-white">Kiểm tra trạng thái</button><button type="button" disabled={creatorBusy} onClick={endCreatorLive} className="min-h-[40px] flex-1 border border-rose-400/40 px-2 text-xs text-rose-200">Kết thúc Live</button></div></div>}
+                  {creatorIngest && <div className="space-y-2 border-t border-white/10 pt-3"><p className="text-[10px] tracking-wider text-zinc-400">RTMPS INGEST URL</p><p className="break-all text-xs text-white">{creatorIngest.ingest.url}</p><button type="button" onClick={()=>void navigator.clipboard?.writeText(creatorIngest.ingest.url)} className="min-h-[36px] w-full border border-white/15 text-xs text-white">Sao chép URL</button><p className="text-[10px] tracking-wider text-zinc-400">STREAM KEY · GIỮ BÍ MẬT</p><p className="break-all text-xs text-white">{creatorIngest.ingest.streamKey}</p><button type="button" onClick={()=>void navigator.clipboard?.writeText(creatorIngest.ingest.streamKey)} className="min-h-[36px] w-full border border-white/15 text-xs text-white">Sao chép Stream Key</button></div>}
+                  {creatorMessage && <p role="status" className="text-xs text-zinc-300">{creatorMessage}</p>}
+                </section>}
+
+                {publicCreators.filter((creator)=>`${creator.display_name} ${creator.handle} ${creator.bio}`.toLowerCase().includes(creatorQuery.trim().toLowerCase())).length===0 ? <p className="border border-white/15 p-4 text-sm text-zinc-400">Chưa có Creator đã xác minh phù hợp.</p> : publicCreators.filter((creator)=>`${creator.display_name} ${creator.handle} ${creator.bio}`.toLowerCase().includes(creatorQuery.trim().toLowerCase())).map((creator)=><article key={creator.id} className="border border-white/15 p-4"><div className="flex items-center gap-3">{creator.avatar_url ? <img src={creator.avatar_url} alt="" className="h-12 w-12 border border-white/20 object-cover"/> : <div className="flex h-12 w-12 items-center justify-center border border-white/20 text-lg font-semibold">{creator.display_name.slice(0,1).toUpperCase()}</div>}<div className="min-w-0 flex-1"><h2 className="truncate font-semibold text-white">{creator.display_name}</h2><p className="text-xs text-zinc-400">@{creator.handle}</p></div><span className={`border px-2 py-1 text-[10px] ${creator.is_live ? 'border-rose-400/40 text-rose-200' : 'border-white/15 text-zinc-400'}`}>{creator.is_live ? 'ĐANG LIVE' : 'OFFLINE'}</span></div><p className="mt-3 text-xs leading-5 text-zinc-400">{creator.bio || 'Creator VITAMIN.LIVE'}</p></article>)}
+              </section>
+            ) : activeTab === 'profile' ? (
+              <section className="space-y-4">
+                <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">ACCOUNT</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Hồ sơ</h1><p className="mt-1 text-sm text-zinc-400">Khách · chưa đăng nhập</p></div>
+                <div className="border border-white/15 p-4"><p className="font-semibold text-white">Tài khoản VITAMIN.LIVE</p><p className="mt-1 text-xs text-zinc-400">Đăng nhập để đồng bộ hồ sơ và thiết bị.</p><a href={resolveAppUrl('/auth.html')} className="mt-3 flex min-h-[42px] items-center justify-center border border-violet-300/40 bg-violet-400/10 text-sm font-semibold text-violet-100">Đăng nhập / Đăng ký</a></div>
+                <button type="button" onClick={()=>handleSelectNavTab('saved')} className="flex min-h-[44px] w-full items-center justify-between border border-white/15 px-3 text-sm text-white">Nội dung đã lưu <Bookmark className="h-4 w-4 text-violet-200"/></button>
+                <div className="border border-white/15 p-3"><p className="text-sm font-semibold text-white">Riêng tư & thiết bị</p><p className="mt-1 text-xs leading-5 text-zinc-400">Kiểm soát trạng thái online, phiên đăng nhập và nội dung hiển thị trên màn hình chuyển ứng dụng.</p></div>
+                <div className="border border-white/15 p-3"><p className="text-sm font-semibold text-white">Gamification</p><p className="mt-1 text-xs leading-5 text-zinc-400">Điểm danh, streak 3–7–30 ngày, supporter badge, fan level và bảng xếp hạng tuần — chưa ghi nhận điểm thật.</p></div>
+              </section>
             ) : (
               <>
                 {activeTab === 'discover' && !query && category === 'all' && (
@@ -722,15 +832,6 @@ export default function App() {
                       <span>Nạp JSON</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={handleDownloadSampleJson}
-                      className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.14] px-2 py-2 text-xs font-medium text-zinc-200 hover:border-white/40 hover:text-white whitespace-nowrap"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Mẫu JSON</span>
-                    </button>
-
                     <div className="relative flex items-center">
                       <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
                       <label htmlFor="sort-select" className="sr-only">
@@ -762,7 +863,7 @@ export default function App() {
                         <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
                         <span className="line-clamp-2">
                           {jsonNotice?.message ??
-                            `Đang hiển thị ${customVodItems.length} video nhập cục bộ.`}
+                            `Đang hiển thị ${customVodItems.length} video đã duyệt từ HGXXX.`}
                         </span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -850,8 +951,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          setActiveTab('discover');
-                          setCategory('all');
+                          handleSelectNavTab('discover');
                           setQuery('');
                         }}
                         className="mt-4 min-h-[42px] rounded-none bg-white px-5 py-2 text-xs font-semibold text-black hover:bg-zinc-200"
@@ -892,7 +992,7 @@ export default function App() {
           aria-label="Thanh điều hướng di động"
           className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
         >
-          <div className="grid h-14 grid-cols-5 items-center">
+          <div className="grid h-14 grid-cols-6 items-center">
             <button
               type="button"
               onClick={() => handleSelectNavTab('discover')}
@@ -939,19 +1039,19 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => handleSelectNavTab('categories')}
+              onClick={() => handleSelectNavTab('creators')}
               className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'categories' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
+                activeTab === 'creators' ? 'text-violet-200' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'categories' ? 'scale-x-100' : 'scale-x-0'
+                  activeTab === 'creators' ? 'scale-x-100' : 'scale-x-0'
                 }`}
               />
               <FolderOpen className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Danh mục</span>
+              <span className="text-[11px] font-medium whitespace-nowrap">Creator</span>
             </button>
 
             <button
@@ -968,13 +1068,24 @@ export default function App() {
                 }`}
               />
               <Bookmark className="h-4 w-4" />
-              <span className="text-[11px] font-medium tabular-nums whitespace-nowrap">
-                Đã lưu ({savedIds.length})
-              </span>
+              <span className="text-[11px] font-medium whitespace-nowrap">Đã lưu</span>
+            </button>
+            <button type="button" onClick={() => handleSelectNavTab('profile')} className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 ${activeTab === 'profile' ? 'text-violet-200' : 'text-zinc-500'}`}>
+              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-violet-300 ${activeTab === 'profile' ? 'scale-x-100' : 'scale-x-0'}`} />
+              <ShieldCheck className="h-4 w-4" /><span className="text-[11px] font-medium">Hồ sơ</span>
             </button>
           </div>
         </nav>
       </div>
+
+      {playbackError && (
+        <div className="fixed inset-x-4 bottom-16 z-40 mx-auto flex max-w-[388px] items-center gap-3 border border-amber-500/50 bg-zinc-950 p-3 text-xs text-amber-200">
+          <p role="alert" className="flex-1">{playbackError}</p>
+          <button type="button" onClick={() => setPlaybackError(null)} aria-label="Đóng thông báo phát video" className="flex min-h-[40px] min-w-[40px] items-center justify-center">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Floating QR & Share Widget (#drag-share-float) */}
       <DragShareFloat
@@ -984,21 +1095,7 @@ export default function App() {
         onDismiss={() => setShareWidgetOpen(false)}
       />
 
-      {/* Vercel Web Analytics */}
-      <Analytics />
-      {/* Video Player Modal */}
-      {activeVideo && (
-        <VideoPlayerModal
-          item={activeVideo}
-          upNext={upNextItems}
-          isSaved={savedIds.includes(activeVideo.id)}
-          onClose={() => setActiveVideo(null)}
-          onSelectVideo={handleOpenMedia}
-          onToggleSave={handleToggleSave}
-          onOpenShare={handleOpenShareWidget}
-        />
-      )}
-
+      {!ageAllowed && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 px-5 backdrop-blur-xl"><section role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title" className="w-full max-w-[380px] border border-violet-300/40 bg-[#100b1c] p-5"><p className="text-[10px] font-semibold tracking-[0.22em] text-violet-200">VITAMIN.LIVE · AGE GATE</p><h2 id="vitamin-age-title" className="mt-3 font-display text-2xl font-bold text-white">Chỉ dành cho người trưởng thành</h2><p className="mt-2 text-sm leading-6 text-zinc-300">Nền tảng dành cho người từ đủ 18 tuổi. Nội dung nhạy cảm phải được ẩn cho đến khi có quy trình xác minh phù hợp tại thị trường triển khai.</p><label className="mt-4 flex items-start gap-3 border border-white/15 p-3 text-xs leading-5 text-zinc-200"><input type="checkbox" checked={ageConfirmed} onChange={e=>setAgeConfirmed(e.target.checked)} className="mt-1 h-4 w-4 accent-violet-400"/>Tôi xác nhận mình đã đủ 18 tuổi.</label><button type="button" disabled={!ageConfirmed} onClick={()=>{try{window.localStorage.setItem('vitamin_age_gate_v1','accepted');}catch{}setAgeAllowed(true);}} className="mt-4 min-h-[46px] w-full bg-violet-300 px-4 text-sm font-bold text-black disabled:opacity-40">XÁC NHẬN VÀ TIẾP TỤC</button><p className="mt-3 text-[10px] leading-4 text-zinc-500">Tự xác nhận không thay thế xác minh tuổi/danh tính thực tế hoặc yêu cầu pháp lý.</p></section></div>}
       {/* Vercel Web Analytics */}
       <Analytics />
 

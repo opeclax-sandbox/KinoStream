@@ -66,13 +66,13 @@ export function DragShareFloat({
       <rect width="320" height="360" fill="#000000"/>
       <rect x="40" y="32" width="240" height="240" fill="#ffffff"/>
       <text x="160" y="308" text-anchor="middle" fill="#ffffff" font-family="monospace" font-size="18" font-weight="bold">${payload.code}</text>
-      <text x="160" y="334" text-anchor="middle" fill="#a1a1aa" font-family="sans-serif" font-size="12">KinoStream Mobile Share</text>
+      <text x="160" y="334" text-anchor="middle" fill="#a1a1aa" font-family="sans-serif" font-size="12">VITAMIN.LIVE Mobile Share</text>
     </svg>`;
     const blob = new Blob([svgContent], {type: 'image/svg+xml'});
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `kinostream-${payload.code.toLowerCase()}.svg`;
+    link.download = `vitamin-live-${payload.code.toLowerCase()}.svg`;
     document.body.appendChild(link);
     link.click();
     link.remove();

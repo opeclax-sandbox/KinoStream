@@ -1,6 +1,6 @@
 {
-  "name": "KinoStream",
-  "description": "Nền tảng phát video trực tuyến di động với trình phát HLS, danh mục tuyển chọn và tiện ích chia sẻ mã QR.",
+  "name": "VITAMIN.LIVE",
+  "description": "Nền tảng khám phá video, livestream và creator premium dành cho người trưởng thành.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -31,29 +31,30 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   const {default: App} = await import('./App');
   const html = renderToStaticMarkup(<App />);
 
-  assert.match(html, /<span>KinoStream<\/span>/);
+  assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
   assert.equal(analytics.callCount(), 1);
 });
 
-test('the admin page renders Analytics across initial source states', async (t) => {
+test('the admin page renders Analytics before the API queue loads', async (t) => {
   const analytics = mockAnalytics(t);
   const {default: AdminApp} = await import('./AdminApp');
 
   await t.test('renders exactly one Analytics instance without browser storage', () => {
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /KinoStream Admin/);
+    assert.match(html, /HGXXX Admin/);
     assert.equal(analytics.callCount(), 1);
   });
 
-  await t.test('renders exactly one Analytics instance alongside stored sources', (t) => {
+  await t.test('renders exactly one Analytics instance without displaying legacy stored sources', (t) => {
     analytics.resetCalls();
     const storedSource = {...DEFAULT_ADMIN_SOURCES[0], id: 'stored-source', title: 'Stored test source'};
     mockBrowserStorage(t, (key) => key === ADMIN_SOURCES_STORAGE_KEY ? JSON.stringify([storedSource]) : null);
 
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /Stored test source/);
+    assert.doesNotMatch(html, /Stored test source/);
+    assert.match(html, /Không có nguồn nào trong trạng thái này/);
     assert.equal(analytics.callCount(), 1);
   });
 
@@ -68,8 +69,34 @@ test('the admin page renders Analytics across initial source states', async (t) 
 
       const html = renderToStaticMarkup(<AdminApp />);
 
-      assert.ok(html.includes(DEFAULT_ADMIN_SOURCES[0].title), 'renders a default source');
+      assert.match(html, /Không có nguồn nào trong trạng thái này/);
+      assert.ok(!html.includes(DEFAULT_ADMIN_SOURCES[0].title), 'does not render a default source');
       assert.equal(analytics.callCount(), 1);
     });
   }
+});
+
+test('the player is an inline region on the storefront and a dialog in Admin', async () => {
+  const {VideoPlayerModal} = await import('./components/VideoPlayerModal');
+  const {MEDIA_CATALOG} = await import('./utils/mediaCatalog');
+  const props = {
+    item: {...MEDIA_CATALOG[0], streamUrl: 'https://example.test/video.mp4'},
+    upNext: [],
+    isSaved: false,
+    onClose() {},
+    onSelectVideo() {},
+    onToggleSave() {},
+    onOpenShare() {},
+  };
+
+  const embedded = renderToStaticMarkup(<VideoPlayerModal {...props} embedded />);
+  assert.match(embedded, /role="region" aria-labelledby="player-modal-title"/);
+  assert.doesNotMatch(embedded, /aria-modal=/);
+  assert.match(embedded, /id="video-seek"/);
+
+  const modal = renderToStaticMarkup(<VideoPlayerModal {...props} />);
+  assert.match(modal, /role="dialog" aria-modal="true"/);
+
+  const live = renderToStaticMarkup(<VideoPlayerModal {...props} embedded item={{...props.item, isLive: true}} />);
+  assert.doesNotMatch(live, /id="video-seek"/);
 });

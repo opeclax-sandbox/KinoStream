@@ -1,11 +1,28 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "kinostream",
+  "name": "kinostream-preview",
+  "main": "./worker.ts",
   "compatibility_date": "2026-12-18",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kinostream-preview-db",
+      "database_id": "219ead61-ffb8-47a5-a423-ddb7de229099",
+      "migrations_dir": "migrations"
+    }
+  ],
   "preview_urls": true,
-  "previews": {}
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_id": "beee93d8-0e98-4934-b4e6-9f91b0514675"
+      }
+    ]
+  }
 }
