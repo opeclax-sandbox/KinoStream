@@ -38,6 +38,15 @@ function json(data: unknown, status = 200, extra: Record<string,string> = {}): R
     "x-content-type-options": "nosniff", ...extra,
   }});
 }
+async function readJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body: unknown = await request.json();
+    return body !== null && typeof body === "object" && !Array.isArray(body)
+      ? body as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
 function methodNotAllowed(): Response { return json({error:"method_not_allowed"},405); }
 function sameOrigin(request: Request): boolean {
   const origin=request.headers.get("origin");
@@ -46,6 +55,15 @@ function sameOrigin(request: Request): boolean {
 function randomHex(size:number):string {
   const bytes=crypto.getRandomValues(new Uint8Array(size));
   return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+}
+function generateOtpCode():string {
+  const sample=new Uint32Array(1);
+  let value:number;
+  // Sample 20 bits uniformly and retry values outside the six-digit range.
+  do {
+    value=crypto.getRandomValues(sample)[0]&0xFFFFF;
+  } while(value>=1_000_000);
+  return String(value).padStart(6,"0");
 }
 async function sha256(value:string):Promise<string> {
   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(value)));
@@ -99,18 +117,12 @@ async function sendOtpEmail(env:WorkerEnv,email:string,code:string):Promise<bool
 async function startEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   if(!sameOrigin(request)) return json({error:"forbidden_origin"},403);
   if(!env.RESEND_API_KEY||!env.AUTH_EMAIL_FROM||!env.AUTH_SESSION_SECRET||env.AUTH_SESSION_SECRET.length<32) return json({error:"email_auth_not_configured",message:"Email OTP is unavailable until the mail provider and session secret are configured."},503);
-  let body:{email?:unknown}; try{body=await request.json() as {email?:unknown};}catch{return json({error:"invalid_json"},400);}
+  const body=await readJsonObject(request);
+  if(!body)return json({error:"invalid_json"},400);
   const email=normalizeEmail(body.email); if(!email) return json({error:"invalid_email"},400);
   const ip=request.headers.get("CF-Connecting-IP")||"unknown";
   const ipHash=await sha256(env.AUTH_SESSION_SECRET+":"+ip);
-  const codeRange = 1_000_000;
-  // The lower 20 bits are uniform; discard draws outside the six-digit range.
-  const sample = new Uint32Array(1);
-  do {
-    crypto.getRandomValues(sample);
-    sample[0] &= 0xfffff;
-  } while (sample[0] >= codeRange);
-  const code = String(sample[0]).padStart(6, "0");
+  const code=generateOtpCode();
   const id=crypto.randomUUID();
   const codeHash=await sha256(env.AUTH_SESSION_SECRET+":"+id+":"+code);
   const exceedsQuota = `(SELECT COUNT(*) FROM auth_challenges WHERE email_normalized=?1
@@ -146,7 +158,8 @@ async function startEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
 async function verifyEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   if(!sameOrigin(request)) return json({error:"forbidden_origin"},403);
   if(!env.AUTH_SESSION_SECRET||env.AUTH_SESSION_SECRET.length<32) return json({error:"auth_not_configured"},503);
-  let body:{challengeId?:unknown;code?:unknown};try{body=await request.json() as typeof body;}catch{return json({error:"invalid_json"},400);}
+  const body=await readJsonObject(request);
+  if(!body)return json({error:"invalid_json"},400);
   if(typeof body.challengeId!=="string"||typeof body.code!=="string"||!/^\d{6}$/.test(body.code)) return json({error:"invalid_code"},400);
   const challenge=await env.DB.prepare("SELECT id,email_normalized,code_hash,attempts,expires_at,consumed_at FROM auth_challenges WHERE id=? LIMIT 1").bind(body.challengeId).first<{id:string;email_normalized:string;code_hash:string;attempts:number;expires_at:string;consumed_at:string|null}>();
   if(!challenge||challenge.consumed_at||challenge.attempts>=5||Date.parse(challenge.expires_at)<=Date.now()) return json({error:"challenge_expired_or_invalid"},400);
@@ -160,7 +173,7 @@ async function verifyEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   }
   const claimed=await env.DB.prepare(`UPDATE auth_challenges SET consumed_at=datetime('now')
     WHERE id=? AND consumed_at IS NULL AND attempts<5 AND julianday(expires_at)>julianday('now')`).bind(challenge.id).run();
-  if(claimed.meta?.changes!==1)return json({error:"challenge_expired_or_invalid"},400);
+  if(!claimed.success||claimed.meta?.changes!==1)return json({error:"challenge_expired_or_invalid"},400);
   const email=challenge.email_normalized;
   const account=await env.DB.prepare(`INSERT INTO app_users(id,email_normalized,display_name,role,account_status,email_verified_at)
     VALUES(?,?,?,'member','active',datetime('now'))
@@ -188,7 +201,8 @@ async function logoutUser(request:Request,env:WorkerEnv):Promise<Response>{
 async function updateProfile(request:Request,env:WorkerEnv):Promise<Response>{
   if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
   const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
-  let body:{displayName?:unknown};try{body=await request.json() as typeof body;}catch{return json({error:"invalid_json"},400);}
+  const body=await readJsonObject(request);
+  if(!body)return json({error:"invalid_json"},400);
   if(typeof body.displayName!=="string"||body.displayName.trim().length<2||body.displayName.trim().length>64)return json({error:"invalid_display_name"},400);
   await env.DB.prepare("UPDATE app_users SET display_name=?,updated_at=datetime('now') WHERE id=?").bind(body.displayName.trim(),user.id).run();
   return json({ok:true,displayName:body.displayName.trim()});
@@ -215,23 +229,34 @@ async function streamRequest(env:WorkerEnv,path:string,method:"GET"|"POST"|"PUT"
 async function creatorForUser(env:WorkerEnv,userId:string):Promise<{id:string;handle:string;verification_status:string}|null>{
   return env.DB.prepare("SELECT id,handle,verification_status FROM creator_profiles WHERE user_id=? LIMIT 1").bind(userId).first<{id:string;handle:string;verification_status:string}>();
 }
+async function getLiveIngest(env:WorkerEnv,room:{id:string;playback_url:string|null},providerRoomRef:string):Promise<Response>{
+  try{
+    const live=await streamRequest(env,"/"+encodeURIComponent(providerRoomRef),"GET") as StreamLiveInput;
+    if(!live?.rtmps?.url||!live.rtmps.streamKey)throw new Error("stream_provider_invalid_response");
+    return json({roomId:room.id,provider:"cloudflare_stream",playbackUrl:live.playback?.hls||room.playback_url,ingest:{url:live.rtmps.url,streamKey:live.rtmps.streamKey},providerStatus:live.status||null});
+  }catch{return json({error:"stream_provider_unavailable"},503);}
+}
 async function creatorLiveStart(request:Request,env:WorkerEnv):Promise<Response>{
   if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
   const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
   const creator=await creatorForUser(env,user.id);if(!creator||creator.verification_status!=="verified")return json({error:"verified_creator_required"},403);
   const age=await env.DB.prepare("SELECT 1 AS ok FROM age_verifications WHERE user_id=? AND status='verified' AND (expires_at IS NULL OR expires_at>datetime('now')) LIMIT 1").bind(user.id).first();
   if(!age)return json({error:"verified_age_required"},403);
-  let body:{title?:unknown;description?:unknown};try{body=await request.json() as typeof body;}catch{return json({error:"invalid_json"},400);}
+  const body=await readJsonObject(request);
+  if(!body)return json({error:"invalid_json"},400);
+  if(body.roomId!==undefined){
+    if(typeof body.roomId!=="string"||!body.roomId)return json({error:"invalid_room_id"},400);
+    const room=await env.DB.prepare("SELECT id,provider_room_ref,playback_url FROM live_rooms WHERE id=? AND creator_id=? AND status IN ('scheduled','live') LIMIT 1").bind(body.roomId,creator.id).first<{id:string;provider_room_ref:string|null;playback_url:string|null}>();
+    if(!room?.provider_room_ref)return json({error:"live_room_not_found"},404);
+    return getLiveIngest(env,room,room.provider_room_ref);
+  }
   const title=typeof body.title==="string"?body.title.trim():"";
   const description=typeof body.description==="string"?body.description.trim():"";
   if(title.length<3||title.length>100||description.length>500)return json({error:"invalid_live_details"},400);
   const findActive = () => env.DB.prepare("SELECT id,provider_room_ref,playback_url FROM live_rooms WHERE creator_id=? AND status IN ('scheduled','live') ORDER BY created_at DESC LIMIT 1").bind(creator.id).first<{id:string;provider_room_ref:string|null;playback_url:string|null}>();
   const reuseActive = async (active: NonNullable<Awaited<ReturnType<typeof findActive>>>) => {
     if(!active.provider_room_ref)return json({error:"active_room_has_no_provider"},409);
-    try{
-      const live=await streamRequest(env,"/"+encodeURIComponent(active.provider_room_ref),"GET");
-      return json({roomId:active.id,playbackUrl:live.playback?.hls||active.playback_url,ingest:{url:live.rtmps?.url,streamKey:live.rtmps?.streamKey},providerStatus:live.status||null});
-    }catch{return json({error:"stream_provider_unavailable"},503);}
+    return getLiveIngest(env,active,active.provider_room_ref);
   };
   const active=await findActive();
   if(active)return reuseActive(active);
@@ -267,7 +292,8 @@ async function creatorLiveEnd(request:Request,env:WorkerEnv):Promise<Response>{
   if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
   const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
   const creator=await creatorForUser(env,user.id);if(!creator||creator.verification_status!=="verified")return json({error:"verified_creator_required"},403);
-  let body:{roomId?:unknown};try{body=await request.json() as typeof body;}catch{return json({error:"invalid_json"},400);}
+  const body=await readJsonObject(request);
+  if(!body)return json({error:"invalid_json"},400);
   if(typeof body.roomId!=="string")return json({error:"invalid_room_id"},400);
   const room=await env.DB.prepare("SELECT id,provider_room_ref FROM live_rooms WHERE id=? AND creator_id=? AND status IN ('scheduled','live') LIMIT 1").bind(body.roomId,creator.id).first<{id:string;provider_room_ref:string|null}>();
   if(!room)return json({error:"live_room_not_found"},404);

@@ -34,23 +34,33 @@ export default function AdminApp() {
   const [password, setPassword] = useState('');
   const [isApiConnected, setIsApiConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(true);
+  const [connection, setConnection] = useState(() => new AbortController());
+  const {signal} = connection;
   const apiRequest = async (path: string, init: RequestInit = {}) => {
+    signal.throwIfAborted();
     const response = await fetch(path, {
       ...init,
       credentials: 'same-origin',
+      signal,
       headers: {'content-type': 'application/json'},
     });
+    signal.throwIfAborted();
     if (response.status === 401 && path.startsWith('/api/admin/')) {
+      connection.abort();
+      setConnection(new AbortController());
+      setIsConnecting(false);
       setIsApiConnected(false);
       setSources([]);
       setActiveVideo(null);
     }
     const payload = await response.json().catch(() => ({}));
+    signal.throwIfAborted();
     if (!response.ok) throw new Error(payload.error || ('HGXXX API ' + response.status));
     return payload;
   };
   const reloadSources = async () => {
     const payload = await apiRequest('/api/admin/video-sources');
+    signal.throwIfAborted();
     setSources((payload.items || []).map((item: any): AdminSourceRecord => {
       let metadata = item.metadata;
       if (!metadata && typeof item.metadata_json === 'string') {
@@ -65,7 +75,7 @@ export default function AdminApp() {
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || 'Chờ phân loại',
         streamUrl: item.stream_url || item.manifest_url || metadata?.manifest_url || metadata?.source_manifest_url || '',
-        resolution: '1080p',
+        resolution: metadata?.resolution === '720p' || metadata?.resolution === '480p' ? metadata.resolution : '1080p',
         durationSec: 0, origin: item.provider,
         status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
         createdAt: item.created_at,
@@ -136,6 +146,8 @@ export default function AdminApp() {
     setIsConnecting(true);
     try {
       await apiRequest('/api/session/logout', {method: 'POST'});
+      connection.abort();
+      setConnection(new AbortController());
       setPassword('');
       setIsApiConnected(false);
       setSources([]);
@@ -222,6 +234,7 @@ export default function AdminApp() {
           description: created.record.description, category: created.record.category,
           source_url: created.record.streamUrl, stream_url: created.record.streamUrl,
           stream_type: inferStreamTag(created.record.streamUrl),
+          metadata: {resolution: created.record.resolution},
         }]}),
       });
       const sourceId = imported.source_ids?.[0];
@@ -247,6 +260,7 @@ export default function AdminApp() {
       }
 
       await reloadSources();
+      if (signal.aborted) return;
       setDirectUrl('');
       setDirectTitle('');
       setNotice({
@@ -256,7 +270,9 @@ export default function AdminApp() {
           : 'Đã đưa nguồn vào hàng chờ HGXXX. Nguồn chưa được xuất bản hoặc phát.',
       });
     } catch (error) {
+      if (signal.aborted) return;
       await reloadSources().catch(() => undefined);
+      if (signal.aborted) return;
       setNotice({
         type: 'error',
         message: error instanceof Error
@@ -290,6 +306,7 @@ export default function AdminApp() {
               metadata: {
                 origin: record.origin,
                 imported_from: file.name,
+                resolution: record.resolution,
                 source_manifest_url: record.streamUrl,
                 rights_status: 'pending_review',
                 publication_status: 'hidden',
@@ -298,9 +315,11 @@ export default function AdminApp() {
           }),
         });
         await reloadSources();
+        if (signal.aborted) return;
         setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' nguồn vào hàng chờ HGXXX. Trạng thái hidden / pending_review được giữ nguyên; xem thử chỉ dành cho quản trị.'});
       }
     } catch (error) {
+      if (signal.aborted) return;
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể nhập tệp nguồn.'});
     } finally {
       event.target.value = '';
@@ -330,8 +349,10 @@ export default function AdminApp() {
         body: JSON.stringify({action: 'approve', reason: 'Evidence references submitted by reviewer.'}),
       });
       await reloadSources();
+      if (signal.aborted) return;
       setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt ' + record.title + '.'});
     } catch (error) {
+      if (signal.aborted) return;
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX từ chối duyệt.'});
     }
   };
@@ -344,8 +365,10 @@ export default function AdminApp() {
         method: 'PATCH', body: JSON.stringify({action: 'reject', reason}),
       });
       await reloadSources();
+      if (signal.aborted) return;
       setNotice({type: 'success', message: 'Đã ghi nhận từ chối nguồn trên HGXXX.'});
     } catch (error) {
+      if (signal.aborted) return;
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể từ chối nguồn.'});
     }
   };
@@ -356,8 +379,10 @@ export default function AdminApp() {
         method: 'PATCH', body: JSON.stringify({action: 'block', reason: 'Blocked from KinoStream admin.'}),
       });
       await reloadSources();
+      if (signal.aborted) return;
       setNotice({type: 'success', message: 'Đã khóa nguồn trên HGXXX.'});
     } catch (error) {
+      if (signal.aborted) return;
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể khóa nguồn.'});
     }
   };

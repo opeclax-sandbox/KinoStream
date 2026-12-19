@@ -32,6 +32,10 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   const html = renderToStaticMarkup(<App />);
 
   assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
+  const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Đã lưu', 'Hồ sơ']) {
+    assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
+  }
   assert.equal(analytics.callCount(), 1);
 });
 
@@ -58,6 +62,20 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
     assert.equal(analytics.callCount(), 1);
   });
 
+  await t.test('does not restore a legacy API token into the connection form', (t) => {
+    const requestedKeys: string[] = [];
+    mockBrowserStorage(t, (key) => {
+      requestedKeys.push(key);
+      return key === 'kinostream_hgxxx_admin_token_v1' ? 'legacy-test-token' : null;
+    });
+
+    const html = renderToStaticMarkup(<AdminApp />);
+    assert.ok(!requestedKeys.includes('kinostream_hgxxx_admin_token_v1'));
+    assert.doesNotMatch(html, /legacy-test-token/);
+    assert.match(html, /<input\b(?=[^>]*id="hgxxx-admin-password")(?=[^>]*type="password")(?=[^>]*value="")[^>]*>/);
+    assert.match(html, /<button\b[^>]*disabled=""[^>]*>Đang xác nhận…<\/button>/);
+  });
+
   for (const {state, raw} of [
     {state: 'no saved sources', raw: null},
     {state: 'an empty saved source list', raw: '[]'},
@@ -74,6 +92,37 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
       assert.equal(analytics.callCount(), 1);
     });
   }
+});
+
+test('the age gate blocks the storefront unless acceptance was previously saved', async (t) => {
+  mockAnalytics(t);
+  const {default: App} = await import('./App');
+
+  for (const {label, value} of [
+    {label: 'missing consent', value: null},
+    {label: 'unrecognized consent', value: 'yes'},
+    {label: 'saved acceptance', value: 'accepted'},
+  ]) {
+    await t.test(label, (t) => {
+      mockBrowserStorage(t, (key) => key === 'vitamin_age_gate_v1' ? value : null);
+      const html = renderToStaticMarkup(<App />);
+      if (value === 'accepted') {
+        assert.doesNotMatch(html, /aria-labelledby="vitamin-age-title"| inert=""/);
+      } else {
+        assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title"/);
+        assert.match(html, /<div inert="" class="contents">/);
+        assert.match(html, /<input\b[^>]*type="checkbox"/);
+        assert.match(html, /<button[^>]* disabled=""[^>]*>XÁC NHẬN VÀ TIẾP TỤC<\/button>/);
+      }
+    });
+  }
+
+  await t.test('unavailable browser storage leaves the gate active', (t) => {
+    mockBrowserStorage(t, () => { throw new Error('storage unavailable'); });
+    const html = renderToStaticMarkup(<App />);
+    assert.match(html, /aria-labelledby="vitamin-age-title"/);
+    assert.match(html, /<div inert="" class="contents">/);
+  });
 });
 
 test('the player is an inline region on the storefront and a dialog in Admin', async () => {

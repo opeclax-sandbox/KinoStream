@@ -1,4 +1,4 @@
-import {ChangeEvent, useEffect, useMemo, useRef, useState} from 'react';
+import {ChangeEvent, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   Bookmark,
   Play,
@@ -44,6 +44,7 @@ type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved' | 'creator
 type PublicCreator = {id:string;handle:string;display_name:string;bio:string;avatar_url:string|null;verified_at:string|null;is_live:number};
 type PublicLiveRoom = {id:string;title:string;description:string;aspect_ratio:string;started_at:string|null;playback_url:string;creator_handle:string;creator_name:string};
 type CreatorConsole = {creator:{id:string;handle:string;verificationStatus:string};room:{id:string;title:string;description:string;status:string;playback_url:string|null;started_at:string|null}|null;providerConfigured:boolean};
+type Member = {email:string;displayName:string|null};
 type LiveIngest = {roomId:string;provider:string;playbackUrl:string;ingest:{url:string;streamKey:string};providerStatus:string|null};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
@@ -76,6 +77,47 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('discover');
   const [ageAllowed, setAgeAllowed] = useState(() => { try { return window.localStorage.getItem('vitamin_age_gate_v1') === 'accepted'; } catch { return false; } });
   const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const ageCheckboxRef = useRef<HTMLInputElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const homeButtonRef = useRef<HTMLButtonElement>(null);
+  const [account, setAccount] = useState<Member | null | 'loading' | 'error'>('loading');
+
+  useLayoutEffect(() => {
+    if (!ageAllowed) {
+      previousFocusRef.current ??= document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      ageCheckboxRef.current?.focus();
+    } else if (previousFocusRef.current) {
+      const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (previous.isConnected && previous !== document.body) previous.focus();
+      else homeButtonRef.current?.focus();
+    }
+  }, [ageAllowed]);
+
+  useEffect(() => {
+    if (activeTab !== 'profile') return;
+    const controller = new AbortController();
+    setAccount('loading');
+    async function loadAccount() {
+      try {
+        const response = await fetch('/api/auth/me', {credentials: 'same-origin', signal: controller.signal});
+        if (response.status === 401) {
+          if (!controller.signal.aborted) setAccount(null);
+          return;
+        }
+        if (!response.ok) throw new Error('Account unavailable');
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        if (data.authenticated === false) setAccount(null);
+        else if (data.authenticated === true && typeof data.user?.email === 'string') setAccount(data.user);
+        else setAccount('error');
+      } catch {
+        if (!controller.signal.aborted) setAccount('error');
+      }
+    }
+    void loadAccount();
+    return () => controller.abort();
+  }, [activeTab]);
   const [category, setCategory] = useState<MediaCategory>('all');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('featured');
@@ -193,16 +235,6 @@ export default function App() {
   useEffect(() => {
     loadDefaultPlaylist();
     let cancelled = false;
-    fetch(apiBase + '/api/video-catalog')
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error('HGXXX catalog unavailable')))
-      .then((payload) => !cancelled && setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
-        id: item.id, title: item.title, subtitle: item.category || item.provider,
-        description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
-        categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
-        hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
-        accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
-      }))))
-      .catch(() => !cancelled && setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
     Promise.all([
       fetch('/api/public/creators').then((response) => response.ok ? response.json() : {items: []}),
       fetch('/api/public/live-rooms').then((response) => response.ok ? response.json() : {items: []}),
@@ -216,6 +248,16 @@ export default function App() {
         setPublicLiveRooms([]);
       }
     });
+    fetch(apiBase + '/api/video-catalog')
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('HGXXX catalog unavailable')))
+      .then((payload) => !cancelled && setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
+        id: item.id, title: item.title, subtitle: item.category || item.provider,
+        description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
+        categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
+        hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
+        accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
+      }))))
+      .catch(() => !cancelled && setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
     return () => { cancelled = true; };
   }, []);
 
@@ -230,12 +272,13 @@ export default function App() {
 
   useEffect(() => { void refreshCreatorConsole(); }, []);
 
-  const startCreatorLive = async () => {
+  const startCreatorLive = async (roomId?: string) => {
     setCreatorBusy(true); setCreatorMessage('');
     try {
-      const response = await fetch('/api/creator/live/start', {method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({title:creatorTitle,description:creatorDescription})});
+      const response = await fetch('/api/creator/live/start', {method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(roomId ? {roomId} : {title:creatorTitle,description:creatorDescription})});
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || data.error || 'Không thể tạo phiên Live.');
+      if (!data.ingest?.url || !data.ingest?.streamKey) throw new Error('Không tìm thấy cấu hình phát.');
       setCreatorIngest(data as LiveIngest);
       setCreatorMessage('Đã tạo cấu hình phát. Nhập RTMPS URL và Stream Key vào OBS hoặc encoder của bạn.');
       await refreshCreatorConsole();
@@ -445,6 +488,7 @@ export default function App() {
 
   return (
     <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
+      <div inert={!ageAllowed} className="contents">
       {/* Strictly Mobile-Portrait Shell (max-w-[420px], 16px rhythm, no PC layout) */}
       <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-20">
         {/* Compact Sticky Top Bar (48px) */}
@@ -504,7 +548,14 @@ export default function App() {
                     upNext={upNextItems}
                     isSaved={savedIds.includes(activeVideo.id)}
                     onClose={handleClosePlayer}
-                    onSelectVideo={handleOpenMedia}
+                    onSelectVideo={(item) => {
+                      if (item.isLive) {
+                        const channel = liveChannels.find((entry) => entry.id === item.id);
+                        if (channel) handlePlayChannel(channel);
+                      } else {
+                        void handleOpenMedia(item);
+                      }
+                    }}
                     onToggleSave={handleToggleSave}
                     onOpenShare={handleOpenShareWidget}
                   />
@@ -736,9 +787,11 @@ export default function App() {
                 {creatorConsole && <section className="space-y-3 border border-violet-300/30 bg-violet-300/[0.04] p-3" aria-label="Creator Live Studio">
                   <div className="flex items-center justify-between gap-2"><div><p className="text-[10px] tracking-widest text-violet-200">CREATOR LIVE STUDIO</p><h2 className="mt-1 text-sm font-semibold text-white">@{creatorConsole.creator.handle}</h2></div><span className={`border px-2 py-1 text-[10px] ${creatorConsole.room?.status==='live'?'border-rose-400/40 text-rose-200':'border-white/15 text-zinc-300'}`}>{creatorConsole.room?.status==='live'?'ĐANG LIVE':creatorConsole.room?'CHỜ TÍN HIỆU':'OFFLINE'}</span></div>
                   {!creatorConsole.providerConfigured && <p className="text-xs text-amber-200">Cloudflare Stream chưa được cấu hình secrets trên Worker Preview.</p>}
-                  {!creatorConsole.room && <div className="space-y-2"><input value={creatorTitle} onChange={e=>setCreatorTitle(e.target.value)} maxLength={100} placeholder="Tiêu đề buổi Live" className="min-h-[42px] w-full border border-white/15 bg-black px-3 text-sm text-white"/><textarea value={creatorDescription} onChange={e=>setCreatorDescription(e.target.value)} maxLength={500} placeholder="Mô tả (không bắt buộc)" className="min-h-[70px] w-full border border-white/15 bg-black p-3 text-sm text-white"/><button type="button" disabled={creatorBusy||!creatorConsole.providerConfigured} onClick={startCreatorLive} className="min-h-[44px] w-full border border-white bg-white px-3 text-xs font-semibold text-black disabled:opacity-40">{creatorBusy?'ĐANG XỬ LÝ…':'TẠO PHIÊN LIVE'}</button></div>}
-                  {creatorConsole.room && <div className="space-y-2"><p className="text-xs text-zinc-300">{creatorConsole.room.title}</p><div className="flex gap-2"><button type="button" disabled={creatorBusy} onClick={refreshCreatorConsole} className="min-h-[40px] flex-1 border border-white/20 px-2 text-xs text-white">Kiểm tra trạng thái</button><button type="button" disabled={creatorBusy} onClick={endCreatorLive} className="min-h-[40px] flex-1 border border-rose-400/40 px-2 text-xs text-rose-200">Kết thúc Live</button></div></div>}
-                  {creatorIngest && <div className="space-y-2 border-t border-white/10 pt-3"><p className="text-[10px] tracking-wider text-zinc-400">RTMPS INGEST URL</p><p className="break-all text-xs text-white">{creatorIngest.ingest.url}</p><button type="button" onClick={()=>void navigator.clipboard?.writeText(creatorIngest.ingest.url)} className="min-h-[36px] w-full border border-white/15 text-xs text-white">Sao chép URL</button><p className="text-[10px] tracking-wider text-zinc-400">STREAM KEY · GIỮ BÍ MẬT</p><p className="break-all text-xs text-white">{creatorIngest.ingest.streamKey}</p><button type="button" onClick={()=>void navigator.clipboard?.writeText(creatorIngest.ingest.streamKey)} className="min-h-[36px] w-full border border-white/15 text-xs text-white">Sao chép Stream Key</button></div>}
+                  {!creatorConsole.room && <div className="space-y-2"><input value={creatorTitle} onChange={e=>setCreatorTitle(e.target.value)} maxLength={100} placeholder="Tiêu đề buổi Live" className="min-h-[42px] w-full border border-white/15 bg-black px-3 text-sm text-white"/><textarea value={creatorDescription} onChange={e=>setCreatorDescription(e.target.value)} maxLength={500} placeholder="Mô tả (không bắt buộc)" className="min-h-[70px] w-full border border-white/15 bg-black p-3 text-sm text-white"/><button type="button" disabled={creatorBusy||!creatorConsole.providerConfigured} onClick={() => void startCreatorLive()} className="min-h-[44px] w-full border border-white bg-white px-3 text-xs font-semibold text-black disabled:opacity-40">{creatorBusy?'ĐANG XỬ LÝ…':'TẠO PHIÊN LIVE'}</button></div>}
+                  {creatorConsole.room && <div className="space-y-2"><p className="text-xs text-zinc-300">{creatorConsole.room.title}</p>{creatorIngest?.roomId !== creatorConsole.room.id && (
+                    <button type="button" disabled={creatorBusy || !creatorConsole.providerConfigured} onClick={() => { if (creatorConsole.room) void startCreatorLive(creatorConsole.room.id); }} className="min-h-[44px] w-full border border-white/20 px-2 text-xs text-white disabled:opacity-40">Lấy URL và Stream Key</button>
+                  )}<div className="flex gap-2"><button type="button" disabled={creatorBusy} onClick={refreshCreatorConsole} className="min-h-[40px] flex-1 border border-white/20 px-2 text-xs text-white">Kiểm tra trạng thái</button><button type="button" disabled={creatorBusy} onClick={endCreatorLive} className="min-h-[40px] flex-1 border border-rose-400/40 px-2 text-xs text-rose-200">Kết thúc Live</button></div></div>}
+                  {creatorIngest && (!creatorConsole.room || creatorConsole.room.id === creatorIngest.roomId) && <div className="space-y-2 border-t border-white/10 pt-3"><p className="text-[10px] tracking-wider text-zinc-400">RTMPS INGEST URL</p><p className="break-all text-xs text-white">{creatorIngest.ingest.url}</p><button type="button" onClick={()=>void navigator.clipboard?.writeText(creatorIngest.ingest.url)} className="min-h-[36px] w-full border border-white/15 text-xs text-white">Sao chép URL</button><p className="text-[10px] tracking-wider text-zinc-400">STREAM KEY · GIỮ BÍ MẬT</p><p className="break-all text-xs text-white">{creatorIngest.ingest.streamKey}</p><button type="button" onClick={()=>void navigator.clipboard?.writeText(creatorIngest.ingest.streamKey)} className="min-h-[36px] w-full border border-white/15 text-xs text-white">Sao chép Stream Key</button></div>}
                   {creatorMessage && <p role="status" className="text-xs text-zinc-300">{creatorMessage}</p>}
                 </section>}
 
@@ -746,8 +799,9 @@ export default function App() {
               </section>
             ) : activeTab === 'profile' ? (
               <section className="space-y-4">
-                <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">ACCOUNT</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Hồ sơ</h1><p className="mt-1 text-sm text-zinc-400">Khách · chưa đăng nhập</p></div>
-                <div className="border border-white/15 p-4"><p className="font-semibold text-white">Tài khoản VITAMIN.LIVE</p><p className="mt-1 text-xs text-zinc-400">Đăng nhập để đồng bộ hồ sơ và thiết bị.</p><a href={resolveAppUrl('/auth.html')} className="mt-3 flex min-h-[42px] items-center justify-center border border-violet-300/40 bg-violet-400/10 text-sm font-semibold text-violet-100">Đăng nhập / Đăng ký</a></div>
+                <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">ACCOUNT</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Hồ sơ</h1><p className="mt-1 text-sm text-zinc-400">{account === null ? 'Khách · chưa đăng nhập' : account === 'loading' ? 'Đang tải tài khoản…' : account === 'error' ? 'Không thể tải tài khoản.' : account.displayName || account.email}</p></div>
+                {account === null && <div className="border border-white/15 p-4"><p className="font-semibold text-white">Tài khoản VITAMIN.LIVE</p><p className="mt-1 text-xs text-zinc-400">Đăng nhập để đồng bộ hồ sơ và thiết bị.</p><a href={resolveAppUrl('/auth.html')} className="mt-3 flex min-h-[42px] items-center justify-center border border-violet-300/40 bg-violet-400/10 text-sm font-semibold text-violet-100">Đăng nhập / Đăng ký</a></div>}
+                {account && typeof account === 'object' && <p className="break-all text-sm text-zinc-300">{account.email}</p>}
                 <button type="button" onClick={()=>handleSelectNavTab('saved')} className="flex min-h-[44px] w-full items-center justify-between border border-white/15 px-3 text-sm text-white">Nội dung đã lưu <Bookmark className="h-4 w-4 text-violet-200"/></button>
                 <div className="border border-white/15 p-3"><p className="text-sm font-semibold text-white">Riêng tư & thiết bị</p><p className="mt-1 text-xs leading-5 text-zinc-400">Kiểm soát trạng thái online, phiên đăng nhập và nội dung hiển thị trên màn hình chuyển ứng dụng.</p></div>
                 <div className="border border-white/15 p-3"><p className="text-sm font-semibold text-white">Gamification</p><p className="mt-1 text-xs leading-5 text-zinc-400">Điểm danh, streak 3–7–30 ngày, supporter badge, fan level và bảng xếp hạng tuần — chưa ghi nhận điểm thật.</p></div>
@@ -995,6 +1049,7 @@ export default function App() {
           <div className="grid h-14 grid-cols-6 items-center">
             <button
               type="button"
+              ref={homeButtonRef}
               onClick={() => handleSelectNavTab('discover')}
               className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
                 activeTab === 'discover' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
@@ -1034,7 +1089,7 @@ export default function App() {
             >
               <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-white transition-transform duration-200 ${activeTab === 'player' ? 'scale-x-100' : 'scale-x-0'}`} />
               <Play className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Phát video</span>
+              <span className="text-[11px] font-medium whitespace-nowrap">Phát</span>
             </button>
 
             <button
@@ -1095,7 +1150,9 @@ export default function App() {
         onDismiss={() => setShareWidgetOpen(false)}
       />
 
-      {!ageAllowed && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 px-5 backdrop-blur-xl"><section role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title" className="w-full max-w-[380px] border border-violet-300/40 bg-[#100b1c] p-5"><p className="text-[10px] font-semibold tracking-[0.22em] text-violet-200">VITAMIN.LIVE · AGE GATE</p><h2 id="vitamin-age-title" className="mt-3 font-display text-2xl font-bold text-white">Chỉ dành cho người trưởng thành</h2><p className="mt-2 text-sm leading-6 text-zinc-300">Nền tảng dành cho người từ đủ 18 tuổi. Nội dung nhạy cảm phải được ẩn cho đến khi có quy trình xác minh phù hợp tại thị trường triển khai.</p><label className="mt-4 flex items-start gap-3 border border-white/15 p-3 text-xs leading-5 text-zinc-200"><input type="checkbox" checked={ageConfirmed} onChange={e=>setAgeConfirmed(e.target.checked)} className="mt-1 h-4 w-4 accent-violet-400"/>Tôi xác nhận mình đã đủ 18 tuổi.</label><button type="button" disabled={!ageConfirmed} onClick={()=>{try{window.localStorage.setItem('vitamin_age_gate_v1','accepted');}catch{}setAgeAllowed(true);}} className="mt-4 min-h-[46px] w-full bg-violet-300 px-4 text-sm font-bold text-black disabled:opacity-40">XÁC NHẬN VÀ TIẾP TỤC</button><p className="mt-3 text-[10px] leading-4 text-zinc-500">Tự xác nhận không thay thế xác minh tuổi/danh tính thực tế hoặc yêu cầu pháp lý.</p></section></div>}
+      </div>
+
+      {!ageAllowed && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 px-5 backdrop-blur-xl"><section role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title" className="w-full max-w-[380px] border border-violet-300/40 bg-[#100b1c] p-5"><p className="text-[10px] font-semibold tracking-[0.22em] text-violet-200">VITAMIN.LIVE · AGE GATE</p><h2 id="vitamin-age-title" className="mt-3 font-display text-2xl font-bold text-white">Chỉ dành cho người trưởng thành</h2><p className="mt-2 text-sm leading-6 text-zinc-300">Nền tảng dành cho người từ đủ 18 tuổi. Nội dung nhạy cảm phải được ẩn cho đến khi có quy trình xác minh phù hợp tại thị trường triển khai.</p><label className="mt-4 flex items-start gap-3 border border-white/15 p-3 text-xs leading-5 text-zinc-200"><input ref={ageCheckboxRef} type="checkbox" checked={ageConfirmed} onChange={e=>setAgeConfirmed(e.target.checked)} className="mt-1 h-4 w-4 accent-violet-400"/>Tôi xác nhận mình đã đủ 18 tuổi.</label><button type="button" disabled={!ageConfirmed} onClick={()=>{try{window.localStorage.setItem('vitamin_age_gate_v1','accepted');}catch{}setAgeAllowed(true);}} className="mt-4 min-h-[46px] w-full bg-violet-300 px-4 text-sm font-bold text-black disabled:opacity-40">XÁC NHẬN VÀ TIẾP TỤC</button><p className="mt-3 text-[10px] leading-4 text-zinc-500">Tự xác nhận không thay thế xác minh tuổi/danh tính thực tế hoặc yêu cầu pháp lý.</p></section></div>}
       {/* Vercel Web Analytics */}
       <Analytics />
 
