@@ -169,3 +169,5 @@ body {
     border-right-width: 0;
   }
 }
+
+:root { --vitamin-violet: #9b7bff; --vitamin-violet-bright: #b7a2ff; }
