@@ -100,6 +100,7 @@ jobs:
           KINOSTREAM_SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
           AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
           ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+          STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
         run: |
           set -euo pipefail
           printf '%s' "$KINOSTREAM_ADMIN_PASSWORD" | npx --yes wrangler@4 secret put KINOSTREAM_ADMIN_PASSWORD --name kinostream-preview
