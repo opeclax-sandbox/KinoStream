@@ -21,6 +21,10 @@ type WorkerEnv = Env & {
   AUTH_SESSION_SECRET?: string;
   STREAM_API_TOKEN?: string;
   STREAM_ACCOUNT_ID?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
 };
 type UserRow = {id:string; email_normalized:string; display_name:string|null; role:string; account_status:string};
 const encoder = new TextEncoder();
@@ -98,9 +102,112 @@ async function platformStatus(env: WorkerEnv): Promise<Response> {
     }},found.size===expected.length?200:503);
   } catch { return json({database:"unavailable",error:"database_not_ready"},503); }
 }
+
+async function passwordDigest(password:string,saltHex:string):Promise<string>{
+  const salt=new Uint8Array(saltHex.match(/.{2}/g)!.map(x=>parseInt(x,16)));
+  const key=await crypto.subtle.importKey("raw",encoder.encode(password),"PBKDF2",false,["deriveBits"]);
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},key,256);
+  return Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function issueMemberSession(env:WorkerEnv,userId:string):Promise<{token:string}>{
+  const token=randomHex(32),tokenHash=await sha256(token);
+  await env.DB.prepare("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES(?,?,datetime('now','+30 days'))").bind(tokenHash,userId).run();
+  return {token};
+}
+async function passwordRegister(request:Request,env:WorkerEnv):Promise<Response>{
+  if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
+  const body=await readJsonObject(request);if(!body)return json({error:"invalid_json"},400);
+  const email=normalizeEmail(body.email),password=body.password;
+  if(!email||typeof password!=="string"||password.length<10||password.length>128)return json({error:"invalid_credentials"},400);
+  const existing=await env.DB.prepare("SELECT id FROM app_users WHERE email_normalized=? LIMIT 1").bind(email).first<{id:string}>();
+  if(existing)return json({error:"account_exists"},409);
+  const userId=crypto.randomUUID(),salt=randomHex(16),hash=await passwordDigest(password,salt);
+  try{
+    await env.DB.prepare("INSERT INTO app_users(id,email_normalized,display_name,role,account_status,email_verified_at,password_hash) VALUES(?,?,?,'member','active',datetime('now'),?)").bind(userId,email,email.split("@")[0].slice(0,64),salt+":"+hash).run();
+    await env.DB.prepare("INSERT OR IGNORE INTO wallet_accounts(user_id,currency,coin_balance,status) VALUES(?,'VND',0,'disabled')").bind(userId).run();
+    const session=await issueMemberSession(env,userId);
+    return json({ok:true,user:{id:userId,email,role:"member"}},201,{"set-cookie":userCookie(session.token)});
+  }catch{return json({error:"registration_failed"},409);}
+}
+async function passwordLogin(request:Request,env:WorkerEnv):Promise<Response>{
+  if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
+  const body=await readJsonObject(request);if(!body)return json({error:"invalid_json"},400);
+  const email=normalizeEmail(body.email),password=body.password;
+  if(!email||typeof password!=="string"||password.length>128)return json({error:"invalid_credentials"},401);
+  const user=await env.DB.prepare("SELECT id,password_hash,role,account_status FROM app_users WHERE email_normalized=? LIMIT 1").bind(email).first<{id:string;password_hash:string|null;role:string;account_status:string}>();
+  if(!user?.password_hash||user.account_status!=="active")return json({error:"invalid_credentials"},401);
+  const [salt,expected]=user.password_hash.split(":");
+  if(!salt||!expected||await passwordDigest(password,salt)!==expected)return json({error:"invalid_credentials"},401);
+  const session=await issueMemberSession(env,user.id);
+  return json({ok:true,user:{id:user.id,email,role:user.role}},200,{"set-cookie":userCookie(session.token)});
+}
+function oauthRedirectUri(request:Request,provider:"google"|"github"):string{
+  return new URL("/api/auth/"+provider+"/callback",request.url).toString();
+}
+async function oauthStart(request:Request,env:WorkerEnv,provider:"google"|"github"):Promise<Response>{
+  if(!env[provider==="google"?"GOOGLE_CLIENT_ID":"GITHUB_CLIENT_ID"]||!env[provider==="google"?"GOOGLE_CLIENT_SECRET":"GITHUB_CLIENT_SECRET"])return json({error:"oauth_not_configured"},503);
+  const state=randomHex(32),stateHash=await sha256(state);
+  await env.DB.prepare("INSERT INTO oauth_states(state_hash,provider,expires_at) VALUES(?,?,datetime('now','+10 minutes'))").bind(stateHash,provider).run();
+  const clientId=provider==="google"?env.GOOGLE_CLIENT_ID!:env.GITHUB_CLIENT_ID!;
+  const url=provider==="google"?new URL("https://accounts.google.com/o/oauth2/v2/auth"):new URL("https://github.com/login/oauth/authorize");
+  url.searchParams.set("client_id",clientId);url.searchParams.set("redirect_uri",oauthRedirectUri(request,provider));
+  url.searchParams.set("response_type","code");url.searchParams.set("state",state);
+  if(provider==="google"){url.searchParams.set("scope","openid email profile");url.searchParams.set("prompt","select_account");}
+  else url.searchParams.set("scope","read:user user:email");
+  return new Response(null,{status:302,headers:{location:url.toString(),"cache-control":"no-store"}});
+}
+async function oauthCallback(request:Request,env:WorkerEnv,provider:"google"|"github"):Promise<Response>{
+  const url=new URL(request.url),state=url.searchParams.get("state"),code=url.searchParams.get("code");
+  if(!state||!code||url.searchParams.has("error"))return json({error:"oauth_denied_or_invalid"},400);
+  const stateHash=await sha256(state);
+  const valid=await env.DB.prepare("SELECT state_hash FROM oauth_states WHERE state_hash=? AND provider=? AND consumed_at IS NULL AND expires_at>datetime('now') LIMIT 1").bind(stateHash,provider).first();
+  if(!valid)return json({error:"oauth_state_invalid"},400);
+  const consumed=await env.DB.prepare("UPDATE oauth_states SET consumed_at=datetime('now') WHERE state_hash=? AND consumed_at IS NULL").bind(stateHash).run();
+  if(!consumed.meta?.changes)return json({error:"oauth_state_replayed"},400);
+  const id=provider==="google"?env.GOOGLE_CLIENT_ID:env.GITHUB_CLIENT_ID;
+  const secret=provider==="google"?env.GOOGLE_CLIENT_SECRET:env.GITHUB_CLIENT_SECRET;
+  if(!id||!secret)return json({error:"oauth_not_configured"},503);
+  const tokenResponse=await fetch(provider==="google"?"https://oauth2.googleapis.com/token":"https://github.com/login/oauth/access_token",{
+    method:"POST",headers:{"content-type":"application/json","accept":"application/json"},
+    body:JSON.stringify({client_id:id,client_secret:secret,code,redirect_uri:oauthRedirectUri(request,provider),grant_type:"authorization_code"})
+  });
+  const tokenData=await tokenResponse.json() as {access_token?:string};
+  if(!tokenResponse.ok||!tokenData.access_token)return json({error:"oauth_token_exchange_failed"},401);
+  let providerId="",email="";
+  if(provider==="google"){
+    const r=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{authorization:"Bearer "+tokenData.access_token}});
+    const p=await r.json() as {sub?:string;email?:string;email_verified?:boolean};
+    if(!r.ok||!p.sub||!p.email||p.email_verified!==true)return json({error:"verified_email_required"},401);
+    providerId=p.sub;email=p.email;
+  }else{
+    const headers={authorization:"Bearer "+tokenData.access_token,"user-agent":"VITAMIN.LIVE","accept":"application/vnd.github+json"};
+    const [ur,er]=await Promise.all([fetch("https://api.github.com/user",{headers}),fetch("https://api.github.com/user/emails",{headers})]);
+    const profile=await ur.json() as {id?:number|string};
+    const emails=await er.json() as Array<{email:string;primary:boolean;verified:boolean}>;
+    const primary=Array.isArray(emails)?emails.find(e=>e.primary&&e.verified):undefined;
+    if(!ur.ok||!er.ok||!profile.id||!primary)return json({error:"verified_email_required"},401);
+    providerId=String(profile.id);email=primary.email;
+  }
+  const normalized=normalizeEmail(email);if(!normalized)return json({error:"invalid_provider_email"},401);
+  const linked=await env.DB.prepare("SELECT user_id FROM oauth_accounts WHERE provider=? AND provider_user_id=? LIMIT 1").bind(provider,providerId).first<{user_id:string}>();
+  let userId=linked?.user_id;
+  if(!userId){
+    const existing=await env.DB.prepare("SELECT id FROM app_users WHERE email_normalized=? LIMIT 1").bind(normalized).first<{id:string}>();
+    userId=existing?.id||crypto.randomUUID();
+    if(!existing)await env.DB.prepare("INSERT INTO app_users(id,email_normalized,display_name,role,account_status,email_verified_at) VALUES(?,?,?,'member','active',datetime('now'))").bind(userId,normalized,normalized.split("@")[0].slice(0,64)).run();
+    else await env.DB.prepare("UPDATE app_users SET email_verified_at=COALESCE(email_verified_at,datetime('now')) WHERE id=?").bind(userId).run();
+    await env.DB.prepare("INSERT OR IGNORE INTO oauth_accounts(provider,provider_user_id,user_id,email_normalized) VALUES(?,?,?,?)").bind(provider,providerId,userId,normalized).run();
+  }
+  const active=await env.DB.prepare("SELECT id FROM app_users WHERE id=? AND account_status='active' LIMIT 1").bind(userId).first();
+  if(!active)return json({error:"account_unavailable"},403);
+  await env.DB.prepare("INSERT OR IGNORE INTO wallet_accounts(user_id,currency,coin_balance,status) VALUES(?,'VND',0,'disabled')").bind(userId).run();
+  const session=await issueMemberSession(env,userId);
+  return new Response(null,{status:302,headers:{location:new URL("/",request.url).toString(),"set-cookie":userCookie(session.token),"cache-control":"no-store"}});
+}
+
 async function authStatus(env:WorkerEnv):Promise<Response>{
   const configured=Boolean(env.RESEND_API_KEY&&env.AUTH_EMAIL_FROM&&env.AUTH_SESSION_SECRET&&env.AUTH_SESSION_SECRET.length>=32);
-  return json({method:"email_otp",configured,registration:"email_verified_on_first_successful_otp",message:configured?"Email OTP is available.":"Email OTP is disabled until RESEND_API_KEY, AUTH_EMAIL_FROM and AUTH_SESSION_SECRET are configured."},configured?200:503);
+  return json({methods:["email_password","google","github"],emailOtp:"disabled",passwordRegistration:"enabled",oauth:{google:Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET),github:Boolean(env.GITHUB_CLIENT_ID&&env.GITHUB_CLIENT_SECRET)}});
 }
 async function sendOtpEmail(env:WorkerEnv,email:string,code:string):Promise<boolean>{
   if(!env.RESEND_API_KEY||!env.AUTH_EMAIL_FROM) return false;
@@ -291,8 +398,10 @@ export default {
   if(statusMatch){if(request.method!=="PATCH")return methodNotAllowed();let id:string;try{id=decodeURIComponent(statusMatch[1]);}catch{return json({error:"invalid_id"},400);}return updateAdminVideoStatus({...context,params:{id}});}
   if(url.pathname==="/api/platform/status")return request.method==="GET"?platformStatus(env):methodNotAllowed();
   if(url.pathname==="/api/auth/status")return request.method==="GET"?authStatus(env):methodNotAllowed();
-  if(url.pathname==="/api/auth/email/start")return request.method==="POST"?startEmailOtp(request,env):methodNotAllowed();
-  if(url.pathname==="/api/auth/email/verify")return request.method==="POST"?verifyEmailOtp(request,env):methodNotAllowed();
+  if(url.pathname==="/api/auth/email/start"||url.pathname==="/api/auth/email/verify")return json({error:"otp_disabled"},410);
+  if(url.pathname==="/api/auth/register")return request.method==="POST"?passwordRegister(request,env):methodNotAllowed();
+  if(url.pathname==="/api/auth/login")return request.method==="POST"?passwordLogin(request,env):methodNotAllowed();
+  for(const provider of ["google","github"] as const){if(url.pathname==="/api/auth/"+provider)return request.method==="GET"?oauthStart(request,env,provider):methodNotAllowed();if(url.pathname==="/api/auth/"+provider+"/callback")return request.method==="GET"?oauthCallback(request,env,provider):methodNotAllowed();}
   if(url.pathname==="/api/auth/me")return request.method==="GET"?getUserMe(request,env):methodNotAllowed();
   if(url.pathname==="/api/auth/logout")return request.method==="POST"?logoutUser(request,env):methodNotAllowed();
   if(url.pathname==="/api/auth/profile")return request.method==="PATCH"?updateProfile(request,env):methodNotAllowed();
