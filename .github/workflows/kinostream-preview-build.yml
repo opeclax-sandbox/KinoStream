@@ -1,0 +1,57 @@
+name: KinoStream Preview Build
+
+on:
+  push:
+    branches:
+      - feature/hgxxx-backend-integration
+      - feat/ai-bot-admin-api-client
+    paths:
+      - "src/**"
+      - "functions/**"
+      - "index.html"
+      - "admin.html"
+      - "package.json"
+      - "bun.lock"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - ".github/workflows/kinostream-preview-build.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "functions/**"
+      - "index.html"
+      - "admin.html"
+      - "package.json"
+      - "bun.lock"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - ".github/workflows/kinostream-preview-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type-check
+        run: npm run lint
+      - name: Build Vite app
+        run: npm run build
+      - name: Upload Preview build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kinostream-preview-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
