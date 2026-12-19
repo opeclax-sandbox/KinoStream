@@ -106,14 +106,13 @@ export default function AdminApp() {
 
   const handleConfirmApiKey = async () => {
     if (!apiToken.trim() || isConnecting) return;
-    const accepted = window.confirm('Bạn có muốn xác nhận API key này và kết nối HGXXX Preview không? Token sẽ được lưu trong bộ nhớ trình duyệt trên thiết bị này.');
+    const accepted = window.confirm('Bạn có muốn xác nhận API key này và kết nối HGXXX Preview không? Token chỉ được giữ tạm thời trong phiên hiện tại.');
     if (!accepted) return;
     setIsConnecting(true);
     try {
       await reloadSources();
-      window.localStorage.setItem(API_TOKEN_STORAGE_KEY, apiToken.trim());
       setIsApiConnected(true);
-      setNotice({type: 'success', message: 'API key hợp lệ. Đã lưu trên thiết bị này và kết nối HGXXX Preview.'});
+      setNotice({type: 'success', message: 'API key hợp lệ. Đã kết nối HGXXX Preview cho phiên hiện tại.'});
     } catch (error) {
       setIsApiConnected(false);
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể xác nhận API key.'});
@@ -433,8 +432,8 @@ export default function AdminApp() {
                   Ngắt kết nối API key
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Token đã lưu / kết nối đã xác thực · ô token đã khóa' : 'Chưa xác thực · ô token đang mở'}. Khi mở lại trang, token đã lưu sẽ được kiểm tra lại trước khi khôi phục kết nối.</p>
-              <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: API key được lưu trong localStorage của trình duyệt trên thiết bị này sau khi xác nhận. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy. Nút ngắt kết nối chỉ xóa token đã lưu ở thiết bị, không thu hồi token trên máy chủ.</p>
+              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Kết nối đã xác thực trong phiên hiện tại · ô token đã khóa' : 'Chưa xác thực · ô token đang mở'}. Khi tải lại trang, cần nhập lại token để kết nối lại.</p>
+              <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: API key không được lưu bền vững trên trình duyệt và chỉ dùng trong phiên hiện tại để giảm rủi ro lộ lọt. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy.</p>
             </div>
           </section>
           {/* Overview */}
