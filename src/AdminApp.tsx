@@ -9,33 +9,10 @@ import {
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
 
-const API_TOKEN_ENC_PREFIX = 'enc:v1:';
-const API_TOKEN_ENC_SALT = 'hgxxx-preview-admin-token';
-
-async function encryptApiToken(plainText: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const keyMaterial = await window.crypto.subtle.digest(
-    'SHA-256',
-    encoder.encode(`${window.location.origin}:${API_TOKEN_ENC_SALT}`),
-  );
-  const key = await window.crypto.subtle.importKey('raw', keyMaterial, 'AES-GCM', false, ['encrypt']);
-  const iv = window.crypto.getRandomValues(new Uint8Array(12));
-  const cipherBuffer = await window.crypto.subtle.encrypt(
-    {name: 'AES-GCM', iv},
-    key,
-    encoder.encode(plainText),
-  );
-  const payload = new Uint8Array(iv.length + cipherBuffer.byteLength);
-  payload.set(iv, 0);
-  payload.set(new Uint8Array(cipherBuffer), iv.length);
-  const base64 = btoa(String.fromCharCode(...payload));
-  return `${API_TOKEN_ENC_PREFIX}${base64}`;
-}
-
 type FilterTab = 'all' | AdminSourceStatus;
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
-const API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
+const LEGACY_API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
 
 const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}> = {
   pending: {
@@ -54,17 +31,20 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
-  const [apiToken, setApiToken] = useState(() => {
-    try { return window.localStorage.getItem(API_TOKEN_STORAGE_KEY) || ''; } catch { return ''; }
-  });
-  const [isApiConnected, setIsApiConnected] = useState(() => {
-    try { return Boolean(window.localStorage.getItem(API_TOKEN_STORAGE_KEY)); } catch { return false; }
-  });
-  const [isConnecting, setIsConnecting] = useState(false);
-  const apiBase = (import.meta.env?.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
+  const [password, setPassword] = useState('');
+  const [isApiConnected, setIsApiConnected] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(true);
   const apiRequest = async (path: string, init: RequestInit = {}) => {
-    if (!apiToken.trim()) throw new Error('Nhập Admin API token để kết nối HGXXX.');
-    const response = await fetch(apiBase + path, {...init, headers: {authorization: 'Bearer ' + apiToken.trim(), 'content-type': 'application/json', ...(init.headers || {})}});
+    const response = await fetch(path, {
+      ...init,
+      credentials: 'same-origin',
+      headers: {'content-type': 'application/json'},
+    });
+    if (response.status === 401 && path.startsWith('/api/admin/')) {
+      setIsApiConnected(false);
+      setSources([]);
+      setActiveVideo(null);
+    }
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || ('HGXXX API ' + response.status));
     return payload;
@@ -114,51 +94,58 @@ export default function AdminApp() {
   const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
 
   useEffect(() => {
-    if (!apiToken.trim()) return;
+    // Discard both plaintext and encrypted credentials from older releases.
+    try { window.localStorage.removeItem(LEGACY_API_TOKEN_STORAGE_KEY); } catch { /* storage may be unavailable */ }
     let active = true;
-    // Revalidate a previously saved token when the admin page is reopened.
-    void reloadSources().then(() => {
-      if (active) setIsApiConnected(true);
-    }).catch((error) => {
-      if (!active) return;
-      setIsApiConnected(false);
-      setNotice({type: 'error', message: (error instanceof Error ? error.message : 'Không thể khôi phục kết nối API.') + ' Token vẫn được giữ để bạn có thể kiểm tra hoặc nhập lại.'});
-    });
+    void (async () => {
+      try {
+        const session = await apiRequest('/api/session');
+        if (active && session.authenticated) {
+          setIsApiConnected(true);
+          await reloadSources();
+        }
+      } catch (error) {
+        if (active) setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể khôi phục phiên quản trị.'});
+      } finally {
+        if (active) setIsConnecting(false);
+      }
+    })();
     return () => { active = false; };
   }, []);
 
-  const handleConfirmApiKey = async () => {
-    if (!apiToken.trim() || isConnecting) return;
-    const accepted = window.confirm('Bạn có muốn xác nhận API key này và kết nối HGXXX Preview không? Token sẽ được lưu trong bộ nhớ trình duyệt trên thiết bị này.');
-    if (!accepted) return;
+  const handleLogin = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!password || isConnecting || isApiConnected) return;
     setIsConnecting(true);
     try {
-      await reloadSources();
-      const encryptedToken = await encryptApiToken(apiToken.trim());
-      window.localStorage.setItem(API_TOKEN_STORAGE_KEY, encryptedToken);
+      await apiRequest('/api/session/login', {method: 'POST', body: JSON.stringify({password})});
+      setPassword('');
       setIsApiConnected(true);
-      setNotice({type: 'success', message: 'API key hợp lệ. Đã lưu trên thiết bị này và kết nối HGXXX Preview.'});
+      await reloadSources();
+      setNotice({type: 'success', message: 'Đã kết nối phiên quản trị HGXXX Preview.'});
     } catch (error) {
-      setIsApiConnected(false);
-      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể xác nhận API key.'});
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể đăng nhập.'});
     } finally {
       setIsConnecting(false);
     }
   };
 
-  const handleDisconnectApiKey = () => {
-    const accepted = window.confirm('Bạn có chắc muốn ngắt kết nối API key? Token đã lưu trên thiết bị này sẽ bị xóa và không được gửi trong các yêu cầu tiếp theo.');
-    if (!accepted) return;
+  const handleLogout = async () => {
+    if (!isApiConnected || isConnecting) return;
+    if (!window.confirm('Bạn có chắc muốn đăng xuất khỏi phiên quản trị?')) return;
+    setIsConnecting(true);
     try {
-      window.localStorage.removeItem(API_TOKEN_STORAGE_KEY);
-    } catch {
-      setNotice({type: 'error', message: 'Không thể xóa API key khỏi bộ nhớ trình duyệt.'});
-      return;
+      await apiRequest('/api/session/logout', {method: 'POST'});
+      setPassword('');
+      setIsApiConnected(false);
+      setSources([]);
+      setActiveVideo(null);
+      setNotice({type: 'success', message: 'Đã đăng xuất khỏi phiên quản trị.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể đăng xuất.'});
+    } finally {
+      setIsConnecting(false);
     }
-    setApiToken('');
-    setIsApiConnected(false);
-    setSources([]);
-    setNotice({type: 'success', message: 'Đã ngắt kết nối và xóa API key đã lưu trên thiết bị này. Token phía máy chủ không bị thu hồi.'});
   };
 
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
@@ -426,40 +413,38 @@ export default function AdminApp() {
 
         <main className="space-y-4 px-4 pt-4">
           <section className="vercel-gloss rounded-none border border-white/[0.15] p-3 space-y-2">
-            <div className="space-y-2">
-              <label htmlFor="hgxxx-admin-token" className="block text-xs text-zinc-300">HGXXX Preview Admin API Token</label>
+            <form className="space-y-2" onSubmit={handleLogin}>
+              <label htmlFor="hgxxx-admin-password" className="block text-xs text-zinc-300">Mật khẩu quản trị HGXXX Preview</label>
               <input
-                id="hgxxx-admin-token"
+                id="hgxxx-admin-password"
                 type="password"
-                value={apiToken}
+                value={password}
                 disabled={isApiConnected || isConnecting}
-                onChange={(event) => setApiToken(event.target.value)}
-                placeholder={isApiConnected ? 'API key đã khóa sau khi kết nối' : 'Dán Admin API key vào đây'}
-                autoComplete="off"
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder='Nhập mật khẩu quản trị'
+                autoComplete="current-password"
                 enterKeyHint="done"
                 className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white disabled:cursor-not-allowed disabled:border-emerald-500/40 disabled:bg-zinc-950 disabled:text-zinc-400"
               />
               <div className="grid grid-cols-1 gap-2">
                 <button
-                  type="button"
-                  onClick={() => void handleConfirmApiKey()}
-                  disabled={!apiToken.trim() || isConnecting}
+                  type="submit"
+                  disabled={!password || isConnecting || isApiConnected}
                   className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-white bg-white px-4 py-2 text-xs font-semibold text-black disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {isConnecting ? 'Đang xác nhận…' : 'Xác nhận API key'}
+                  {isConnecting ? 'Đang xác nhận…' : 'Đăng nhập'}
                 </button>
                 <button
                   type="button"
-                  onClick={handleDisconnectApiKey}
-                  disabled={!apiToken && !isApiConnected}
+                  onClick={() => void handleLogout()}
+                  disabled={!isApiConnected || isConnecting}
                   className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-rose-500/50 bg-rose-950/30 px-4 py-2 text-xs font-semibold text-rose-200 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  Ngắt kết nối API key
+                  Đăng xuất
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Token đã lưu / kết nối đã xác thực · ô token đã khóa' : 'Chưa xác thực · ô token đang mở'}. Khi mở lại trang, token đã lưu sẽ được kiểm tra lại trước khi khôi phục kết nối.</p>
-              <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: API key được lưu trong localStorage của trình duyệt trên thiết bị này sau khi xác nhận. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy. Nút ngắt kết nối chỉ xóa token đã lưu ở thiết bị, không thu hồi token trên máy chủ.</p>
-            </div>
+              <p className="text-[11px] text-zinc-500">{isApiConnected ? 'Phiên quản trị đã xác thực' : 'Chưa xác thực'}</p>
+            </form>
           </section>
           {/* Overview */}
           <section aria-label="Tổng quan quản trị" className="space-y-3">

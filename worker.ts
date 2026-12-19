@@ -1,3 +1,4 @@
+import {proxyAdminSources} from "./functions/_lib/adminSourcesProxy";
 import type {Env} from "./functions/_lib/session";
 import {onRequestGet as getSession} from "./functions/api/session";
 import {onRequestPost as adminLogin} from "./functions/api/session/login";
@@ -105,7 +106,14 @@ async function startEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   if((recentEmail?.count||0)>=5 || (recentIp?.count||0)>=15) return json({error:"rate_limited"},429);
   if(latest && Date.now()-Date.parse(latest.created_at)<60000) return json({error:"please_wait_before_retry"},429);
   await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now'),attempts=5 WHERE email_normalized=? AND consumed_at IS NULL").bind(email).run();
-  const code=String(crypto.randomInt(1000000)).padStart(6,"0");
+  const codeRange = 1_000_000;
+  // The lower 20 bits are uniform; discard draws outside the six-digit range.
+  const sample = new Uint32Array(1);
+  do {
+    crypto.getRandomValues(sample);
+    sample[0] &= 0xfffff;
+  } while (sample[0] >= codeRange);
+  const code = String(sample[0]).padStart(6, "0");
   const id=crypto.randomUUID();
   const codeHash=await sha256(env.AUTH_SESSION_SECRET+":"+id+":"+code);
   await env.DB.prepare("INSERT INTO auth_challenges(id,email_normalized,code_hash,request_ip_hash,expires_at) VALUES(?,?,?,?,datetime('now','+10 minutes'))").bind(id,email,codeHash,ipHash).run();
@@ -126,7 +134,10 @@ async function verifyEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   const challenge=await env.DB.prepare("SELECT id,email_normalized,code_hash,attempts,expires_at,consumed_at FROM auth_challenges WHERE id=? LIMIT 1").bind(body.challengeId).first<{id:string;email_normalized:string;code_hash:string;attempts:number;expires_at:string;consumed_at:string|null}>();
   if(!challenge||challenge.consumed_at||challenge.attempts>=5||Date.parse(challenge.expires_at)<=Date.now()) return json({error:"challenge_expired_or_invalid"},400);
   const supplied=await sha256(env.AUTH_SESSION_SECRET+":"+challenge.id+":"+body.code);
-  if(supplied!==challenge.code_hash){
+  // Verify a MAC over the existing digest so outstanding challenges keep their format.
+  const key=await crypto.subtle.importKey("raw",encoder.encode(env.AUTH_SESSION_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+  const expected=await crypto.subtle.sign("HMAC",key,encoder.encode(challenge.code_hash));
+  if(!(await crypto.subtle.verify("HMAC",key,expected,encoder.encode(supplied)))){
     await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE id=? AND consumed_at IS NULL").bind(challenge.id).run();
     return json({error:"invalid_code"},401);
   }
@@ -252,6 +263,7 @@ export default {
   if(url.pathname==="/api/session")return request.method==="GET"?getSession(context):methodNotAllowed();
   if(url.pathname==="/api/session/login")return request.method==="POST"?adminLogin(context):methodNotAllowed();
   if(url.pathname==="/api/session/logout")return request.method==="POST"?adminLogout(context):methodNotAllowed();
+  if(url.pathname==="/api/admin/video-sources"||url.pathname.startsWith("/api/admin/video-sources/"))return proxyAdminSources(context);
   if(url.pathname==="/api/admin/videos")return request.method==="GET"?listAdminVideos(context):methodNotAllowed();
   const statusMatch=url.pathname.match(/^\/api\/admin\/videos\/([^/]+)\/status$/);
   if(statusMatch){if(request.method!=="PATCH")return methodNotAllowed();let id:string;try{id=decodeURIComponent(statusMatch[1]);}catch{return json({error:"invalid_id"},400);}return updateAdminVideoStatus({...context,params:{id}});}

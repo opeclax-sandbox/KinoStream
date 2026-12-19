@@ -153,7 +153,13 @@ Cloudflare Preview build settings may use a separate build command. The reposito
 
 ## Cloudflare Preview — Admin API proxy
 
-Admin uses the HGXXX source moderation API with an operator-provided token. The session proxy below is available through the Worker routes; the Admin and Auth screens do not call it.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9745991287ad6a90e7360687ce248cee7eb8707321450590f96f9cb75b16788c -->
+
+Admin signs in with the configured Preview admin password and uses the Worker session proxy for HGXXX source moderation. The upstream token remains in Worker secrets. The separate Auth screen does not use the Admin session.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Cloudflare Pages Functions được đặt trong thư mục `functions/` và chạy cùng origin với trang quản trị. Cấu hình các biến sau trong **Cloudflare Pages → Settings → Variables and Secrets → Preview** (không đặt secret có tiền tố `VITE_`):
 
