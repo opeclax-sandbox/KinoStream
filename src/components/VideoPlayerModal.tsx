@@ -709,7 +709,7 @@ export function VideoPlayerModal({
                 <span>Chia sẻ</span>
               </button>
             </div>
-          </div>
+          </div>}
 
           {/* Up Next (strictly single-column mobile portrait list) */}
           {!isFullscreen && upNext.length > 0 && (
