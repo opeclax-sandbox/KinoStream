@@ -1,10 +1,63 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, {type TestContext} from 'node:test';
+import {readFileSync, readdirSync} from 'node:fs';
+import {DatabaseSync, type SQLInputValue} from 'node:sqlite';
+import {createHash} from 'node:crypto';
 import worker from './worker';
 
 const origin = 'https://kinostream.example.test';
 const adminPath = '/api/admin/video-sources';
-const env: Parameters<typeof worker.fetch>[1] = {
+function database(t: TestContext) {
+  const sqlite = new DatabaseSync(':memory:');
+  t.after(() => sqlite.close());
+  const migrations = new URL('./migrations/', import.meta.url);
+  for (const file of readdirSync(migrations).filter((file) => file.endsWith('.sql')).sort()) {
+    sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'));
+  }
+  function prepare(query: string) {
+    const statement = sqlite.prepare(query);
+    let args: SQLInputValue[] = [];
+    // Node SQLite takes numbered parameters as named bindings.
+    const execute = <T>(callback: (...values: SQLInputValue[]) => T): T =>
+      callback(...args);
+    const bindings = () => Object.fromEntries(args.map((value, i) => ['?' + (i + 1), value]));
+    const numbered = /\?\d/.test(query);
+    const allRows = () => numbered ? statement.all(bindings()) : execute((...values) => statement.all(...values));
+    const run = () => numbered ? statement.run(bindings()) : execute((...values) => statement.run(...values));
+    return {
+      bind(...values: unknown[]) { args = values as SQLInputValue[]; return this; },
+      async all<T>() { return {success: true, results: allRows() as T[]}; },
+      async first<T>() { return (allRows()[0] ?? null) as T | null; },
+      async run() { return {success: true, meta: {changes: Number(run().changes)}}; },
+      executeBatch<T>() {
+        if (/^SELECT/i.test(query)) return {success: true, results: allRows() as T[]};
+        return {success: true, results: [] as T[], meta: {changes: Number(run().changes)}};
+      },
+    };
+  }
+  return {
+    sqlite,
+    prepare,
+    async batch<T>(statements: ReturnType<typeof prepare>[]) {
+      sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const results = statements.map((statement) => statement.executeBatch<T>());
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+}
+
+function fixtures(t: TestContext): Parameters<typeof worker.fetch>[1] & {DB: ReturnType<typeof database>} {
+  return {...config, DB: database(t)};
+}
+
+const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const config = {
   KINOSTREAM_ADMIN_PASSWORD: 'fixture-only-password',
   KINOSTREAM_SESSION_SECRET: 'fixture-only-session-secret-with-32-characters',
   AI_BOT_API_BASE: 'https://catalog.example.test',
@@ -13,19 +66,11 @@ const env: Parameters<typeof worker.fetch>[1] = {
   AUTH_EMAIL_FROM: 'sender@example.test',
   RESEND_API_KEY: 'fixture-only-mail-key',
   ASSETS: {fetch: async () => new Response(null, {status: 404})},
-  DB: {
-    prepare() {
-      return {
-        bind() { return this; },
-        async all() { return {results: [], success: true}; },
-        async first() { return null; },
-        async run() { return {success: true}; },
-      };
-    },
-  },
+
 };
 
 test('admin session gates the original source operations and keeps the upstream token server side', async (t) => {
+  const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
     assert.equal(url.origin, env.AI_BOT_API_BASE);
     assert.equal(new Headers(options.headers).get('authorization'), 'Bearer ' + env.ADMIN_TOKEN);
@@ -63,6 +108,7 @@ test('admin session gates the original source operations and keeps the upstream 
 });
 
 test('OTP generation rejects the high tail and preserves leading zeros', async (t) => {
+  const env = fixtures(t);
   const samples = [1_000_000, 7];
   const random = t.mock.method(crypto, 'getRandomValues', (array: Uint32Array) => {
     assert.ok(samples.length > 0);
@@ -82,35 +128,91 @@ test('OTP generation rejects the high tail and preserves leading zeros', async (
   assert.equal(mail.mock.callCount(), 1);
 });
 
-test('OTP verification rejects the wrong code and accepts an existing challenge digest', async () => {
-  const id = 'fixture-challenge';
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(env.AUTH_SESSION_SECRET + ':' + id + ':000007'));
-  const challenge = {
-    id,
-    email_normalized: 'viewer@example.test',
-    code_hash: Buffer.from(digest).toString('hex'),
-    attempts: 0,
-    expires_at: new Date(Date.now() + 60000).toISOString(),
-    consumed_at: null,
-  };
-  const writes: string[] = [];
-  const fixture = {...env, DB: {
-    prepare(query: string) {
-      return {
-        bind() { return this; },
-        async all() { return {results: [], success: true}; },
-        async first<T>() { return query.includes('FROM auth_challenges') ? challenge as T : null; },
-        async run() { writes.push(query); return {success: true}; },
-      };
-    },
-  }};
-  const submitCode = (code: string) => worker.fetch(new Request(origin + '/api/auth/email/verify', {
-    method: 'POST', headers: {origin}, body: JSON.stringify({challengeId: id, code}),
-  }), fixture);
-  assert.equal((await submitCode('000008')).status, 401);
-  assert.equal(writes.length, 1);
-  assert.match(writes[0], /attempts=attempts\+1/);
-  const success = await submitCode('000007');
-  assert.equal(success.status, 200);
-  assert.match(success.headers.get('set-cookie') ?? '', /__Host-vitamin_live_session=/);
+test('OTP verification uses the existing account for concurrent sign-ins', async (t) => {
+  const env = fixtures(t);
+  const email = 'viewer@example.test';
+  const seed = env.DB.sqlite.prepare(`INSERT INTO auth_challenges
+    (id,email_normalized,code_hash,request_ip_hash,expires_at) VALUES(?,?,?,'test',datetime('now','+1 minute'))`);
+  for (const id of ['first', 'second']) seed.run(id, email, digest(env.AUTH_SESSION_SECRET + ':' + id + ':000007'));
+  const submitCode = (challengeId: string, code: string) => worker.fetch(new Request(origin + '/api/auth/email/verify', {
+    method: 'POST', headers: {origin}, body: JSON.stringify({challengeId, code}),
+  }), env);
+  assert.equal((await submitCode('first', '000008')).status, 401);
+  assert.equal(env.DB.sqlite.prepare("SELECT attempts FROM auth_challenges WHERE id='first'").get()?.attempts, 1);
+  const [first, second] = await Promise.all([submitCode('first', '000007'), submitCode('second', '000007')]);
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  const {user} = await first.json();
+  assert.equal((await second.json()).user.id, user.id);
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS count FROM app_users').get()?.count, 1);
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS count FROM user_sessions WHERE user_id=?').get(user.id)?.count, 2);
+  assert.equal((await submitCode('first', '000007')).status, 400);
+});
+
+test('concurrent OTP starts send one email, retire the previous code, and preserve admission limits', async (t) => {
+  const env = fixtures(t);
+  const db = env.DB.sqlite;
+  const seed = db.prepare(`INSERT INTO auth_challenges (id,email_normalized,code_hash,request_ip_hash,expires_at,created_at)
+    VALUES(?,?,'old',?,datetime('now','+5 minutes'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 minutes'))`);
+  const email = 'viewer@example.test';
+  seed.run('old',email,'old-ip');
+  const mail = t.mock.method(globalThis, 'fetch', async () => {
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM auth_challenges WHERE consumed_at IS NULL AND email_normalized=?").get(email)?.count, 1);
+    assert.equal(db.prepare("SELECT attempts FROM auth_challenges WHERE id='old'").get()?.attempts, 5);
+    return Response.json({id: 'fixture-email'});
+  });
+  const start = (email: string, ip = '192.0.2.1') => worker.fetch(new Request(origin + '/api/auth/email/start', {
+    method: 'POST', headers: {origin, 'CF-Connecting-IP': ip}, body: JSON.stringify({email}),
+  }), env);
+  const results = await Promise.all([start(email), start(email)]);
+  assert.deepEqual(results.map((response) => response.status).sort(), [200, 429]);
+  assert.equal((await results.find((response) => response.status === 429)!.json()).error, 'please_wait_before_retry');
+  for (let i = 0; i < 5; i++) seed.run('email-' + i, 'limited@example.test', 'fixture');
+  const ip = '192.0.2.2';
+  for (let i = 0; i < 15; i++) seed.run('ip-' + i, i + '@example.test', digest(env.AUTH_SESSION_SECRET + ':' + ip));
+  for (const response of [await start('limited@example.test'), await start('other@example.test', ip)]) {
+    assert.equal(response.status, 429);
+    assert.equal((await response.json()).error, 'rate_limited');
+  }
+  assert.equal(mail.mock.callCount(), 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM auth_challenges WHERE email_normalized='limited@example.test' AND consumed_at IS NULL").get()?.count, 5);
+});
+
+test('concurrent Live starts reuse the winning room and delete only the losing input', async (t) => {
+  const env = {...fixtures(t), STREAM_ACCOUNT_ID: 'fixture-account', STREAM_API_TOKEN: 'fixture-stream-token'};
+  const db = env.DB.sqlite;
+  db.exec(`
+    INSERT INTO app_users(id,email_normalized,role) VALUES('user-1','creator@example.test','creator');
+    INSERT INTO creator_profiles(id,user_id,handle,display_name,verification_status) VALUES('creator-1','user-1','creator','Creator','verified');
+    INSERT INTO age_verifications(id,user_id,provider,status) VALUES('age-1','user-1','fixture','verified');
+  `);
+  db.prepare("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES(?, 'user-1', datetime('now','+1 minute'))").run(digest('fixture-session'));
+  let created = 0;
+  const deleted: string[] = [];
+  let release!: () => void;
+  const bothStarted = new Promise<void>((resolve) => { release = resolve; });
+  const input = (uid: string) => ({uid, playback: {hls: 'https://stream.example.test/' + uid}, rtmps: {url: 'rtmps://example.test/live', streamKey: 'fixture-' + uid}});
+  t.mock.method(globalThis,'fetch',async (url: string, init: RequestInit) => {
+    if (init.method === 'POST') {
+      const uid = 'input-' + ++created;
+      if (created === 2) release();
+      await bothStarted;
+      return Response.json({success: true, result: input(uid)});
+    }
+    const uid = new URL(url).pathname.split('/').at(-1)!;
+    if (init.method === 'DELETE') deleted.push(uid);
+    return Response.json({success: true, result: input(uid)});
+  });
+  const start = () => worker.fetch(new Request(origin + '/api/creator/live/start', {
+    method: 'POST', headers: {origin, cookie: '__Host-vitamin_live_session=fixture-session'},
+    body: JSON.stringify({title: 'Fixture live room'}),
+  }), env);
+  const [a,b] = await Promise.all([start(),start()]);
+  assert.deepEqual([a.status,b.status].sort(),[200,201]);
+  const roomId = (await a.json()).roomId;
+  assert.equal((await b.json()).roomId, roomId);
+  const rooms = db.prepare('SELECT id,provider_room_ref FROM live_rooms').all();
+  assert.equal(rooms.length,1);
+  assert.equal(rooms[0].id,roomId);
+  assert.deepEqual(deleted, ['input-1','input-2'].filter((uid) => uid !== rooms[0].provider_room_ref));
 });
