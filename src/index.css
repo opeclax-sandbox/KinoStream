@@ -7,6 +7,60 @@
 }
 
 @layer base {
+  /* Admin: portrait-first 6:9 design canvas, fluid height for long content. */
+  #admin-root {
+    width: 100%;
+    min-height: 100svh;
+    font-size: 16px;
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+
+  #admin-root *,
+  #admin-root *::before,
+  #admin-root *::after {
+    box-sizing: border-box;
+  }
+
+  #admin-root input,
+  #admin-root select,
+  #admin-root textarea {
+    min-height: 44px;
+    font-size: 16px !important;
+    line-height: 1.4;
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+
+  #admin-root button,
+  #admin-root a {
+    touch-action: manipulation;
+  }
+
+  #admin-root button {
+    min-height: 44px;
+  }
+
+  .admin-portrait-shell {
+    width: min(100%, 480px);
+    min-height: max(100svh, calc(min(100vw, 480px) * 1.5));
+    margin-inline: auto;
+    container-type: inline-size;
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+
+  @media (max-width: 360px) {
+    .admin-portrait-shell main {
+      padding-left: 12px;
+      padding-right: 12px;
+    }
+  }
+
+  @media (min-width: 481px) {
+    .admin-portrait-shell {
+      border-left-width: 1px;
+      border-right-width: 1px;
+    }
+  }
+
   html {
     background-color: #000000;
     color: #ededed;
@@ -100,5 +154,72 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Shared mobile-portrait frame: 6:9 direction, 16px base rhythm, never expand into a desktop layout. */
+html,
+body,
+#root {
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: pan-y pinch-zoom;
+}
+
+body {
+  margin: 0;
+  font-size: 16px;
+  touch-action: pan-y pinch-zoom;
+}
+
+#root > div {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+#root *,
+#root *::before,
+#root *::after {
+  box-sizing: border-box;
+}
+
+.admin-portrait-shell {
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+  margin-inline: auto;
+  overflow-x: clip;
+}
+
+#root img,
+#root video,
+#root canvas,
+#root iframe {
+  max-width: 100%;
+}
+
+#root input,
+#root select,
+#root textarea,
+#root button {
+  max-width: 100%;
+}
+
+@media (max-width: 420px) {
+  #root > div,
+  .admin-portrait-shell {
+    border-left-width: 0;
+    border-right-width: 0;
   }
 }

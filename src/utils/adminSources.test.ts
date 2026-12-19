@@ -68,6 +68,14 @@ test('parseAdminCandidateImport parses safe JSON/M3U candidates and blocks unsaf
         playback_url: 'https://example.com/concert.m3u8',
       },
       {
+        id: 'pending-hidden-1',
+        title: 'Nguồn chờ kiểm duyệt',
+        category: 'documentary',
+        manifest_url: 'https://example.com/pending-hidden.m3u8',
+        rights_status: 'pending_review',
+        publication_status: 'hidden',
+      },
+      {
         id: 'unsafe-1',
         title: 'nsfw clip',
         playback_url: 'https://example.com/bad.mp4',
@@ -80,8 +88,22 @@ test('parseAdminCandidateImport parses safe JSON/M3U candidates and blocks unsaf
   });
 
   const parsed = parseAdminCandidateImport(jsonPayload, 'partner.json');
-  assert.equal(parsed.records.length, 1);
+  assert.equal(parsed.records.length, 2);
   assert.equal(parsed.records[0].status, 'pending');
+  assert.equal(parsed.records[1].streamUrl, 'https://example.com/pending-hidden.m3u8');
+  assert.equal(parsed.records[1].status, 'pending');
   assert.equal(parsed.blockedCount, 1);
   assert.equal(parsed.invalidCount, 1);
+});
+
+test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pending', () => {
+  const parsed = parseAdminCandidateImport(JSON.stringify({items: [{
+    id: 'manifest-only',
+    title: 'Concert rehearsal',
+    manifest_url: 'https://example.com/rehearsal.m3u8',
+  }]}), 'partner.json');
+
+  assert.equal(parsed.records.length, 1);
+  assert.equal(parsed.records[0].streamUrl, 'https://example.com/rehearsal.m3u8');
+  assert.equal(parsed.records[0].status, 'pending');
 });
