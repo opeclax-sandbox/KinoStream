@@ -115,7 +115,7 @@ async function startEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   if((recentEmail?.count||0)>=5 || (recentIp?.count||0)>=15) return json({error:"rate_limited"},429);
   if(latest && Date.now()-Date.parse(latest.created_at)<60000) return json({error:"please_wait_before_retry"},429);
   await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now'),attempts=5 WHERE email_normalized=? AND consumed_at IS NULL").bind(email).run();
-  const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
+  const code=String(crypto.randomInt(1000000)).padStart(6,"0");
   const id=crypto.randomUUID();
   const codeHash=await sha256(env.AUTH_SESSION_SECRET+":"+id+":"+code);
   await env.DB.prepare("INSERT INTO auth_challenges(id,email_normalized,code_hash,request_ip_hash,expires_at) VALUES(?,?,?,?,datetime('now','+10 minutes'))").bind(id,email,codeHash,ipHash).run();
