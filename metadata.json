@@ -1,5 +1,5 @@
 {
-  "name": "KinoStream",
+  "name": "MiTaMin.Live",
   "description": "Nền tảng phát video trực tuyến di động với trình phát HLS, danh mục tuyển chọn và tiện ích chia sẻ mã QR.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
