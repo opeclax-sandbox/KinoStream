@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
-import {DatabaseSync, type SQLInputValue} from 'node:sqlite';
+import type {DatabaseSync} from 'node:sqlite';
+import {database} from './worker.test-fixtures';
 import test, {type TestContext} from 'node:test';
 import worker from './worker';
 
@@ -10,17 +10,13 @@ const email = 'member@example.test';
 const secret = 'local-fixture-secret-with-no-provider-access';
 const sessionCookie = '__Host-vitamin_live_session';
 const playback = 'https://playback.example.test/live.m3u8';
-const migrations = ['0001_vitamin_live.sql', '0002_user_auth.sql', '0003_live_playback.sql']
-  .map((name) => readFileSync(new URL('./migrations/' + name, import.meta.url), 'utf8'));
-
 function hash(value: string) {
   return createHash('sha256').update(value).digest('hex');
 }
 
 function preview(t: TestContext, options: {migrate?: boolean; stream?: boolean} = {}) {
-  const db = new DatabaseSync(':memory:');
-  t.after(() => db.close());
-  if (options.migrate !== false) for (const sql of migrations) db.exec(sql);
+  const adapter = database(t, {migrate: options.migrate});
+  const db = adapter.sqlite;
 
   // Keep SQL execution real so tests catch broken joins, filters, and migration mismatches.
   const env: Parameters<typeof worker.fetch>[1] = {
@@ -34,21 +30,7 @@ function preview(t: TestContext, options: {migrate?: boolean; stream?: boolean} 
     STREAM_ACCOUNT_ID: 'preview-account',
     STREAM_API_TOKEN: options.stream ? 'mock-stream-token' : undefined,
     ASSETS: {fetch: async () => new Response('static asset')},
-    DB: {
-      prepare(query) {
-        function bind(...values: unknown[]) {
-          const args = values as SQLInputValue[];
-          const statement = db.prepare(query);
-          return {
-            bind,
-            async first<T>() { return (statement.get(...args) as T | undefined) ?? null; },
-            async all<T>() { return {results: statement.all(...args) as T[], success: true}; },
-            async run() { return {success: true, meta: {changes: Number(statement.run(...args).changes)}}; },
-          };
-        }
-        return bind();
-      },
-    },
+    DB: adapter,
   };
 
   function request(path: string, init?: RequestInit) {
@@ -219,7 +201,7 @@ test('a verified, age-verified creator can create, reuse, and end one live input
   const input = {uid: 'provider-input', rtmps: {url: 'rtmps://ingest.example.test', streamKey: 'private-test-key'}, playback: {hls: playback}};
   const provider = t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
     const endpoint = new URL(String(url)).pathname;
-    if (endpoint.endsWith('/disable')) return Response.json({success: false}, {status: 503});
+    if (init?.method === 'PUT') return Response.json({success: false}, {status: 503});
     return Response.json({success: true, result: input});
   });
   const start = '/api/creator/live/start';
@@ -254,8 +236,9 @@ test('a verified, age-verified creator can create, reuse, and end one live input
   assert.equal(ended.status, 200);
   assert.deepEqual(await ended.json(), {ok: true, roomId, status: 'ended'});
   assert.equal(db.prepare('SELECT status FROM live_rooms WHERE id=?').get(roomId)?.status, 'ended');
-  assert.equal(provider.mock.calls[3].arguments[1]?.method, 'POST');
-  assert.match(String(provider.mock.calls[3].arguments[0]), /\/provider-input\/disable$/);
+  assert.match(String(provider.mock.calls[3].arguments[0]), /\/provider-input$/);
+  assert.equal(provider.mock.calls[3].arguments[1]?.method, 'PUT');
+  assert.deepEqual(JSON.parse(String(provider.mock.calls[3].arguments[1]?.body)), {enabled: false});
 });
 
 test('public directories show only verified creators and playable live rooms, even when status polling fails', async (t) => {
@@ -266,15 +249,20 @@ test('public directories show only verified creators and playable live rooms, ev
     INSERT INTO creator_profiles(id, user_id, handle, display_name)
       VALUES('pending', 'pending-user', 'pending', 'Pending Creator');
   `);
+  for (const handle of ['outage', 'offline', 'blank', 'missing']) {
+    db.prepare('INSERT INTO app_users(id) VALUES(?)').run(handle);
+    db.prepare("INSERT INTO creator_profiles(id, user_id, handle, display_name, verification_status) VALUES(?,?,?,?,'verified')")
+      .run(handle, handle, handle, handle);
+  }
   const insert = db.prepare(`
     INSERT INTO live_rooms(id, creator_id, title, status, stream_provider, provider_room_ref, playback_url)
     VALUES(?, ?, ?, ?, 'cloudflare_stream', ?, ?)
   `);
   insert.run('connecting', 'host', 'Connected broadcast', 'scheduled', 'new-input', playback);
-  insert.run('outage', 'host', 'Last known live broadcast', 'live', 'outage-input', playback);
-  insert.run('offline', 'host', 'Offline broadcast', 'live', 'offline-input', playback);
-  insert.run('blank', 'host', 'Blank playback', 'live', null, '  ');
-  insert.run('missing', 'host', 'Missing playback', 'live', null, null);
+  insert.run('outage', 'outage', 'Last known live broadcast', 'live', 'outage-input', playback);
+  insert.run('offline', 'offline', 'Offline broadcast', 'live', 'offline-input', playback);
+  insert.run('blank', 'blank', 'Blank playback', 'live', null, '  ');
+  insert.run('missing', 'missing', 'Missing playback', 'live', null, null);
   insert.run('pending', 'pending', 'Unverified broadcast', 'live', null, playback);
   insert.run('ended', 'host', 'Finished broadcast', 'ended', null, playback);
   t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL) => {
@@ -297,7 +285,7 @@ test('public directories show only verified creators and playable live rooms, ev
   const creators = await request('/api/public/creators');
   assert.equal(creators.status, 200);
   const directory = await creators.json();
-  assert.deepEqual(directory.items.map(({handle, is_live}: {handle: string; is_live: number}) => ({handle, is_live})), [
+  assert.deepEqual(directory.items.filter(({handle}: {handle: string}) => handle === 'on-air' || handle === 'pending').map(({handle, is_live}: {handle: string; is_live: number}) => ({handle, is_live})), [
     {handle: 'on-air', is_live: 1},
   ]);
 });

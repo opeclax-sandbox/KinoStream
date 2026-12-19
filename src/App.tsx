@@ -180,6 +180,13 @@ export default function App() {
     return [];
   });
 
+  const pendingPlayback = useRef<AbortController | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+  useEffect(() => () => {
+    pendingPlayback.current?.abort();
+    pendingPlayback.current = null;
+  }, []);
+
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
   const [shareWidgetOpen, setShareWidgetOpen] = useState(true);
   const [shareExpandSignal, setShareExpandSignal] = useState(0);
@@ -416,35 +423,55 @@ export default function App() {
     return fullVodCatalog.filter((item) => item.id !== activeVideo.id).slice(0, 3);
   }, [activeVideo, liveChannels, fullVodCatalog]);
 
+  const cancelPlaybackRequest = () => {
+    pendingPlayback.current?.abort();
+    pendingPlayback.current = null;
+    setPlaybackError(null);
+  };
+
+  const openPlayer = (item: MediaItem) => {
+    cancelPlaybackRequest();
+    setActiveVideo(item);
+    setActiveTab('player');
+    setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+  };
+
   const handleOpenMedia = async (item: MediaItem) => {
-    if (item.isLive && item.streamUrl) {
-      setActiveVideo(item);
-      setActiveTab('player');
-      setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+    cancelPlaybackRequest();
+    const channel = liveChannels.find((entry) => entry.id === item.id);
+    if (item.isLive && channel) {
+      openPlayer(channelToMediaItem(channel));
       return;
     }
     if (!customVodItems.some((source) => source.id === item.id)) {
-      setJsonNotice({type: 'error', message: 'Nguồn chưa được cấp quyền phát từ HGXXX. Hãy gửi nguồn vào hàng chờ kiểm duyệt.'});
+      setPlaybackError('Nguồn chưa được cấp quyền phát từ HGXXX. Hãy gửi nguồn vào hàng chờ kiểm duyệt.');
       return;
     }
+
+    const controller = new AbortController();
+    pendingPlayback.current = controller;
     try {
-      const response = await fetch(apiBase + '/api/video-sources/' + encodeURIComponent(item.id) + '/playback');
+      const response = await fetch(apiBase + '/api/video-sources/' + encodeURIComponent(item.id) + '/playback', {
+        signal: controller.signal,
+      });
       const payload = await response.json();
-      if (!response.ok || !payload.stream_url) throw new Error(payload.error || 'playback_locked');
-      setActiveVideo({...item, streamUrl: payload.stream_url});
-      setActiveTab('player');
-      setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+      if (!response.ok || !payload.stream_url) throw new Error('playback_locked');
+      if (pendingPlayback.current === controller) openPlayer({...item, streamUrl: payload.stream_url});
     } catch {
-      setJsonNotice({type: 'error', message: 'HGXXX đang khóa phát: nguồn chưa đủ bằng chứng quyền hợp lệ.'});
+      if (pendingPlayback.current === controller) {
+        setPlaybackError('HGXXX không cấp quyền phát cho nguồn này hoặc hiện không thể kết nối.');
+      }
+    } finally {
+      if (pendingPlayback.current === controller) pendingPlayback.current = null;
     }
   };
 
   const handlePlayChannel = (channel: M3uChannel) => {
-    void handleOpenMedia(channelToMediaItem(channel));
+    openPlayer(channelToMediaItem(channel));
   };
 
   const handleClosePlayer = () => {
-    setActiveTab('discover');
+    handleSelectNavTab('discover');
   };
 
   const handleToggleSave = (id: string) => {
@@ -452,6 +479,7 @@ export default function App() {
   };
 
   const handleSelectNavTab = (tab: NavTab) => {
+    cancelPlaybackRequest();
     setActiveTab(tab);
     if (tab === 'discover') {
       setCategory('all');
@@ -539,7 +567,7 @@ export default function App() {
               <>
                 <section aria-label="Creator đang phát trực tiếp" className="space-y-3">
                   <div className="flex items-center justify-between"><h2 className="font-display text-base font-semibold text-white">Creator đang phát</h2><span className="font-mono text-[11px] text-zinc-400">{publicLiveRooms.length} phòng</span></div>
-                  {publicLiveRooms.length===0 ? <p className="border border-white/15 p-3 text-xs text-zinc-400">Chưa có phòng Live được kết nối nguồn phát. Khi Creator có playback URL hợp lệ, phòng sẽ xuất hiện tại đây.</p> : <div className="grid grid-cols-2 gap-3">{publicLiveRooms.map((room)=>{const item:MediaItem={id:`room-${room.id}`,title:room.title,subtitle:`@ ${room.creator_handle}`,description:room.description,category:'documentary',categoryLabel:room.creator_name,durationSec:0,views:0,year:2026,resolution:'1080p',hlsTag:'HLS Live',director:room.creator_handle,thumbnail:null,accentGradient:'from-rose-950 via-black to-black',isLive:true,streamUrl:room.playback_url,groupTitle:room.creator_name};return <article key={room.id} className="border border-white/15 p-3"><p className="mb-2 border border-rose-400/40 px-2 py-1 text-[10px] text-rose-200">LIVE · @{room.creator_handle}</p><h3 className="line-clamp-2 text-sm font-semibold text-white">{room.title}</h3><p className="mt-1 line-clamp-2 text-xs text-zinc-400">{room.description}</p><button type="button" onClick={()=>handleOpenMedia(item)} className="mt-3 min-h-[40px] w-full border border-white bg-white text-xs font-semibold text-black">Xem trực tiếp</button></article>;})}</div>}
+                  {publicLiveRooms.length===0 ? <p className="border border-white/15 p-3 text-xs text-zinc-400">Chưa có phòng Live được kết nối nguồn phát. Khi Creator có playback URL hợp lệ, phòng sẽ xuất hiện tại đây.</p> : <div className="grid grid-cols-2 gap-3">{publicLiveRooms.map((room)=>{const item:MediaItem={id:`room-${room.id}`,title:room.title,subtitle:`@ ${room.creator_handle}`,description:room.description,category:'documentary',categoryLabel:room.creator_name,durationSec:0,views:0,year:2026,resolution:'1080p',hlsTag:'HLS Live',director:room.creator_handle,thumbnail:null,accentGradient:'from-rose-950 via-black to-black',isLive:true,streamUrl:room.playback_url,groupTitle:room.creator_name};return <article key={room.id} className="border border-white/15 p-3"><p className="mb-2 border border-rose-400/40 px-2 py-1 text-[10px] text-rose-200">LIVE · @{room.creator_handle}</p><h3 className="line-clamp-2 text-sm font-semibold text-white">{room.title}</h3><p className="mt-1 line-clamp-2 text-xs text-zinc-400">{room.description}</p><button type="button" onClick={()=>openPlayer(item)} className="mt-3 min-h-[40px] w-full border border-white bg-white text-xs font-semibold text-black">Xem trực tiếp</button></article>;})}</div>}
                 </section>
                 {/* Existing licensed M3U live channel workspace */}
                 <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
@@ -774,7 +802,7 @@ export default function App() {
                 <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">ACCOUNT</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Hồ sơ</h1><p className="mt-1 text-sm text-zinc-400">{account === null ? 'Khách · chưa đăng nhập' : account === 'loading' ? 'Đang tải tài khoản…' : account === 'error' ? 'Không thể tải tài khoản.' : account.displayName || account.email}</p></div>
                 {account === null && <div className="border border-white/15 p-4"><p className="font-semibold text-white">Tài khoản VITAMIN.LIVE</p><p className="mt-1 text-xs text-zinc-400">Đăng nhập để đồng bộ hồ sơ và thiết bị.</p><a href={resolveAppUrl('/auth.html')} className="mt-3 flex min-h-[42px] items-center justify-center border border-violet-300/40 bg-violet-400/10 text-sm font-semibold text-violet-100">Đăng nhập / Đăng ký</a></div>}
                 {account && typeof account === 'object' && <p className="break-all text-sm text-zinc-300">{account.email}</p>}
-                <button type="button" onClick={()=>setActiveTab('saved')} className="flex min-h-[44px] w-full items-center justify-between border border-white/15 px-3 text-sm text-white">Nội dung đã lưu <Bookmark className="h-4 w-4 text-violet-200"/></button>
+                <button type="button" onClick={()=>handleSelectNavTab('saved')} className="flex min-h-[44px] w-full items-center justify-between border border-white/15 px-3 text-sm text-white">Nội dung đã lưu <Bookmark className="h-4 w-4 text-violet-200"/></button>
                 <div className="border border-white/15 p-3"><p className="text-sm font-semibold text-white">Riêng tư & thiết bị</p><p className="mt-1 text-xs leading-5 text-zinc-400">Kiểm soát trạng thái online, phiên đăng nhập và nội dung hiển thị trên màn hình chuyển ứng dụng.</p></div>
                 <div className="border border-white/15 p-3"><p className="text-sm font-semibold text-white">Gamification</p><p className="mt-1 text-xs leading-5 text-zinc-400">Điểm danh, streak 3–7–30 ngày, supporter badge, fan level và bảng xếp hạng tuần — chưa ghi nhận điểm thật.</p></div>
               </section>
@@ -977,8 +1005,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          setActiveTab('discover');
-                          setCategory('all');
+                          handleSelectNavTab('discover');
                           setQuery('');
                         }}
                         className="mt-4 min-h-[42px] rounded-none bg-white px-5 py-2 text-xs font-semibold text-black hover:bg-zinc-200"
@@ -1105,6 +1132,15 @@ export default function App() {
           </div>
         </nav>
       </div>
+
+      {playbackError && (
+        <div className="fixed inset-x-4 bottom-16 z-40 mx-auto flex max-w-[388px] items-center gap-3 border border-amber-500/50 bg-zinc-950 p-3 text-xs text-amber-200">
+          <p role="alert" className="flex-1">{playbackError}</p>
+          <button type="button" onClick={() => setPlaybackError(null)} aria-label="Đóng thông báo phát video" className="flex min-h-[40px] min-w-[40px] items-center justify-center">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Floating QR & Share Widget (#drag-share-float) */}
       <DragShareFloat

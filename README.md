@@ -49,6 +49,8 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 
 <!-- coderabbit-ai-generated-section:v1:5ea946140a7803f60d3583009ec8bd6694d2a8b9e55aa4de0ad3297146b38fe4 -->
 
+<!-- coderabbit-ai-generated-section:v1:012322470c557f29ae5469ba1709646c0d962b397b25a464e8c6c669dc0d3da4 -->
+
 ## Pages and integration status
 
 | Page | Current behavior |
@@ -58,7 +60,7 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 | `/auth.html` | [Preview email OTP sign-in](docs/vitamin-live-account-auth.md), when the Worker and its email provider are configured. |
 | `/stripcash.html` | [Integration readiness](docs/stripcash-integration.md); no live Stripcash integration. |
 
-Vite builds all four HTML entry points. The Preview Worker is implemented in `worker.ts`; `functions/` contains the admin session and moderation proxy handlers. These routes are separate from member email OTP. The Admin screen keeps the token in memory for the current session and uses the direct HGXXX API flow; the proxy does not yet cover candidate intake and evidence-backed approval. See the [Admin API integration notes](docs/ai-bot-admin-api-integration.md).
+Vite builds all four HTML entry points. The Preview Worker is implemented in `worker.ts`; `functions/` contains the admin session and moderation proxy handlers. These routes are separate from member email OTP. Admin signs in with the configured Preview password. The Worker session proxy handles source intake and per-record moderation, keeping the upstream token in Worker secrets. See the [Admin API integration notes](docs/ai-bot-admin-api-integration.md).
 
 ## Local development and validation
 
@@ -82,4 +84,4 @@ Required Worker secrets/vars (never commit token values):
 
 Creator start flow: `POST /api/creator/live/start` creates a Cloudflare Live Input only after an authenticated, age-verified, verified Creator starts a session. The response returns RTMPS ingest URL and Stream Key to that Creator only. The Live Studio can retrieve those same credentials for an existing room after reload. The public room feed polls provider connection state and exposes playback only after the input reports `connected`/`reconnected`. `POST /api/creator/live/end` disables the input and ends the room. `GET /api/creator/me` returns the authenticated Creator's current room status.
 
-Cloudflare Stream usage may incur charges under the account's current plan. No Live Input is created during deployment; the first Creator start action creates one. Do not configure secrets or start a stream until account pricing and permissions are approved. Payments, wallet, coin issuance and Production remain disabled/unchanged.
+Cloudflare Stream usage may incur charges under the account's current plan. The Live Input uses automatic recording for HLS playback. Preview checks for duplicate active rooms before applying the one-room migration; see [Preview active room recovery](docs/preview-active-room-recovery.md). No Live Input is created during deployment; the first Creator start action creates one. Do not configure secrets or start a stream until account pricing and permissions are approved. Payments, wallet, coin issuance and Production remain disabled/unchanged.

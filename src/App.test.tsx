@@ -72,8 +72,8 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
     const html = renderToStaticMarkup(<AdminApp />);
     assert.ok(!requestedKeys.includes('kinostream_hgxxx_admin_token_v1'));
     assert.doesNotMatch(html, /legacy-test-token/);
-    assert.match(html, /<input\b(?=[^>]*id="hgxxx-admin-token")(?=[^>]*type="password")(?=[^>]*value="")[^>]*>/);
-    assert.match(html, /<button\b[^>]*disabled=""[^>]*>Xác nhận API key<\/button>/);
+    assert.match(html, /<input\b(?=[^>]*id="hgxxx-admin-password")(?=[^>]*type="password")(?=[^>]*value="")[^>]*>/);
+    assert.match(html, /<button\b[^>]*disabled=""[^>]*>Đang xác nhận…<\/button>/);
   });
 
   for (const {state, raw} of [
@@ -123,4 +123,29 @@ test('the age gate blocks the storefront unless acceptance was previously saved'
     assert.match(html, /aria-labelledby="vitamin-age-title"/);
     assert.match(html, /<div inert="" class="contents">/);
   });
+});
+
+test('the player is an inline region on the storefront and a dialog in Admin', async () => {
+  const {VideoPlayerModal} = await import('./components/VideoPlayerModal');
+  const {MEDIA_CATALOG} = await import('./utils/mediaCatalog');
+  const props = {
+    item: {...MEDIA_CATALOG[0], streamUrl: 'https://example.test/video.mp4'},
+    upNext: [],
+    isSaved: false,
+    onClose() {},
+    onSelectVideo() {},
+    onToggleSave() {},
+    onOpenShare() {},
+  };
+
+  const embedded = renderToStaticMarkup(<VideoPlayerModal {...props} embedded />);
+  assert.match(embedded, /role="region" aria-labelledby="player-modal-title"/);
+  assert.doesNotMatch(embedded, /aria-modal=/);
+  assert.match(embedded, /id="video-seek"/);
+
+  const modal = renderToStaticMarkup(<VideoPlayerModal {...props} />);
+  assert.match(modal, /role="dialog" aria-modal="true"/);
+
+  const live = renderToStaticMarkup(<VideoPlayerModal {...props} embedded item={{...props.item, isLive: true}} />);
+  assert.doesNotMatch(live, /id="video-seek"/);
 });
