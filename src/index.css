@@ -224,4 +224,44 @@ body {
   }
 }
 
-:root { --vitamin-violet: #9b7bff; --vitamin-violet-bright: #b7a2ff; }
+:root {
+  --vitamin-violet: #a020f0;
+  --vitamin-violet-bright: #bd35ff;
+  --vitamin-purple-deep: #5b18ef;
+  color-scheme: dark;
+}
+
+/* VITAMIN.LIVE identity: obsidian canvas, electric-purple corner lighting, square controls. */
+body {
+  background:
+    radial-gradient(ellipse 58% 28% at 100% 0%, rgba(105, 20, 220, .22), transparent 72%),
+    radial-gradient(ellipse 48% 25% at 0% 100%, rgba(91, 24, 239, .2), transparent 74%),
+    #000;
+}
+#root > div:first-child,
+#admin-root > div:first-child {
+  background-color: #000;
+  background-image:
+    radial-gradient(ellipse 58% 28% at 100% 0%, rgba(105, 20, 220, .18), transparent 72%),
+    radial-gradient(ellipse 48% 25% at 0% 100%, rgba(91, 24, 239, .16), transparent 74%);
+}
+#root button, #root a, #admin-root button, #admin-root a,
+#root input, #root select, #root textarea,
+#admin-root input, #admin-root select, #admin-root textarea {
+  border-radius: 0 !important;
+}
+#root .vercel-bar, #admin-root .vercel-bar {
+  background: rgba(0, 0, 0, .9);
+  border-color: rgba(255,255,255,.18);
+}
+#root .vercel-gloss, #admin-root .vercel-gloss,
+#root .vercel-card, #admin-root .vercel-card {
+  border-radius: 0 !important;
+}
+#root .text-violet-200, #root .text-violet-300,
+#admin-root .text-violet-200, #admin-root .text-violet-300 {
+  color: #c02cff;
+}
+#root .bg-violet-300, #admin-root .bg-violet-300 {
+  background: linear-gradient(100deg, #b42cff, #641dff);
+}
