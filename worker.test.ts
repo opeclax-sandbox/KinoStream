@@ -83,3 +83,35 @@ test('the account endpoint returns the current member and rejects a missing sess
   assert.equal(signedOut.status, 401);
   assert.deepEqual(await signedOut.json(), {authenticated: false});
 });
+
+test('email OTP start rejects out of range random draws and sends six digits', async (t) => {
+  const draws = [0xffff_ffff, 7];
+  const random = t.mock.method(crypto, 'getRandomValues', (buffer: Uint32Array) => {
+    const draw = draws.shift();
+    if (draw === undefined) assert.fail('Unexpected random draw');
+    buffer[0] = draw;
+    return buffer;
+  });
+  let emailText: string | undefined;
+  t.mock.method(globalThis, 'fetch', async (_url: RequestInfo | URL, init?: RequestInit) => {
+    emailText = JSON.parse(String(init?.body)).text;
+    return Response.json({id: 'test-email'});
+  });
+  const statement = {
+    bind: () => statement,
+    first: async () => null,
+    all: async () => ({success: true, results: []}),
+    run: async () => ({success: true}),
+  };
+  const response = await worker.fetch(new Request(origin + '/api/auth/email/start', {
+    method: 'POST',
+    headers: {origin, 'content-type': 'application/json'},
+    body: JSON.stringify({email: 'member@example.test'}),
+  }), {
+    ...env,
+    DB: {prepare: () => statement},
+  });
+  assert.equal(response.status, 200);
+  assert.equal(random.mock.callCount(), 2);
+  assert.match(emailText ?? '', /\b000007\b/);
+});
