@@ -39,7 +39,7 @@ import {
 } from './utils/m3uParser';
 import {resolveAppUrl} from './utils/assetUrl';
 
-type NavTab = 'discover' | 'live' | 'categories' | 'saved';
+type NavTab = 'discover' | 'live' | 'categories' | 'saved' | 'creators' | 'wallet' | 'profile';
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const CUSTOM_CATALOG_STORAGE_KEY = 'kinostream_custom_catalog_v1';
@@ -70,6 +70,9 @@ function channelToMediaItem(ch: M3uChannel): MediaItem {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('discover');
+  const [ageAllowed, setAgeAllowed] = useState(() => { try { return window.localStorage.getItem('vitamin_age_gate_v1') === 'accepted'; } catch { return false; } });
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [walletNotice, setWalletNotice] = useState('');
   const [category, setCategory] = useState<MediaCategory>('all');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('featured');
@@ -408,7 +411,7 @@ export default function App() {
               <svg viewBox="0 0 16 14" className="h-3.5 w-3.5 fill-white" aria-hidden="true">
                 <polygon points="8,0 16,14 0,14" />
               </svg>
-              <span>MiTaMin.Live</span>
+              <span>VITAMIN.LIVE</span>
             </a>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -649,6 +652,30 @@ export default function App() {
                   )}
                 </section>
               </>
+            ) : activeTab === 'creators' ? (
+              <section className="space-y-4">
+                <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">CREATOR DIRECTORY</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Diễn viên / Idol</h1><p className="mt-1 text-sm text-zinc-400">Tìm creator theo tên, tag và chủ đề. Badge xác minh chỉ xuất hiện khi backend xác nhận.</p></div>
+                <input aria-label="Tìm creator" placeholder="Tìm tên, tag, chủ đề..." className="min-h-[44px] w-full border border-white/15 bg-[#080808] px-3 text-base text-white placeholder:text-zinc-500 focus:border-violet-400 focus:outline-none"/>
+                <article className="border border-violet-300/30 bg-violet-400/[0.06] p-4"><div className="flex items-center gap-3"><div className="flex h-14 w-14 items-center justify-center border border-violet-300/40 bg-violet-400/10 text-lg font-bold text-violet-100">M</div><div><h2 className="font-semibold text-white">mai.ngan</h2><p className="text-xs text-zinc-400">Creator âm nhạc & talkshow · wireframe demo</p></div></div><div className="mt-3 flex gap-2"><span className="border border-violet-300/30 px-2 py-1 text-[10px] text-violet-100">Âm nhạc</span><span className="border border-violet-300/30 px-2 py-1 text-[10px] text-violet-100">Talkshow</span></div><p className="mt-3 text-xs leading-5 text-zinc-400">Hồ sơ và số liệu minh họa; dữ liệu creator thật cần API và xác minh.</p></article>
+              </section>
+            ) : activeTab === 'wallet' ? (
+              <section className="space-y-4">
+                <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">WALLET & COINS</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Ví của bạn</h1><p className="mt-1 text-sm text-zinc-400">Giao diện tham chiếu — chưa có số dư hoặc giao dịch thật.</p></div>
+                <div className="border border-violet-300/35 bg-violet-400/[0.07] p-4"><p className="text-xs text-zinc-400">Số dư xu</p><p className="mt-1 font-display text-3xl font-bold text-white">— <span className="text-sm text-violet-200">xu</span></p><p className="mt-2 text-[11px] text-zinc-500">Chưa kết nối ledger phía máy chủ.</p></div>
+                <div className="grid grid-cols-2 gap-2">{[['Starter','29.000 ₫'],['Basic','59.000 ₫'],['Fan','149.000 ₫'],['Supporter','299.000 ₫'],['Super Fan','599.000 ₫']].map(([n,p])=><div key={n} className="border border-white/15 p-3"><p className="text-xs text-zinc-400">{n}</p><p className="mt-1 font-semibold text-white">{p}</p><p className="text-[10px] text-zinc-500">Giá tham chiếu</p></div>)}</div>
+                <div className="border border-white/15 p-3"><p className="font-semibold text-white">Thành viên</p><p className="mt-1 text-xs text-zinc-400">VIP: 99.000–149.000 ₫/tháng · Premium: 249.000–399.000 ₫/tháng. Giá thử nghiệm, chưa mở bán.</p></div>
+                <button type="button" onClick={()=>setWalletNotice('Checkout chưa kết nối. Không có khoản thanh toán hoặc nạp xu nào được thực hiện.')} className="min-h-[44px] w-full border border-violet-300/50 bg-violet-400/15 text-sm font-semibold text-violet-100">Nạp xu — chưa khả dụng</button>{walletNotice && <p role="status" className="border border-violet-300/25 p-3 text-xs text-violet-100">{walletNotice}</p>}
+                <p className="text-[11px] leading-5 text-zinc-500">Thanh toán thật cần cổng được hỗ trợ, webhook idempotent, ledger bất biến, đối soát, refund/chargeback và giới hạn chi tiêu. Pending/failed không được cấp xu.</p>
+              </section>
+            ) : activeTab === 'profile' ? (
+              <section className="space-y-4">
+                <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">ACCOUNT</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Hồ sơ</h1><p className="mt-1 text-sm text-zinc-400">Khách · chưa đăng nhập</p></div>
+                <div className="border border-white/15 p-4"><p className="font-semibold text-white">Tài khoản VITAMIN.LIVE</p><p className="mt-1 text-xs text-zinc-400">Đăng nhập để đồng bộ hồ sơ và thiết bị.</p><a href={resolveAppUrl('/auth.html')} className="mt-3 flex min-h-[42px] items-center justify-center border border-violet-300/40 bg-violet-400/10 text-sm font-semibold text-violet-100">Đăng nhập / Đăng ký</a></div>
+                <button type="button" onClick={()=>setActiveTab('saved')} className="flex min-h-[44px] w-full items-center justify-between border border-white/15 px-3 text-sm text-white">Nội dung đã lưu <Bookmark className="h-4 w-4 text-violet-200"/></button>
+                <button type="button" onClick={()=>setActiveTab('wallet')} className="flex min-h-[44px] w-full items-center justify-between border border-white/15 px-3 text-sm text-white">Ví & số dư xu <span className="text-violet-200">→</span></button>
+                <div className="border border-white/15 p-3"><p className="text-sm font-semibold text-white">Riêng tư & thiết bị</p><p className="mt-1 text-xs leading-5 text-zinc-400">Kiểm soát trạng thái online, phiên đăng nhập và nội dung hiển thị trên màn hình chuyển ứng dụng.</p></div>
+                <div className="border border-white/15 p-3"><p className="text-sm font-semibold text-white">Gamification</p><p className="mt-1 text-xs leading-5 text-zinc-400">Điểm danh, streak 3–7–30 ngày, supporter badge, fan level và bảng xếp hạng tuần — chưa ghi nhận điểm thật.</p></div>
+              </section>
             ) : (
               <>
                 {activeTab === 'discover' && !query && category === 'all' && (
@@ -890,7 +917,7 @@ export default function App() {
           aria-label="Thanh điều hướng di động"
           className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
         >
-          <div className="grid h-14 grid-cols-4 items-center">
+          <div className="grid h-14 grid-cols-5 items-center">
             <button
               type="button"
               onClick={() => handleSelectNavTab('discover')}
@@ -927,38 +954,40 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => handleSelectNavTab('categories')}
+              onClick={() => handleSelectNavTab('creators')}
               className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'categories' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
+                activeTab === 'creators' ? 'text-violet-200' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'categories' ? 'scale-x-100' : 'scale-x-0'
+                  activeTab === 'creators' ? 'scale-x-100' : 'scale-x-0'
                 }`}
               />
               <FolderOpen className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Danh mục</span>
+              <span className="text-[11px] font-medium whitespace-nowrap">Creator</span>
             </button>
 
             <button
               type="button"
-              onClick={() => handleSelectNavTab('saved')}
+              onClick={() => handleSelectNavTab('wallet')}
               className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'saved' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
+                activeTab === 'wallet' ? 'text-violet-200' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'saved' ? 'scale-x-100' : 'scale-x-0'
+                  activeTab === 'wallet' ? 'scale-x-100' : 'scale-x-0'
                 }`}
               />
               <Bookmark className="h-4 w-4" />
-              <span className="text-[11px] font-medium tabular-nums whitespace-nowrap">
-                Đã lưu ({savedIds.length})
-              </span>
+              <span className="text-[11px] font-medium whitespace-nowrap">Ví</span>
+            </button>
+            <button type="button" onClick={() => handleSelectNavTab('profile')} className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 ${activeTab === 'profile' ? 'text-violet-200' : 'text-zinc-500'}`}>
+              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-violet-300 ${activeTab === 'profile' ? 'scale-x-100' : 'scale-x-0'}`} />
+              <ShieldCheck className="h-4 w-4" /><span className="text-[11px] font-medium">Hồ sơ</span>
             </button>
           </div>
         </nav>
@@ -985,6 +1014,7 @@ export default function App() {
         />
       )}
 
+      {!ageAllowed && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 px-5 backdrop-blur-xl"><section role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title" className="w-full max-w-[380px] border border-violet-300/40 bg-[#100b1c] p-5"><p className="text-[10px] font-semibold tracking-[0.22em] text-violet-200">VITAMIN.LIVE · AGE GATE</p><h2 id="vitamin-age-title" className="mt-3 font-display text-2xl font-bold text-white">Chỉ dành cho người trưởng thành</h2><p className="mt-2 text-sm leading-6 text-zinc-300">Nền tảng dành cho người từ đủ 18 tuổi. Nội dung nhạy cảm phải được ẩn cho đến khi có quy trình xác minh phù hợp tại thị trường triển khai.</p><label className="mt-4 flex items-start gap-3 border border-white/15 p-3 text-xs leading-5 text-zinc-200"><input type="checkbox" checked={ageConfirmed} onChange={e=>setAgeConfirmed(e.target.checked)} className="mt-1 h-4 w-4 accent-violet-400"/>Tôi xác nhận mình đã đủ 18 tuổi.</label><button type="button" disabled={!ageConfirmed} onClick={()=>{try{window.localStorage.setItem('vitamin_age_gate_v1','accepted');}catch{}setAgeAllowed(true);}} className="mt-4 min-h-[46px] w-full bg-violet-300 px-4 text-sm font-bold text-black disabled:opacity-40">XÁC NHẬN VÀ TIẾP TỤC</button><p className="mt-3 text-[10px] leading-4 text-zinc-500">Tự xác nhận không thay thế xác minh tuổi/danh tính thực tế hoặc yêu cầu pháp lý.</p></section></div>}
       {/* Vercel Web Analytics */}
       <Analytics />
     </div>
