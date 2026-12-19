@@ -2,9 +2,9 @@
 
 <!-- coderabbit-ai-generated-section:v1:30ae7b6920601bc60af43d0fe7ae3c1c367efa215fd26aecd2ab2e310d5f325d -->
 
-# MiTaMin.Live
+# VITAMIN.LIVE
 
-MiTaMin.Live is a mobile-first video and live-channel web app built with React 19, TypeScript, Vite 8, Tailwind CSS 4, and hls.js. The repository currently contains four HTML pages: the main catalog, Admin, Auth, and Stripcash Hub. The production build emits the catalog, Admin, and Stripcash Hub.
+VITAMIN.LIVE is a mobile-first video and live-channel web app built with React 19, TypeScript, Vite 8, Tailwind CSS 4, and hls.js. The repository currently contains four HTML pages: the main catalog, Admin, Auth, and Stripcash Hub. The production build emits the catalog, Admin, and Stripcash Hub.
 
 > **Implementation status:** the public catalog and M3U player are client-side features; Admin moderation calls the HGXXX Preview API directly; the Auth page is a UI scaffold; server-side session and admin-proxy handlers exist in `functions/` but are not yet wired into the Admin/Auth screens; Stripcash is a UI scaffold only. Do not interpret the presence of server handlers or screens as proof of a live integration.
 
