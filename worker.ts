@@ -232,6 +232,15 @@ async function syncRoomStatus(env:WorkerEnv,room:{id:string;provider_room_ref:st
   }catch{/* Keep last known state when provider polling is temporarily unavailable. */}
 }
 
+async function creatorLiveStatus(request:Request,env:WorkerEnv):Promise<Response>{
+  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
+  const creator=await creatorForUser(env,user.id);if(!creator)return json({error:"creator_profile_required"},404);
+  const room=await env.DB.prepare("SELECT id,title,description,status,provider_room_ref,playback_url,started_at FROM live_rooms WHERE creator_id=? AND status IN ('scheduled','live') ORDER BY created_at DESC LIMIT 1").bind(creator.id).first<{id:string;title:string;description:string;status:string;provider_room_ref:string|null;playback_url:string|null;started_at:string|null}>();
+  if(room)await syncRoomStatus(env,room);
+  const latest=await env.DB.prepare("SELECT id,title,description,status,playback_url,started_at FROM live_rooms WHERE id=? LIMIT 1").bind(room?.id||"").first();
+  return json({creator:{id:creator.id,handle:creator.handle,verificationStatus:creator.verification_status},room:latest||null,providerConfigured:Boolean(env.STREAM_API_TOKEN&&env.STREAM_ACCOUNT_ID)});
+}
+
 async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>{
   const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
   const rows=await env.DB.prepare("SELECT tier,status,starts_at,ends_at FROM memberships WHERE user_id=? ORDER BY created_at DESC LIMIT 10").bind(user.id).all();
@@ -255,6 +264,7 @@ export default {
   if(url.pathname==="/api/auth/profile")return request.method==="PATCH"?updateProfile(request,env):methodNotAllowed();
   if(url.pathname==="/api/creator/apply")return request.method==="POST"?creatorApply(request,env):methodNotAllowed();
   if(url.pathname==="/api/me/membership")return request.method==="GET"?membershipStatus(request,env):methodNotAllowed();
+  if(url.pathname==="/api/creator/me")return request.method==="GET"?creatorLiveStatus(request,env):methodNotAllowed();
   if(url.pathname==="/api/creator/live/start")return request.method==="POST"?creatorLiveStart(request,env):methodNotAllowed();
   if(url.pathname==="/api/creator/live/end")return request.method==="POST"?creatorLiveEnd(request,env):methodNotAllowed();
   if(url.pathname==="/api/public/creators"){
