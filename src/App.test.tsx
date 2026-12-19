@@ -11,18 +11,18 @@ function mockAnalytics(t: TestContext) {
 }
 
 function mockBrowserStorage(t: TestContext, getItem: Storage['getItem']) {
-  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  Object.defineProperty(globalThis, 'window', {
-    configurable: true,
-    value: {localStorage: {getItem}},
-  });
-  t.after(() => {
-    if (originalWindow) {
-      Object.defineProperty(globalThis, 'window', originalWindow);
-    } else {
-      Reflect.deleteProperty(globalThis, 'window');
-    }
-  });
+  const localStorage = {getItem};
+  for (const [key, value] of Object.entries({window: {localStorage}, localStorage})) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, {configurable: true, value});
+    t.after(() => {
+      if (original) {
+        Object.defineProperty(globalThis, key, original);
+      } else {
+        Reflect.deleteProperty(globalThis, key);
+      }
+    });
+  }
 }
 
 test('the storefront renders exactly one Analytics instance on initial load', async (t) => {
@@ -35,33 +35,27 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   assert.equal(analytics.callCount(), 1);
 });
 
-test('the admin page renders Analytics across initial storage states', async (t) => {
+test('the admin page renders Analytics while checking the admin session', async (t) => {
   const analytics = mockAnalytics(t);
   const {default: AdminApp} = await import('./AdminApp');
 
   await t.test('renders exactly one Analytics instance without browser storage', () => {
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /HGXXX Admin/);
-    assert.match(html, /Không có nguồn nào trong trạng thái này/);
+    assert.match(html, /KinoStream Admin/);
+    assert.match(html, /Đang kiểm tra phiên/);
     assert.equal(analytics.callCount(), 1);
   });
 
-  await t.test('renders Analytics with a saved token and ignores the legacy local catalog', (t) => {
+  await t.test('renders exactly one Analytics instance and ignores stored moderation sources', (t) => {
     analytics.resetCalls();
-    const adminToken = 'synthetic-test-token';
     const storedSource = {...DEFAULT_ADMIN_SOURCES[0], id: 'stored-source', title: 'Stored test source'};
-    mockBrowserStorage(t, (key) => {
-      if (key === 'kinostream_hgxxx_admin_token_v1') return adminToken;
-      if (key === ADMIN_SOURCES_STORAGE_KEY) return JSON.stringify([storedSource]);
-      return null;
-    });
+    mockBrowserStorage(t, (key) => key === ADMIN_SOURCES_STORAGE_KEY ? JSON.stringify([storedSource]) : null);
 
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /API key đã khóa sau khi kết nối/);
-    assert.doesNotMatch(html, /Stored test source/);
-    assert.match(html, /Không có nguồn nào trong trạng thái này/);
+    assert.match(html, /Đang kiểm tra phiên/);
+    assert.doesNotMatch(html, /Stored test source|Hàng đợi kiểm duyệt/);
     assert.equal(analytics.callCount(), 1);
   });
 
@@ -76,7 +70,9 @@ test('the admin page renders Analytics across initial storage states', async (t)
 
       const html = renderToStaticMarkup(<AdminApp />);
 
-      assert.match(html, /Không có nguồn nào trong trạng thái này/);
+      assert.match(html, /Đang kiểm tra phiên/);
+      assert.doesNotMatch(html, /Hàng đợi kiểm duyệt/);
+      assert.ok(!html.includes(DEFAULT_ADMIN_SOURCES[0].title), 'does not render a default source');
       assert.equal(analytics.callCount(), 1);
     });
   }

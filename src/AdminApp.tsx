@@ -9,7 +9,26 @@ import {
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
 
-type FilterTab = 'all' | AdminSourceStatus;
+type Status = 'pending' | 'approved' | 'rejected';
+type VideoRecord = {
+  id: string;
+  title: string;
+  source_type?: string;
+  external_url?: string | null;
+  content_type?: string | null;
+  size_bytes?: number | null;
+  created_at?: string;
+  moderation_status: Status;
+};
+type ApiResult = {authenticated?: boolean; ok?: boolean; error?: string; total?: number; items?: VideoRecord[]};
+type Notice = {kind: 'success' | 'error'; text: string} | null;
+
+const SAVED_KEY = 'kinostream_saved_ids_v1';
+const BADGES: Record<Status, string> = {
+  pending: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+  approved: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+  rejected: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
+};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
@@ -759,20 +778,6 @@ export default function AdminApp() {
         </main>
       </div>
       {activeVideo && <VideoPlayerModal item={activeVideo} upNext={[]} isSaved={savedIds.includes(activeVideo.id)} onClose={() => setActiveVideo(null)} onSelectVideo={setActiveVideo} onToggleSave={(id) => setSavedIds((prev) => toggleSavedId(prev, id))} onOpenShare={() => {}}/>}
-
-      {activeVideo && (
-        <VideoPlayerModal
-          item={activeVideo}
-          upNext={upNextForAdmin}
-          isSaved={savedIds.includes(activeVideo.id)}
-          onClose={() => setActiveVideo(null)}
-          onSelectVideo={(next) => setActiveVideo(next)}
-          onToggleSave={(id) => setSavedIds((prev) => toggleSavedId(prev, id))}
-          onOpenShare={() => {}}
-        />
-      )}
-
-      {/* Vercel Web Analytics */}
       <Analytics />
     </div>
   );
