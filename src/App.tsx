@@ -1,6 +1,7 @@
 import {ChangeEvent, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Bookmark,
+  Play,
   CheckCircle2,
   ClipboardPaste,
   Clock,
@@ -21,7 +22,6 @@ import {HeroCarousel} from './components/HeroCarousel';
 import {LiveChannelCard} from './components/LiveChannelCard';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
-import {parseCompliantJsonCatalog} from './utils/jsonCatalogParser';
 import {
   CATEGORY_OPTIONS,
   MEDIA_CATALOG,
@@ -39,7 +39,7 @@ import {
 } from './utils/m3uParser';
 import {resolveAppUrl} from './utils/assetUrl';
 
-type NavTab = 'discover' | 'live' | 'categories' | 'saved' | 'creators' | 'profile';
+type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved' | 'creators' | 'profile';
 
 type PublicCreator = {id:string;handle:string;display_name:string;bio:string;avatar_url:string|null;verified_at:string|null;is_live:number};
 type PublicLiveRoom = {id:string;title:string;description:string;aspect_ratio:string;started_at:string|null;playback_url:string;creator_handle:string;creator_name:string};
@@ -47,7 +47,6 @@ type CreatorConsole = {creator:{id:string;handle:string;verificationStatus:strin
 type LiveIngest = {roomId:string;provider:string;playbackUrl:string;ingest:{url:string;streamKey:string};providerStatus:string|null};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
-const CUSTOM_CATALOG_STORAGE_KEY = 'kinostream_custom_catalog_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
 const PLAYLIST_ASSET_URL = resolveAppUrl('/assets/aistudio/playlist_cd52d4d2.m3u');
 
@@ -81,20 +80,8 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('featured');
 
-  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(CUSTOM_CATALOG_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Ignore storage read errors
-    }
-    return [];
-  });
+  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
+  const apiBase = (import.meta.env?.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
   const [jsonNotice, setJsonNotice] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -170,36 +157,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(CUSTOM_CATALOG_STORAGE_KEY, JSON.stringify(customVodItems));
-    } catch {
-      // Ignore storage write errors
-    }
-  }, [customVodItems]);
-
-  useEffect(() => {
-    try {
       window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recentIds));
     } catch {
       // Ignore storage write errors
     }
   }, [recentIds]);
-
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === CUSTOM_CATALOG_STORAGE_KEY && event.newValue) {
-        try {
-          const parsed = JSON.parse(event.newValue);
-          if (Array.isArray(parsed)) {
-            setCustomVodItems(parsed);
-          }
-        } catch {
-          // Ignore malformed storage payload
-        }
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
 
   const loadDefaultPlaylist = async () => {
     setLiveLoading(true);
@@ -224,6 +186,16 @@ export default function App() {
   useEffect(() => {
     loadDefaultPlaylist();
     let cancelled = false;
+    fetch(apiBase + '/api/video-catalog')
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('HGXXX catalog unavailable')))
+      .then((payload) => !cancelled && setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
+        id: item.id, title: item.title, subtitle: item.category || item.provider,
+        description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
+        categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
+        hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
+        accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
+      }))))
+      .catch(() => !cancelled && setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
     Promise.all([
       fetch('/api/public/creators').then((response) => response.ok ? response.json() : {items: []}),
       fetch('/api/public/live-rooms').then((response) => response.ok ? response.json() : {items: []}),
@@ -278,44 +250,8 @@ export default function App() {
   };
 
   const handleImportJsonFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-    try {
-      const text = await file.text();
-      const result = parseCompliantJsonCatalog(text);
-      const skippedTotal = result.skippedUnapproved + result.skippedUnsafe + result.skippedInvalid;
-
-      if (result.items.length === 0) {
-        setJsonNotice({
-          type: 'error',
-          message:
-            skippedTotal > 0
-              ? `Không có mục hợp lệ để nhập từ "${file.name}" (đã bỏ qua ${result.skippedUnapproved} mục chưa duyệt, ${result.skippedUnsafe} mục không phù hợp, ${result.skippedInvalid} mục lỗi).`
-              : `Tệp "${file.name}" không chứa mục video nào.`,
-        });
-      } else {
-        setCustomVodItems(result.items);
-        setCategory('all');
-        setQuery('');
-        const skippedNote =
-          skippedTotal > 0
-            ? ` (bỏ qua ${result.skippedUnapproved + result.skippedUnsafe + result.skippedInvalid} mục không hợp lệ/chưa duyệt)`
-            : '';
-        setJsonNotice({
-          type: 'success',
-          message: `Đã nhập ${result.items.length} video hợp lệ từ "${file.name}"${skippedNote}.`,
-        });
-      }
-    } catch (err) {
-      setJsonNotice({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Không thể đọc tệp JSON đã chọn.',
-      });
-    } finally {
-      event.target.value = '';
-    }
+    event.target.value = '';
+    setJsonNotice({type: 'error', message: 'JSON không được nhập và công khai trực tiếp từ trình duyệt. Hãy gửi vào hàng chờ duyệt trong KinoStream Admin.'});
   };
 
   const handleImportM3uFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -358,7 +294,7 @@ export default function App() {
   };
 
   const fullVodCatalog = useMemo(
-    () => (customVodItems.length > 0 ? [...customVodItems, ...MEDIA_CATALOG] : MEDIA_CATALOG),
+    () => [...customVodItems, ...MEDIA_CATALOG],
     [customVodItems]
   );
 
@@ -437,13 +373,38 @@ export default function App() {
     return fullVodCatalog.filter((item) => item.id !== activeVideo.id).slice(0, 3);
   }, [activeVideo, liveChannels, fullVodCatalog]);
 
-  const handleOpenMedia = (item: MediaItem) => {
+  const openPlayer = (item: MediaItem) => {
     setActiveVideo(item);
+    setActiveTab('player');
     setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
   };
 
+  const handleOpenMedia = async (item: MediaItem) => {
+    const channel = liveChannels.find((entry) => entry.id === item.id);
+    if (item.isLive && channel) {
+      openPlayer(channelToMediaItem(channel));
+      return;
+    }
+    if (!customVodItems.some((source) => source.id === item.id)) {
+      setJsonNotice({type: 'error', message: 'Nguồn chưa được cấp quyền phát từ HGXXX. Hãy gửi nguồn vào hàng chờ kiểm duyệt.'});
+      return;
+    }
+    try {
+      const response = await fetch(apiBase + '/api/video-sources/' + encodeURIComponent(item.id) + '/playback');
+      const payload = await response.json();
+      if (!response.ok || !payload.stream_url) throw new Error(payload.error || 'playback_locked');
+      openPlayer({...item, streamUrl: payload.stream_url});
+    } catch {
+      setJsonNotice({type: 'error', message: 'HGXXX đang khóa phát: nguồn chưa đủ bằng chứng quyền hợp lệ.'});
+    }
+  };
+
   const handlePlayChannel = (channel: M3uChannel) => {
-    handleOpenMedia(channelToMediaItem(channel));
+    openPlayer(channelToMediaItem(channel));
+  };
+
+  const handleClosePlayer = () => {
+    setActiveTab('discover');
   };
 
   const handleToggleSave = (id: string) => {
@@ -502,13 +463,35 @@ export default function App() {
         <main id="main-content" className="px-4 pt-4">
           <div
             key={activeTab === 'discover' ? `discover-${category}` : activeTab}
-            className="space-y-4 animate-tab-enter"
+            className={activeTab === 'player' ? 'space-y-4' : 'space-y-4 animate-tab-enter'}
           >
-            {activeTab === 'live' ? (
+            {activeTab === 'player' ? (
+              activeVideo ? (
+                <section aria-label="Phát video" className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <h1 className="font-display text-xl font-bold text-white">Phát video</h1>
+                    <button type="button" onClick={handleClosePlayer} className="min-h-[40px] border border-white/[0.16] px-3 text-xs text-zinc-200">Quay lại</button>
+                  </div>
+                  <VideoPlayerModal
+                    key={activeVideo.id}
+                    embedded
+                    item={activeVideo}
+                    upNext={upNextItems}
+                    isSaved={savedIds.includes(activeVideo.id)}
+                    onClose={handleClosePlayer}
+                    onSelectVideo={handleOpenMedia}
+                    onToggleSave={handleToggleSave}
+                    onOpenShare={handleOpenShareWidget}
+                  />
+                </section>
+              ) : (
+                <div className="border border-white/[0.14] p-6 text-center text-sm text-zinc-400">Chọn một video để phát.</div>
+              )
+            ) : activeTab === 'live' ? (
               <>
                 <section aria-label="Creator đang phát trực tiếp" className="space-y-3">
                   <div className="flex items-center justify-between"><h2 className="font-display text-base font-semibold text-white">Creator đang phát</h2><span className="font-mono text-[11px] text-zinc-400">{publicLiveRooms.length} phòng</span></div>
-                  {publicLiveRooms.length===0 ? <p className="border border-white/15 p-3 text-xs text-zinc-400">Chưa có phòng Live được kết nối nguồn phát. Khi Creator có playback URL hợp lệ, phòng sẽ xuất hiện tại đây.</p> : <div className="grid grid-cols-2 gap-3">{publicLiveRooms.map((room)=>{const item:MediaItem={id:`room-${room.id}`,title:room.title,subtitle:`@ ${room.creator_handle}`,description:room.description,category:'documentary',categoryLabel:room.creator_name,durationSec:0,views:0,year:2026,resolution:'1080p',hlsTag:'HLS Live',director:room.creator_handle,thumbnail:null,accentGradient:'from-rose-950 via-black to-black',isLive:true,streamUrl:room.playback_url,groupTitle:room.creator_name};return <article key={room.id} className="border border-white/15 p-3"><p className="mb-2 border border-rose-400/40 px-2 py-1 text-[10px] text-rose-200">LIVE · @{room.creator_handle}</p><h3 className="line-clamp-2 text-sm font-semibold text-white">{room.title}</h3><p className="mt-1 line-clamp-2 text-xs text-zinc-400">{room.description}</p><button type="button" onClick={()=>handleOpenMedia(item)} className="mt-3 min-h-[40px] w-full border border-white bg-white text-xs font-semibold text-black">Xem trực tiếp</button></article>;})}</div>}
+                  {publicLiveRooms.length===0 ? <p className="border border-white/15 p-3 text-xs text-zinc-400">Chưa có phòng Live được kết nối nguồn phát. Khi Creator có playback URL hợp lệ, phòng sẽ xuất hiện tại đây.</p> : <div className="grid grid-cols-2 gap-3">{publicLiveRooms.map((room)=>{const item:MediaItem={id:`room-${room.id}`,title:room.title,subtitle:`@ ${room.creator_handle}`,description:room.description,category:'documentary',categoryLabel:room.creator_name,durationSec:0,views:0,year:2026,resolution:'1080p',hlsTag:'HLS Live',director:room.creator_handle,thumbnail:null,accentGradient:'from-rose-950 via-black to-black',isLive:true,streamUrl:room.playback_url,groupTitle:room.creator_name};return <article key={room.id} className="border border-white/15 p-3"><p className="mb-2 border border-rose-400/40 px-2 py-1 text-[10px] text-rose-200">LIVE · @{room.creator_handle}</p><h3 className="line-clamp-2 text-sm font-semibold text-white">{room.title}</h3><p className="mt-1 line-clamp-2 text-xs text-zinc-400">{room.description}</p><button type="button" onClick={()=>openPlayer(item)} className="mt-3 min-h-[40px] w-full border border-white bg-white text-xs font-semibold text-black">Xem trực tiếp</button></article>;})}</div>}
                 </section>
                 {/* Existing licensed M3U live channel workspace */}
                 <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
@@ -855,7 +838,7 @@ export default function App() {
                         <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
                         <span className="line-clamp-2">
                           {jsonNotice?.message ??
-                            `Đang hiển thị ${customVodItems.length} video nhập cục bộ.`}
+                            `Đang hiển thị ${customVodItems.length} video đã duyệt từ HGXXX.`}
                         </span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -985,7 +968,7 @@ export default function App() {
           aria-label="Thanh điều hướng di động"
           className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
         >
-          <div className="grid h-14 grid-cols-5 items-center">
+          <div className="grid h-14 grid-cols-6 items-center">
             <button
               type="button"
               onClick={() => handleSelectNavTab('discover')}
@@ -1018,6 +1001,16 @@ export default function App() {
               />
               <Radio className="h-4 w-4" />
               <span className="text-[11px] font-medium whitespace-nowrap">Trực tiếp</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectNavTab('player')}
+              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'player' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
+            >
+              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-white transition-transform duration-200 ${activeTab === 'player' ? 'scale-x-100' : 'scale-x-0'}`} />
+              <Play className="h-4 w-4" />
+              <span className="text-[11px] font-medium whitespace-nowrap">Phát video</span>
             </button>
 
             <button
@@ -1069,22 +1062,10 @@ export default function App() {
         onDismiss={() => setShareWidgetOpen(false)}
       />
 
-      {/* Video Player Modal */}
-      {activeVideo && (
-        <VideoPlayerModal
-          item={activeVideo}
-          upNext={upNextItems}
-          isSaved={savedIds.includes(activeVideo.id)}
-          onClose={() => setActiveVideo(null)}
-          onSelectVideo={handleOpenMedia}
-          onToggleSave={handleToggleSave}
-          onOpenShare={handleOpenShareWidget}
-        />
-      )}
-
       {!ageAllowed && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 px-5 backdrop-blur-xl"><section role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title" className="w-full max-w-[380px] border border-violet-300/40 bg-[#100b1c] p-5"><p className="text-[10px] font-semibold tracking-[0.22em] text-violet-200">VITAMIN.LIVE · AGE GATE</p><h2 id="vitamin-age-title" className="mt-3 font-display text-2xl font-bold text-white">Chỉ dành cho người trưởng thành</h2><p className="mt-2 text-sm leading-6 text-zinc-300">Nền tảng dành cho người từ đủ 18 tuổi. Nội dung nhạy cảm phải được ẩn cho đến khi có quy trình xác minh phù hợp tại thị trường triển khai.</p><label className="mt-4 flex items-start gap-3 border border-white/15 p-3 text-xs leading-5 text-zinc-200"><input type="checkbox" checked={ageConfirmed} onChange={e=>setAgeConfirmed(e.target.checked)} className="mt-1 h-4 w-4 accent-violet-400"/>Tôi xác nhận mình đã đủ 18 tuổi.</label><button type="button" disabled={!ageConfirmed} onClick={()=>{try{window.localStorage.setItem('vitamin_age_gate_v1','accepted');}catch{}setAgeAllowed(true);}} className="mt-4 min-h-[46px] w-full bg-violet-300 px-4 text-sm font-bold text-black disabled:opacity-40">XÁC NHẬN VÀ TIẾP TỤC</button><p className="mt-3 text-[10px] leading-4 text-zinc-500">Tự xác nhận không thay thế xác minh tuổi/danh tính thực tế hoặc yêu cầu pháp lý.</p></section></div>}
       {/* Vercel Web Analytics */}
       <Analytics />
+
     </div>
   );
 }
