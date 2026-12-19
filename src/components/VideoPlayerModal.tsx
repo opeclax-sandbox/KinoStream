@@ -66,7 +66,7 @@ export function VideoPlayerModal({
   const [isPlaying, setIsPlaying] = useState(Boolean(item.streamUrl));
   const [isMuted, setIsMuted] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
-  const [quality, setQuality] = useState<string>('auto');
+  const [quality, setQuality] = useState<string>(isStreamable ? 'auto' : item.resolution);
   const [availableQualities, setAvailableQualities] = useState<Array<{label: string; level: number}>>([]);
   const [currentQuality, setCurrentQuality] = useState('Auto');
   const [streamDuration, setStreamDuration] = useState(0);
@@ -101,8 +101,8 @@ export function VideoPlayerModal({
 
   useEffect(() => {
     setCurrentSec(0);
-    setIsPlaying(Boolean(item.streamUrl));
-    setQuality(item.streamUrl ? 'auto' : item.resolution);
+    setIsPlaying(isStreamable);
+    setQuality(isStreamable ? 'auto' : item.resolution);
     setAvailableQualities([]);
     setCurrentQuality('Auto');
     setStreamDuration(0);
@@ -293,15 +293,12 @@ export function VideoPlayerModal({
   useEffect(() => {
     const videoEl = videoRef.current;
     if (!isStreamable || !videoEl) return;
-    const updateTime = () => setCurrentSec(videoEl.currentTime || 0);
     const updateDuration = () => {
       if (Number.isFinite(videoEl.duration)) setStreamDuration(videoEl.duration);
     };
-    videoEl.addEventListener('timeupdate', updateTime);
     videoEl.addEventListener('durationchange', updateDuration);
     videoEl.addEventListener('loadedmetadata', updateDuration);
     return () => {
-      videoEl.removeEventListener('timeupdate', updateTime);
       videoEl.removeEventListener('durationchange', updateDuration);
       videoEl.removeEventListener('loadedmetadata', updateDuration);
     };
@@ -340,10 +337,18 @@ export function VideoPlayerModal({
     const isIOS =
       /iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const videoEl = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
-    if (isIOS && isStreamable && videoEl?.webkitEnterFullscreen) {
-      videoEl.webkitEnterFullscreen();
-      return;
+    const videoEl = videoRef.current as (HTMLVideoElement & {
+      webkitEnterFullscreen?: () => void;
+      webkitSupportsFullscreen?: boolean;
+      webkitDisplayingFullscreen?: boolean;
+    }) | null;
+    if (isIOS && isStreamable && videoEl?.webkitSupportsFullscreen && videoEl.webkitEnterFullscreen) {
+      try {
+        videoEl.webkitEnterFullscreen();
+        if (videoEl.webkitDisplayingFullscreen) return;
+      } catch {
+        // Native entry can fail when the video is not ready. Use CSS fullscreen.
+      }
     }
     setIsFullscreen(true);
     if (isIOS) return;
@@ -402,6 +407,8 @@ export function VideoPlayerModal({
         if (isFullscreen) {
           event.preventDefault();
           handleExitFullscreen();
+        } else if (embedded) {
+          onClose();
         } else {
           requestClose();
         }

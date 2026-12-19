@@ -38,7 +38,6 @@ import {
   parseM3uPlaylist,
 } from './utils/m3uParser';
 import {resolveAppUrl} from './utils/assetUrl';
-import {SAMPLE_COMPLIANT_JSON_CATALOG} from './utils/jsonCatalogParser';
 
 type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved' | 'creators' | 'profile';
 
@@ -298,20 +297,6 @@ export default function App() {
     setJsonNotice({type: 'error', message: 'JSON không được nhập và công khai trực tiếp từ trình duyệt. Hãy gửi vào hàng chờ duyệt trong KinoStream Admin.'});
   };
 
-  const handleDownloadSampleJson = () => {
-    const blob = new Blob([JSON.stringify(SAMPLE_COMPLIANT_JSON_CATALOG, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = objectUrl;
-    anchor.download = 'kinostream-catalog-sample.json';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(objectUrl);
-  };
-
   const handleImportM3uFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) {
@@ -519,7 +504,7 @@ export default function App() {
         <main id="main-content" className="px-4 pt-4">
           <div
             key={activeTab === 'discover' ? `discover-${category}` : activeTab}
-            className="space-y-4 animate-tab-enter"
+            className={activeTab === 'player' ? 'space-y-4' : 'space-y-4 animate-tab-enter'}
           >
             {activeTab === 'player' ? (
               activeVideo ? (
@@ -535,7 +520,14 @@ export default function App() {
                     upNext={upNextItems}
                     isSaved={savedIds.includes(activeVideo.id)}
                     onClose={handleClosePlayer}
-                    onSelectVideo={handleOpenMedia}
+                    onSelectVideo={(item) => {
+                      if (item.isLive) {
+                        const channel = liveChannels.find((entry) => entry.id === item.id);
+                        if (channel) handlePlayChannel(channel);
+                      } else {
+                        void handleOpenMedia(item);
+                      }
+                    }}
                     onToggleSave={handleToggleSave}
                     onOpenShare={handleOpenShareWidget}
                   />
@@ -866,10 +858,6 @@ export default function App() {
                       <span>Nạp JSON</span>
                     </button>
 
-                    <button type="button" onClick={handleDownloadSampleJson} className="vercel-card min-h-[42px] border border-white/[0.14] px-2 text-xs font-medium text-white whitespace-nowrap">
-                      Mẫu JSON
-                    </button>
-
                     <div className="relative flex items-center">
                       <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
                       <label htmlFor="sort-select" className="sr-only">
@@ -1074,7 +1062,7 @@ export default function App() {
             >
               <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-white transition-transform duration-200 ${activeTab === 'player' ? 'scale-x-100' : 'scale-x-0'}`} />
               <Play className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Phát video</span>
+              <span className="text-[11px] font-medium whitespace-nowrap">Phát</span>
             </button>
 
             <button

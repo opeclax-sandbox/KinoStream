@@ -43,7 +43,7 @@ function preview(t: TestContext, options: {migrate?: boolean; stream?: boolean} 
             bind,
             async first<T>() { return (statement.get(...args) as T | undefined) ?? null; },
             async all<T>() { return {results: statement.all(...args) as T[], success: true}; },
-            async run() { statement.run(...args); return {success: true}; },
+            async run() { return {success: true, meta: {changes: Number(statement.run(...args).changes)}}; },
           };
         }
         return bind();

@@ -2,18 +2,26 @@
 
 Mobile-first video discovery and live-channel product prototype, based on the VITAMIN.LIVE product strategy and wireframe.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5d11f9df4a8e326b2590604661c6223c71f22b96a49041491d3fadc283c4b6c1 -->
+
 ## Product navigation
-- **Discover:** existing catalog, search, filters, saved items, the approved HGXXX catalog and HLS/MP4 playback.
-- **Live:** existing M3U/HLS channel playback. The product direction is vertical 9:16 interactive rooms.
-- **Player:** in-page HLS/MP4 playback, fullscreen and quality controls.
+
+- **Discover:** HGXXX catalog, search, filters and saved items. Public VOD playback requires authorization from HGXXX; JSON files are directed to Admin for moderation.
+- **Live:** M3U playlist loading and import, channel filters, HLS playback and free viewing of connected Creator Live rooms in Preview. Interactive vertical rooms remain a product direction.
+- **Player:** HLS and MP4 playback in a dedicated tab, with VOD seeking, fullscreen and QR sharing. HLS quality selection is available when the stream exposes multiple levels. The player offers a stream URL for external playback when the browser cannot open it.
 - **Creators:** verified creator discovery and Preview live studio.
+- **Saved:** videos saved for later.
 - **Profile:** account entry, saved content, privacy/device information and membership entry points.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Safety and compliance boundaries
 - The age dialog is a self-declaration only. It is not age or identity verification.
 - Do not expose sensitive previews before market-specific age verification is implemented.
 - Creator data and badges shown in the UI are illustrative unless verified by a trusted backend.
-- The Wallet is a prototype. No checkout, payment collection, coin balance or coin issuance is connected.
+- Checkout, payment collection, coin balances and coin issuance are disabled in Preview.
 - Live chat, reactions, gifts and real-time creator rooms require a live-streaming and moderation backend.
 - The Preview Worker supports email OTP and member sessions when its mail provider and session secret are configured. OAuth is not connected.
 - Stripcash Hub remains a readiness surface; no Stripcash API connection is assumed.
@@ -37,6 +45,33 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 2. Controlled monetization: membership, secure checkout, coin wallet, gifts, creator dashboard, spend controls and refund support.
 3. Community and optimization: streaks, supporter badges, fan levels, creator analytics, recommendations, experiments and advanced moderation.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5ea946140a7803f60d3583009ec8bd6694d2a8b9e55aa4de0ad3297146b38fe4 -->
+
+## Pages and integration status
+
+| Page | Current behavior |
+| --- | --- |
+| `/` | Public catalog, M3U channels, embedded playback and sharing. |
+| `/admin.html` | Per-record HGXXX Preview moderation, pending source intake and authorized HTTPS stream preview. |
+| `/auth.html` | [Preview email OTP sign-in](docs/vitamin-live-account-auth.md), when the Worker and its email provider are configured. |
+| `/stripcash.html` | [Integration readiness](docs/stripcash-integration.md); no live Stripcash integration. |
+
+Vite builds all four HTML entry points. The Preview Worker is implemented in `worker.ts`; `functions/` contains the admin session and moderation proxy handlers. These routes are separate from member email OTP. The Admin screen keeps the token in memory for the current session and uses the direct HGXXX API flow; the proxy does not yet cover candidate intake and evidence-backed approval. See the [Admin API integration notes](docs/ai-bot-admin-api-integration.md).
+
+## Local development and validation
+
+CI uses Node.js 22. Install the locked dependencies with `npm ci --legacy-peer-deps`, then run `npm run dev` for the app on port 3000. Run `npm run lint` for the TypeScript check or `npm run build` to generate `dist/`. Use `npm run preview` to serve the static build locally. A static build does not exercise deployed Worker routes or upstream APIs.
+
+## Deployment
+- Work is developed on `integration/kinostream-composed`.
+- Preview Worker: https://kinostream-preview.opeclax-ai.workers.dev
+- Production and DNS are intentionally unchanged.
+- Technical identifiers and existing server secrets remain unchanged; secrets must stay server-side.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ## Cloudflare Stream Live (Preview)
 
 Creator live streaming is wired to Cloudflare Stream Live in Preview only.
@@ -48,29 +83,3 @@ Required Worker secrets/vars (never commit token values):
 Creator start flow: `POST /api/creator/live/start` creates a Cloudflare Live Input only after an authenticated, age-verified, verified Creator starts a session. The response returns RTMPS ingest URL and Stream Key to that Creator only. The Live Studio can retrieve those same credentials for an existing room after reload. The public room feed polls provider connection state and exposes playback only after the input reports `connected`/`reconnected`. `POST /api/creator/live/end` disables the input and ends the room. `GET /api/creator/me` returns the authenticated Creator's current room status.
 
 Cloudflare Stream usage may incur charges under the account's current plan. No Live Input is created during deployment; the first Creator start action creates one. Do not configure secrets or start a stream until account pricing and permissions are approved. Payments, wallet, coin issuance and Production remain disabled/unchanged.
-
-## Deployment
-- Work is developed on `integration/kinostream-composed`.
-- Preview Worker: https://kinostream-preview.opeclax-ai.workers.dev
-- Production and DNS are intentionally unchanged.
-- Technical identifiers and existing server secrets remain unchanged; secrets must stay server-side.
-
-## Local development and validation
-
-Requirements: Node.js 22 is used by the Integration CI workflow. Use the lockfile and package manager expected by the command being run.
-
-```bash
-npm ci --legacy-peer-deps
-npm run dev
-npm run lint
-npm run build
-npm run preview
-```
-
-The dev server runs on port 3000. The Integration CI workflow at `.github/workflows/kinostream-integration-ci.yml` runs `npm ci --legacy-peer-deps`, `npm run lint`, and `npm run build`. Tests are present in `src/App.test.tsx` and under `src/utils/`; the current Integration CI workflow does not run a test command.
-
-Cloudflare Preview build settings may use a separate build command. The repository's `wrangler.jsonc` declares static assets from `dist/` and SPA fallback behavior; it does not by itself configure production secrets or prove that all `functions/` routes are active in a given runtime.
-
-### Catalog moderation and playback
-
-The storefront reads the approved HGXXX catalog and requests playback from HGXXX. Submit JSON candidates for moderation in Admin; the storefront does not publish JSON imports. Use **Mẫu JSON** on the storefront to download a sample. See the [Admin API integration guide](docs/ai-bot-admin-api-integration.md) for details.

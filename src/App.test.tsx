@@ -32,6 +32,10 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   const html = renderToStaticMarkup(<App />);
 
   assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
+  const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Đã lưu', 'Hồ sơ']) {
+    assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
+  }
   assert.equal(analytics.callCount(), 1);
 });
 
@@ -56,6 +60,20 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
     assert.doesNotMatch(html, /Stored test source/);
     assert.match(html, /Không có nguồn nào trong trạng thái này/);
     assert.equal(analytics.callCount(), 1);
+  });
+
+  await t.test('does not restore a legacy API token into the connection form', (t) => {
+    const requestedKeys: string[] = [];
+    mockBrowserStorage(t, (key) => {
+      requestedKeys.push(key);
+      return key === 'kinostream_hgxxx_admin_token_v1' ? 'legacy-test-token' : null;
+    });
+
+    const html = renderToStaticMarkup(<AdminApp />);
+    assert.ok(!requestedKeys.includes('kinostream_hgxxx_admin_token_v1'));
+    assert.doesNotMatch(html, /legacy-test-token/);
+    assert.match(html, /<input\b(?=[^>]*id="hgxxx-admin-token")(?=[^>]*type="password")(?=[^>]*value="")[^>]*>/);
+    assert.match(html, /<button\b[^>]*disabled=""[^>]*>Xác nhận API key<\/button>/);
   });
 
   for (const {state, raw} of [
@@ -93,6 +111,7 @@ test('the age gate blocks the storefront unless acceptance was previously saved'
       } else {
         assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title"/);
         assert.match(html, /<div inert="" class="contents">/);
+        assert.match(html, /<input\b[^>]*type="checkbox"/);
         assert.match(html, /<button[^>]* disabled=""[^>]*>XÁC NHẬN VÀ TIẾP TỤC<\/button>/);
       }
     });
