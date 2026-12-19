@@ -984,6 +984,8 @@ export default function App() {
         onDismiss={() => setShareWidgetOpen(false)}
       />
 
+      {/* Vercel Web Analytics */}
+      <Analytics />
       {/* Video Player Modal */}
       {activeVideo && (
         <VideoPlayerModal
