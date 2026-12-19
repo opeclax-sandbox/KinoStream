@@ -5,6 +5,7 @@ on:
     branches:
       - feat/free-live-video-preview
       - feat/vitamin-live-stream-provider
+      - feat/vitamin-live-admin-auth
   workflow_dispatch:
 
 permissions:
@@ -17,7 +18,7 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider'
+    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider' || github.ref == 'refs/heads/feat/vitamin-live-admin-auth'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
