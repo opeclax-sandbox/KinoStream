@@ -37,6 +37,18 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 2. Controlled monetization: membership, secure checkout, coin wallet, gifts, creator dashboard, spend controls and refund support.
 3. Community and optimization: streaks, supporter badges, fan levels, creator analytics, recommendations, experiments and advanced moderation.
 
+## Cloudflare Stream Live (Preview)
+
+Creator live streaming is wired to Cloudflare Stream Live in Preview only.
+
+Required Worker secrets/vars (never commit token values):
+- `STREAM_API_TOKEN` — Cloudflare API token with Stream:Edit access.
+- `STREAM_ACCOUNT_ID` — Cloudflare account ID containing the Stream product.
+
+Creator start flow: `POST /api/creator/live/start` creates a Cloudflare Live Input only after an authenticated, age-verified, verified Creator starts a session. The response returns RTMPS ingest URL and Stream Key to that Creator only. The public room feed polls provider connection state and exposes playback only after the input reports `connected`/`reconnected`. `POST /api/creator/live/end` disables the input and ends the room. `GET /api/creator/me` returns the authenticated Creator's current room status.
+
+Cloudflare Stream usage may incur charges under the account's current plan. No Live Input is created during deployment; the first Creator start action creates one. Do not configure secrets or start a stream until account pricing and permissions are approved. Payments, wallet, coin issuance and Production remain disabled/unchanged.
+
 ## Deployment
 - Work is developed on `integration/kinostream-composed`.
 - Preview Worker: https://kinostream-preview.opeclax-ai.workers.dev
