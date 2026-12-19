@@ -277,6 +277,7 @@ export default function AdminApp() {
               metadata: {
                 origin: record.origin,
                 imported_from: file.name,
+                resolution: record.resolution,
                 source_manifest_url: record.streamUrl,
                 rights_status: 'pending_review',
                 publication_status: 'hidden',
