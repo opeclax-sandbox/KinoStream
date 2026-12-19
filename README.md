@@ -59,26 +59,109 @@ KinoStream is a mobile-first video and live-channel web app built with React 19,
     └── utils/
 ```
 
-Vite's multi-page build inputs are configured in `vite.config.ts` for `index.html`, `admin.html`, `auth.html`, and `stripcash.html`. The Auth page is included as a separate build entry and should be emitted as `dist/auth.html`; confirm the emitted file in the Integration CI/Preview build.
+---
 
-## Main catalog and live channels
+## 2. Các tính năng chính
 
-- VOD content is assembled from the in-code `MEDIA_CATALOG` and optional user-imported JSON items.
-- Saved items, recent items, and custom catalog data use browser `localStorage`; they are device/browser-origin local, not shared server records.
-- The default M3U playlist is loaded from `public/assets/aistudio/playlist_cd52d4d2.m3u`. Users can also import an M3U file or paste playlist text.
-- The player supports HLS through hls.js and browser-native supported media formats. CORS, mixed-content, and third-party stream restrictions remain outside the app's control.
-- JSON catalog import applies the validation rules in `src/utils/jsonCatalogParser.ts`. Review the parser before changing acceptance rules.
+### Trang chính (`/index.html`)
+- **Tiêu điểm nổi bật (Hero Carousel)**: Trình chiếu nội dung chọn lọc, hỗ trợ chuyển slide mượt mà, nút phát nhanh và đánh dấu lưu.
+- **Lưới 2 ô video mỗi hàng**: Hiển thị đồng nhất 2 cột trên mọi kích thước màn hình với thiết kế vuông góc cạnh (`rounded-none`).
+- **Tìm kiếm, lọc & sắp xếp**: Lọc theo danh mục (`Tất cả`, `Điện ảnh`, `Tài liệu`, `Âm nhạc`, `Thể thao`, `Văn hóa`), sắp xếp theo mức nổi bật, lượt xem hoặc thời lượng.
+- **Đã xem gần đây & Đã lưu**: Lưu tự động vào `localStorage` để truy cập lại nhanh chóng.
+- **Nạp danh mục JSON cục bộ**: Cho phép nhập tệp `.json` hợp lệ (chỉ nhận mục đã duyệt bản quyền và an toàn nội dung) hoặc tải về **Mẫu JSON** chuẩn.
 
-## Admin and authentication boundaries
+### Truyền hình trực tiếp M3U
+- Tự động tải danh sách kênh từ `public/assets/aistudio/playlist_cd52d4d2.m3u`.
+- Lọc theo nhóm kênh, tìm kiếm theo tên kênh, bật/tắt chế độ **Chỉ kênh HTTPS**.
+- Hỗ trợ **Nạp tệp M3U** từ máy hoặc **Dán M3U** trực tiếp bằng đoạn văn bản `#EXTM3U`.
 
-The Admin dashboard imports, lists, and moderates sources through the HGXXX Preview API. It saves the operator-provided Preview token in browser `localStorage` after confirmation and reloads the queue from the API. Approval requires rights evidence for each record. The dashboard does not publish moderation changes into the public catalog through browser storage.
+### Trình phát video & Chế độ phóng to toàn màn hình
+- Giải mã luồng **HLS (`.m3u8`)** bằng `hls.js` và phát trực tiếp tệp **`.mp4`, `.webm`, `.mov`**.
+- **Chế độ phóng to toàn màn hình**: Nhấn nút **Phóng to** (hoặc phím `F`) để mở rộng khung phát toàn bộ màn hình; nhấn **Thu nhỏ** (hoặc phím `Esc`) để quay lại cửa sổ trình phát.
+- Xử lý rõ ràng các luồng bị hạn chế CORS/HTTP hoặc định dạng `.ts` kèm nút **Sao chép URL luồng** để mở bằng trình phát ngoài (VLC, IINA).
 
-The repository also contains server-side handlers under `functions/api/`:
-- `GET /api/session` checks whether a signed session cookie is present.
-- `POST /api/session/login` validates the configured admin password and issues an HttpOnly session cookie.
-- `POST /api/session/logout` clears the session cookie.
-- `GET /api/admin/videos` proxies an authenticated list request to the configured ai-bot API.
-- `PATCH /api/admin/videos/:id/status` proxies a per-record approve/reject request.
+### Tiện ích chia sẻ mã QR (`#drag-share-float`)
+- Hiển thị nổi phía trên trình phát khi nhấn **Mã QR** trên thanh đầu trang hoặc **Chia sẻ** trong trình phát.
+- Cho phép kéo thả dọc, sao chép liên kết chia sẻ hoặc **Lưu mã** dưới dạng ảnh `.svg`.
+
+### Trang quản trị (`/admin.html`)
+- Đăng nhập bằng mật khẩu quản trị được cấu hình riêng trong Cloudflare Pages Preview secrets.
+- Phiên đăng nhập dùng cookie `HttpOnly; Secure; SameSite=Strict`; mật khẩu và token backend không được lưu trong `localStorage` hoặc gửi vào bundle trình duyệt.
+- Cloudflare Pages Functions xác thực phiên và proxy các yêu cầu tới `ai-bot` bằng secret `ADMIN_TOKEN`.
+- Danh sách và trạng thái kiểm duyệt được đọc từ API backend; không dùng `localStorage` làm nguồn dữ liệu video.
+- Chỉ duyệt hoặc từ chối từng video sau xác nhận. Không có chức năng duyệt hàng loạt.
+- Chức năng nhập video mới chưa bật trong giai đoạn này vì backend moderation API hiện chỉ hỗ trợ đọc danh sách và cập nhật trạng thái. Video mới tiếp tục ở trạng thái chờ duyệt qua luồng ingest hiện có.
+
+---
+
+## 3. Hướng dẫn cài đặt và chạy dự án
+
+### Yêu cầu môi trường
+- **Node.js** phiên bản `18.x` trở lên (khuyến nghị `20.x` hoặc `22.x`)
+- **npm** đi kèm Node.js
+
+### Các bước khởi chạy cục bộ
+
+1. **Cài đặt thư viện phụ thuộc**:
+   ```bash
+   npm install
+   ```
+
+2. **Chạy máy chủ phát triển (Development Server)**:
+   ```bash
+   npm run dev
+   ```
+   Sau khi khởi động, mở trình duyệt tại:
+   - Trang chính: `http://localhost:3000/`
+   - Trang quản trị: `http://localhost:3000/admin.html`
+
+3. **Kiểm tra kiểu dữ liệu TypeScript**:
+   ```bash
+   npm run lint
+   ```
+
+4. **Chạy kiểm thử đơn vị (Unit Tests)**:
+   ```bash
+   npx --yes tsx --test src/utils/adminSources.test.ts src/utils/jsonCatalogParser.test.ts src/utils/m3uParser.test.ts src/utils/mediaCatalog.test.ts
+   ```
+
+5. **Biên dịch bản phát hành (Production Build)**:
+   ```bash
+   npm run build
+   ```
+   Kết quả được xuất ra thư mục `dist/` bao gồm đầy đủ `dist/index.html` và `dist/admin.html`. Có thể xem thử bản build bằng lệnh:
+   ```bash
+   npm run preview
+   ```
+
+---
+
+## 4. Định dạng tệp tích hợp chuẩn
+
+### Mẫu tệp JSON danh mục video
+```json
+{
+  "catalog": "KinoStream Safe Catalog",
+  "items": [
+    {
+      "id": "sample-sunset-harbor",
+      "title": "Hoàng Hôn Cảng Biển Miền Trung",
+      "subtitle": "Tài liệu ngắn · Ghi hình 4K HDR",
+      "description": "Nhịp sống ngư dân và những con tàu trở về bến cảng lúc chiều tà.",
+      "category": "documentary",
+      "durationSec": 1240,
+      "views": 18500,
+      "year": 2026,
+      "resolution": "1080p",
+      "director": "Minh Nhật",
+      "rights_status": "approved",
+      "publication_status": "published",
+      "playback_url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+    }
+  ]
+}
+```
+> **Lưu ý**: Trang chủ chỉ nhập trực tiếp các mục có `rights_status: "approved"` (hoặc `cleared`/`licensed`) và `publication_status: "published"` (hoặc `public`/`active`). Các mục hợp lệ đang ở trạng thái chờ duyệt có thể nạp vào trang `/admin.html` để kiểm duyệt thủ công.
 
 These handlers require server-side environment values: `KINOSTREAM_ADMIN_PASSWORD`, `KINOSTREAM_SESSION_SECRET` (at least 32 characters), `AI_BOT_API_BASE` (HTTPS), and `ADMIN_TOKEN`. Never place these values in browser code, `VITE_*` variables, or committed files. The handlers use the session helper in `functions/_lib/session.ts`. Their presence in source does not prove that the current deployment runtime exposes them or that the UI calls them.
 
@@ -114,4 +197,29 @@ Cloudflare Preview build settings may use a separate build command. The reposito
 - Do not treat UI placeholders, localStorage changes, sample data, or a successful static build as proof of a live backend integration.
 - Do not deploy this feature branch to Production or change DNS as part of Preview validation.
 
-<!-- /coderabbit-ai-generated:v1 -->
+- **CORS & Mixed Content**: Một số máy chủ luồng phát từ bên thứ ba không bật tiêu đề CORS cho trình duyệt hoặc sử dụng giao thức `http://` trên trang `https://`. Khi gặp trường hợp này, trình phát sẽ thông báo rõ và cung cấp nút **Sao chép URL luồng** để mở bằng phần mềm phát ngoài như VLC hoặc IINA.
+- **Định dạng `.ts` thô**: Trình duyệt web hiện đại chỉ giải mã trực tiếp HLS (`.m3u8`) hoặc `.mp4`/`.webm`/`.mov`; các luồng MPEG-TS (`.ts` đơn lẻ) cần mở qua trình phát IPTV chuyên dụng.
+- **Đồng bộ dữ liệu cục bộ**: Dữ liệu danh sách đã lưu, lịch sử xem, hàng đợi phê duyệt quản trị và danh mục đã duyệt được lưu trong `localStorage` của trình duyệt (`kinostream_*_v1`), giúp trang chủ `/` và `/admin.html` đồng bộ tức thì trên cùng nguồn gốc tên miền.
+
+
+## 6. Cloudflare Preview — Admin API proxy
+
+Cloudflare Pages Functions được đặt trong thư mục `functions/` và chạy cùng origin với trang quản trị. Cấu hình các biến sau trong **Cloudflare Pages → Settings → Variables and Secrets → Preview** (không đặt secret có tiền tố `VITE_`):
+
+| Tên | Loại | Mục đích |
+|---|---|---|
+| `KINOSTREAM_ADMIN_PASSWORD` | Secret | Mật khẩu đăng nhập trang quản trị Preview |
+| `KINOSTREAM_SESSION_SECRET` | Secret | Khóa ký cookie phiên, tối thiểu 32 ký tự ngẫu nhiên |
+| `ADMIN_TOKEN` | Secret | Bearer token backend của ai-bot |
+| `AI_BOT_API_BASE` | Variable | URL HTTPS của ai-bot Preview Worker |
+
+Endpoints cùng origin:
+- `POST /api/session/login`
+- `GET /api/session`
+- `POST /api/session/logout`
+- `GET /api/admin/videos?status=pending|approved|rejected|all&limit=50&offset=0`
+- `PATCH /api/admin/videos/:id/status` với body `{"status":"approved"|"rejected"}`
+
+Cookie phiên được ký HMAC và đặt `HttpOnly`, `Secure`, `SameSite=Strict`, thời hạn 8 giờ. Proxy chỉ chuyển tiếp các route kiểm duyệt được cho phép và giữ `ADMIN_TOKEN` ở phía máy chủ. Không cấu hình secrets trong client build hoặc repository.
+
+Chỉ bật các secrets trên môi trường Preview. Không triển khai Production hoặc thay đổi DNS trong giai đoạn này.
