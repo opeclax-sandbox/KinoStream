@@ -554,7 +554,7 @@ export function VideoPlayerModal({
                   ? `LIVE · ${item.hlsTag}`
                   : isStreamable
                     ? `VOD · ${item.hlsTag}`
-                    : 'PREVIEW · STILL IMAGE'
+                    : 'PREVIEW · STILL IMAGE'}
               </div>
             </div>
 
