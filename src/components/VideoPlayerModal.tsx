@@ -52,7 +52,7 @@ export function VideoPlayerModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
 
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(Boolean(item.streamUrl));
   const [isMuted, setIsMuted] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
   const [quality, setQuality] = useState<StreamQuality>(item.resolution);
@@ -87,7 +87,7 @@ export function VideoPlayerModal({
 
   useEffect(() => {
     setCurrentSec(0);
-    setIsPlaying(true);
+    setIsPlaying(Boolean(item.streamUrl));
     setQuality(item.resolution);
     setImgFailed(false);
     setLiveStatus('connecting');
@@ -253,22 +253,6 @@ export function VideoPlayerModal({
     videoRef.current.muted = isMuted;
   }, [isStreamable, isMuted]);
 
-  useEffect(() => {
-    if (isStreamable || !isPlaying) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setCurrentSec((prev) => {
-        if (prev + speed >= item.durationSec) {
-          setIsPlaying(false);
-          return item.durationSec;
-        }
-        return prev + speed;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isStreamable, isPlaying, speed, item.durationSec]);
-
   const handleExitFullscreen = () => {
     setIsFullscreen(false);
     if (document.fullscreenElement) {
@@ -286,16 +270,16 @@ export function VideoPlayerModal({
       return;
     }
 
-    setIsFullscreen(true);
-
-    // iOS Safari can dismiss element Fullscreen API during layout/orientation
-    // changes. Keep the player in its in-app CSS fullscreen mode on iPhone/iPad.
     const isIOS =
       /iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (isIOS) {
+    const videoEl = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    if (isIOS && isStreamable && videoEl?.webkitEnterFullscreen) {
+      videoEl.webkitEnterFullscreen();
       return;
     }
+    setIsFullscreen(true);
+    if (isIOS) return;
 
     const el = viewportRef.current;
     if (el && el.requestFullscreen) {
@@ -313,6 +297,11 @@ export function VideoPlayerModal({
   };
 
   useEffect(() => {
+    const videoEl = videoRef.current;
+    const onNativeBegin = () => setIsFullscreen(true);
+    const onNativeEnd = () => setIsFullscreen(false);
+    videoEl?.addEventListener('webkitbeginfullscreen', onNativeBegin);
+    videoEl?.addEventListener('webkitendfullscreen', onNativeEnd);
     const onFullscreenChange = () => {
       const active = Boolean(document.fullscreenElement);
       if (active) {
@@ -324,7 +313,11 @@ export function VideoPlayerModal({
       }
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      videoEl?.removeEventListener('webkitbeginfullscreen', onNativeBegin);
+      videoEl?.removeEventListener('webkitendfullscreen', onNativeEnd);
+    };
   }, []);
 
   useEffect(() => {
@@ -408,7 +401,7 @@ export function VideoPlayerModal({
       }`}
     >
       <div
-        className={`vercel-gloss w-full ${isFullscreen ? 'h-[100dvh] max-h-[100dvh] max-w-none border-0 pb-[env(safe-area-inset-bottom)]' : 'max-w-[420px] max-h-[94dvh] border-x border-t'} rounded-none border-white/[0.16] shadow-2xl overflow-hidden flex flex-col transition-[transform,opacity] duration-200 ease-in ${
+        className={`vercel-gloss box-border min-w-0 w-full ${isFullscreen ? 'h-[100dvh] max-h-[100dvh] max-w-none border-0 pb-[env(safe-area-inset-bottom)]' : 'max-w-[420px] max-h-[94dvh] border-x border-t'} rounded-none border-white/[0.16] shadow-2xl overflow-hidden flex flex-col transition-[transform,opacity] duration-200 ease-in ${
           isClosing
             ? 'translate-y-4 scale-[0.98] opacity-0'
             : 'animate-modal-panel-in translate-y-0 scale-100 opacity-100'
@@ -436,7 +429,7 @@ export function VideoPlayerModal({
           </button>
         </div>
 
-        <div className={`${isFullscreen ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-0 space-y-0' : 'overflow-y-auto p-4 space-y-4'}`}>
+        <div className={`${isFullscreen ? 'flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden overscroll-contain p-0 space-y-0' : 'min-w-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain p-4 space-y-4'}`}>
           {/* Video viewport */}
           <div
             ref={viewportRef}
@@ -479,7 +472,13 @@ export function VideoPlayerModal({
                     ref={videoRef}
                     playsInline
                     muted={isMuted}
-                    className="h-full w-full bg-black object-contain"
+                    className="h-full w-full min-w-0 bg-black object-contain"
+                    onTimeUpdate={(event) => setCurrentSec(event.currentTarget.currentTime)}
+                    onWaiting={() => setLiveStatus('connecting')}
+                    onStalled={() => setLiveStatus('connecting')}
+                    onPlaying={() => { setLiveStatus('playing'); setIsPlaying(true); }}
+                    onPause={() => setIsPlaying(false)}
+                    onEnded={() => setIsPlaying(false)}
                   />
 
                   {liveStatus === 'connecting' && (
@@ -544,18 +543,9 @@ export function VideoPlayerModal({
                     className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/30"
                   />
 
-                  <button
-                    type="button"
-                    onClick={handleTogglePlay}
-                    aria-label={isPlaying ? 'Tạm dừng phát' : 'Tiếp tục phát'}
-                    className="absolute inset-0 flex items-center justify-center rounded-none focus-visible:outline-2 focus-visible:outline-white"
-                  >
-                    {!isPlaying && (
-                      <span className="flex h-14 w-14 items-center justify-center rounded-none bg-white text-black shadow-xl">
-                        <Play className="h-6 w-6 fill-current translate-x-0.5" />
-                      </span>
-                    )}
-                  </button>
+                  <div className="absolute inset-x-3 bottom-3 text-center font-mono text-[11px] text-white drop-shadow-lg">
+                    Bản xem trước tĩnh · Chưa có nguồn video
+                  </div>
                 </>
               )}
 
@@ -564,7 +554,7 @@ export function VideoPlayerModal({
                   ? `LIVE · ${item.hlsTag}`
                   : isStreamable
                     ? `VOD · ${item.hlsTag}`
-                    : `HLS · ${quality} · ${speed}x`}
+                    : 'PREVIEW · STILL IMAGE'
               </div>
             </div>
 
@@ -614,7 +604,7 @@ export function VideoPlayerModal({
                     </span>
                   ) : isStreamable ? (
                     <span className="ml-1 font-mono text-[11px] text-zinc-300 tabular-nums">
-                      {formatDuration(item.durationSec)}
+                      {formatDuration(currentSec)} / {formatDuration(item.durationSec)}
                     </span>
                   ) : (
                     <span className="ml-1 font-mono text-[11px] text-zinc-300 tabular-nums">
@@ -691,7 +681,7 @@ export function VideoPlayerModal({
           </div>
 
           {/* Info + actions */}
-          <div className="space-y-3">
+          {!isFullscreen && <div className="min-w-0 space-y-3">
             <div className="space-y-1">
               <p className="text-sm leading-relaxed text-zinc-300">{item.description}</p>
               <p className="font-mono text-[11px] text-zinc-400">
@@ -701,7 +691,7 @@ export function VideoPlayerModal({
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid min-w-0 grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => onToggleSave(item.id)}
@@ -722,7 +712,7 @@ export function VideoPlayerModal({
           </div>
 
           {/* Up Next (strictly single-column mobile portrait list) */}
-          {upNext.length > 0 && (
+          {!isFullscreen && upNext.length > 0 && (
             <div className="space-y-3 border-t border-white/[0.1] pt-4">
               <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 {isLiveStream ? 'Kênh cùng nhóm' : 'Tiếp theo'}
