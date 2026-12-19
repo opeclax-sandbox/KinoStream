@@ -31,7 +31,7 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   const {default: App} = await import('./App');
   const html = renderToStaticMarkup(<App />);
 
-  assert.match(html, /<span>MiTaMin\.Live<\/span>/);
+  assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
   assert.equal(analytics.callCount(), 1);
 });
 
