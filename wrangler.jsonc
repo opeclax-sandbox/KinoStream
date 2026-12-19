@@ -8,5 +8,13 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vitamin-live-preview",
+      "database_id": "beee93d8-0e98-4934-b4e6-9f91b0514675",
+      "migrations_dir": "migrations"
+    }
+  ],
   "preview_urls": true
 }
