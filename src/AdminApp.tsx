@@ -31,23 +31,24 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
-  const [apiToken, setApiToken] = useState(() => {
-    try { return window.localStorage.getItem(API_TOKEN_STORAGE_KEY) || ''; } catch { return ''; }
-  });
-  const [isApiConnected, setIsApiConnected] = useState(() => {
-    try { return Boolean(window.localStorage.getItem(API_TOKEN_STORAGE_KEY)); } catch { return false; }
-  });
+  const [apiToken, setApiToken] = useState('');
+  const [isApiConnected, setIsApiConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [connection, setConnection] = useState(() => new AbortController());
+  const {signal} = connection;
   const apiBase = (import.meta.env?.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
   const apiRequest = async (path: string, init: RequestInit = {}) => {
+    signal.throwIfAborted();
     if (!apiToken.trim()) throw new Error('Nhập Admin API token để kết nối HGXXX.');
-    const response = await fetch(apiBase + path, {...init, headers: {authorization: 'Bearer ' + apiToken.trim(), 'content-type': 'application/json', ...(init.headers || {})}});
+    const response = await fetch(apiBase + path, {...init, signal, headers: {authorization: 'Bearer ' + apiToken.trim(), 'content-type': 'application/json', ...(init.headers || {})}});
     const payload = await response.json().catch(() => ({}));
+    signal.throwIfAborted();
     if (!response.ok) throw new Error(payload.error || ('HGXXX API ' + response.status));
     return payload;
   };
   const reloadSources = async () => {
     const payload = await apiRequest('/api/admin/video-sources');
+    signal.throwIfAborted();
     setSources((payload.items || []).map((item: any): AdminSourceRecord => {
       let metadata = item.metadata;
       if (!metadata && typeof item.metadata_json === 'string') {
@@ -62,7 +63,7 @@ export default function AdminApp() {
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || 'Chờ phân loại',
         streamUrl: item.stream_url || item.manifest_url || metadata?.manifest_url || metadata?.source_manifest_url || '',
-        resolution: '1080p',
+        resolution: metadata?.resolution === '720p' || metadata?.resolution === '480p' ? metadata.resolution : '1080p',
         durationSec: 0, origin: item.provider,
         status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
         createdAt: item.created_at,
@@ -91,17 +92,11 @@ export default function AdminApp() {
   const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
 
   useEffect(() => {
-    if (!apiToken.trim()) return;
-    let active = true;
-    // Revalidate a previously saved token when the admin page is reopened.
-    void reloadSources().then(() => {
-      if (active) setIsApiConnected(true);
-    }).catch((error) => {
-      if (!active) return;
-      setIsApiConnected(false);
-      setNotice({type: 'error', message: (error instanceof Error ? error.message : 'Không thể khôi phục kết nối API.') + ' Token vẫn được giữ để bạn có thể kiểm tra hoặc nhập lại.'});
-    });
-    return () => { active = false; };
+    try {
+      window.localStorage.removeItem(API_TOKEN_STORAGE_KEY);
+    } catch {
+      // Storage may be unavailable; never read the legacy token.
+    }
   }, []);
 
   const handleConfirmApiKey = async () => {
@@ -111,29 +106,29 @@ export default function AdminApp() {
     setIsConnecting(true);
     try {
       await reloadSources();
+      if (signal.aborted) return;
       setIsApiConnected(true);
       setNotice({type: 'success', message: 'API key hợp lệ. Đã kết nối HGXXX Preview cho phiên hiện tại.'});
     } catch (error) {
+      if (signal.aborted) return;
       setIsApiConnected(false);
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể xác nhận API key.'});
     } finally {
-      setIsConnecting(false);
+      if (!signal.aborted) setIsConnecting(false);
     }
   };
 
   const handleDisconnectApiKey = () => {
-    const accepted = window.confirm('Bạn có chắc muốn ngắt kết nối API key? Token đã lưu trên thiết bị này sẽ bị xóa và không được gửi trong các yêu cầu tiếp theo.');
+    const accepted = window.confirm('Bạn có chắc muốn ngắt kết nối HGXXX và xóa API key khỏi phiên hiện tại?');
     if (!accepted) return;
-    try {
-      window.localStorage.removeItem(API_TOKEN_STORAGE_KEY);
-    } catch {
-      setNotice({type: 'error', message: 'Không thể xóa API key khỏi bộ nhớ trình duyệt.'});
-      return;
-    }
+    connection.abort();
+    setConnection(new AbortController());
+    setIsConnecting(false);
     setApiToken('');
     setIsApiConnected(false);
     setSources([]);
-    setNotice({type: 'success', message: 'Đã ngắt kết nối và xóa API key đã lưu trên thiết bị này. Token phía máy chủ không bị thu hồi.'});
+    setActiveVideo(null);
+    setNotice({type: 'success', message: 'Đã ngắt kết nối HGXXX. API key phía máy chủ không bị thu hồi.'});
   };
 
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
@@ -210,6 +205,7 @@ export default function AdminApp() {
           description: created.record.description, category: created.record.category,
           source_url: created.record.streamUrl, stream_url: created.record.streamUrl,
           stream_type: inferStreamTag(created.record.streamUrl),
+          metadata: {resolution: created.record.resolution},
         }]}),
       });
       const sourceId = imported.source_ids?.[0];
@@ -235,6 +231,7 @@ export default function AdminApp() {
       }
 
       await reloadSources();
+      if (signal.aborted) return;
       setDirectUrl('');
       setDirectTitle('');
       setNotice({
@@ -244,7 +241,9 @@ export default function AdminApp() {
           : 'Đã đưa nguồn vào hàng chờ HGXXX. Nguồn chưa được xuất bản hoặc phát.',
       });
     } catch (error) {
+      if (signal.aborted) return;
       await reloadSources().catch(() => undefined);
+      if (signal.aborted) return;
       setNotice({
         type: 'error',
         message: error instanceof Error
@@ -286,9 +285,11 @@ export default function AdminApp() {
           }),
         });
         await reloadSources();
+        if (signal.aborted) return;
         setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' nguồn vào hàng chờ HGXXX. Trạng thái hidden / pending_review được giữ nguyên; xem thử chỉ dành cho quản trị.'});
       }
     } catch (error) {
+      if (signal.aborted) return;
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể nhập tệp nguồn.'});
     } finally {
       event.target.value = '';
@@ -318,8 +319,10 @@ export default function AdminApp() {
         body: JSON.stringify({action: 'approve', reason: 'Evidence references submitted by reviewer.'}),
       });
       await reloadSources();
+      if (signal.aborted) return;
       setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt ' + record.title + '.'});
     } catch (error) {
+      if (signal.aborted) return;
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX từ chối duyệt.'});
     }
   };
@@ -332,8 +335,10 @@ export default function AdminApp() {
         method: 'PATCH', body: JSON.stringify({action: 'reject', reason}),
       });
       await reloadSources();
+      if (signal.aborted) return;
       setNotice({type: 'success', message: 'Đã ghi nhận từ chối nguồn trên HGXXX.'});
     } catch (error) {
+      if (signal.aborted) return;
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể từ chối nguồn.'});
     }
   };
@@ -344,8 +349,10 @@ export default function AdminApp() {
         method: 'PATCH', body: JSON.stringify({action: 'block', reason: 'Blocked from KinoStream admin.'}),
       });
       await reloadSources();
+      if (signal.aborted) return;
       setNotice({type: 'success', message: 'Đã khóa nguồn trên HGXXX.'});
     } catch (error) {
+      if (signal.aborted) return;
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể khóa nguồn.'});
     }
   };

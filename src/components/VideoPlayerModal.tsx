@@ -353,10 +353,18 @@ export function VideoPlayerModal({
     const isIOS =
       /iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const videoEl = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
-    if (isIOS && isStreamable && videoEl?.webkitEnterFullscreen) {
-      videoEl.webkitEnterFullscreen();
-      return;
+    const videoEl = videoRef.current as (HTMLVideoElement & {
+      webkitEnterFullscreen?: () => void;
+      webkitSupportsFullscreen?: boolean;
+      webkitDisplayingFullscreen?: boolean;
+    }) | null;
+    if (isIOS && isStreamable && videoEl?.webkitSupportsFullscreen && videoEl.webkitEnterFullscreen) {
+      try {
+        videoEl.webkitEnterFullscreen();
+        if (videoEl.webkitDisplayingFullscreen) return;
+      } catch {
+        // Native entry can fail when the video is not ready. Use CSS fullscreen.
+      }
     }
     setIsFullscreen(true);
     if (isIOS) return;
