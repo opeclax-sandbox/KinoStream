@@ -1,5 +1,18 @@
 import {ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState} from 'react';
-import {ArrowLeft, Check, CheckCircle2, Link2, Play, Search, ShieldCheck, Trash2, Upload, X, XCircle} from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Link2,
+  Play,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  X,
+  XCircle,
+} from 'lucide-react';
 import {Analytics} from '@vercel/analytics/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
@@ -777,7 +790,20 @@ export default function AdminApp() {
           {notice && <div role="status" className={'border px-3 py-3 text-xs ' + (notice.kind === 'error' ? 'border-rose-500/40 text-rose-200' : 'border-white/20 text-zinc-200')}>{notice.text}</div>}
         </main>
       </div>
-      {activeVideo && <VideoPlayerModal item={activeVideo} upNext={[]} isSaved={savedIds.includes(activeVideo.id)} onClose={() => setActiveVideo(null)} onSelectVideo={setActiveVideo} onToggleSave={(id) => setSavedIds((prev) => toggleSavedId(prev, id))} onOpenShare={() => {}}/>}
+
+      {activeVideo && (
+        <VideoPlayerModal
+          item={activeVideo}
+          upNext={upNextForAdmin}
+          isSaved={savedIds.includes(activeVideo.id)}
+          onClose={() => setActiveVideo(null)}
+          onSelectVideo={(next) => setActiveVideo(next)}
+          onToggleSave={(id) => setSavedIds((prev) => toggleSavedId(prev, id))}
+          onOpenShare={() => {}}
+        />
+      )}
+
+      {/* Vercel Web Analytics */}
       <Analytics />
     </div>
   );
