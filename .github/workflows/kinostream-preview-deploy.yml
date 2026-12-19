@@ -111,6 +111,29 @@ jobs:
             printf '%s' "$STREAM_API_TOKEN" | npx --yes wrangler@4 secret put STREAM_API_TOKEN --name kinostream-preview
           fi
 
+      - name: Verify Cloudflare Stream API access (read-only)
+        env:
+          STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
+          STREAM_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+        run: |
+          set -euo pipefail
+          if [[ -z "$STREAM_API_TOKEN" ]]; then
+            echo "STREAM_API_TOKEN is missing."
+            exit 1
+          fi
+          RESPONSE_FILE="$(mktemp)"
+          HTTP_STATUS="$(curl --silent --show-error --output "$RESPONSE_FILE" --write-out '%{http_code}' \
+            --header "Authorization: Bearer $STREAM_API_TOKEN" \
+            --header "Content-Type: application/json" \
+            "https://api.cloudflare.com/client/v4/accounts/$STREAM_ACCOUNT_ID/stream/live_inputs")"
+          if [[ "$HTTP_STATUS" != "200" ]] || ! jq -e '.success == true' "$RESPONSE_FILE" >/dev/null; then
+            echo "Cloudflare Stream read-only API check failed (HTTP $HTTP_STATUS)."
+            jq -r '.errors[]?.message // empty' "$RESPONSE_FILE" | head -n 3
+            exit 1
+          fi
+          LIVE_INPUT_COUNT="$(jq '.result.liveInputs | length' "$RESPONSE_FILE")"
+          echo "Cloudflare Stream read-only API check passed; visible live inputs: $LIVE_INPUT_COUNT"
+
       - name: Verify Preview API routes
         run: |
           set -euo pipefail
