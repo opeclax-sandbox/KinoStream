@@ -216,3 +216,27 @@ test('concurrent Live starts reuse the winning room and delete only the losing i
   assert.equal(rooms[0].id,roomId);
   assert.deepEqual(deleted, ['input-1','input-2'].filter((uid) => uid !== rooms[0].provider_room_ref));
 });
+
+test('inactive accounts consume the OTP without getting a wallet or session', async (t) => {
+  const env = fixtures(t);
+  const db = env.DB.sqlite;
+  for (const status of ['suspended', 'deleted']) {
+    const email = status + '@example.test';
+    db.prepare('INSERT INTO app_users(id,email_normalized,account_status) VALUES(?,?,?)').run(status,email,status);
+    db.prepare(`INSERT INTO auth_challenges(id,email_normalized,code_hash,request_ip_hash,expires_at)
+      VALUES(?,?,?,'fixture',datetime('now','+1 minute'))`)
+      .run(status,email,digest(env.AUTH_SESSION_SECRET + ':' + status + ':000007'));
+    const verify = () => worker.fetch(new Request(origin + '/api/auth/email/verify', {
+      method: 'POST', headers: {origin}, body: JSON.stringify({challengeId: status, code: '000007'}),
+    }), env);
+    const denied = await verify();
+    assert.equal(denied.status, 403);
+    assert.deepEqual(await denied.json(), {error: 'account_not_active'});
+    assert.equal(denied.headers.get('set-cookie'), null);
+    assert.ok(db.prepare('SELECT consumed_at FROM auth_challenges WHERE id=?').get(status)?.consumed_at);
+    assert.equal(db.prepare('SELECT account_status FROM app_users WHERE id=?').get(status)?.account_status,status);
+    assert.equal((await verify()).status, 400);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM wallet_accounts').get()?.count,0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM user_sessions').get()?.count,0);
+});

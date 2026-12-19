@@ -71,6 +71,12 @@ jobs:
       - name: Build application
         run: npm run build
 
+      - name: Check Preview D1 for duplicate active rooms
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+        run: bash .github/scripts/check-preview-active-rooms.sh
+
       - name: Apply pending migrations to isolated Preview D1
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

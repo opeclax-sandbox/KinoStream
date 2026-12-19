@@ -165,8 +165,9 @@ async function verifyEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   const account=await env.DB.prepare(`INSERT INTO app_users(id,email_normalized,display_name,role,account_status,email_verified_at)
     VALUES(?,?,?,'member','active',datetime('now'))
     ON CONFLICT(email_normalized) DO UPDATE SET email_verified_at=COALESCE(app_users.email_verified_at,excluded.email_verified_at)
-    RETURNING id,role`).bind(crypto.randomUUID(),email,email.split("@")[0].slice(0,64)).first<{id:string;role:string}>();
+    RETURNING id,role,account_status`).bind(crypto.randomUUID(),email,email.split("@")[0].slice(0,64)).first<Pick<UserRow,"id"|"role"|"account_status">>();
   if(!account)return json({error:"account_creation_failed"},503);
+  if(account.account_status!=="active")return json({error:"account_not_active"},403);
   const userId=account.id;
   await env.DB.prepare("INSERT OR IGNORE INTO wallet_accounts(user_id,currency,coin_balance,status) VALUES(?,'VND',0,'disabled')").bind(userId).run();
   const token=randomHex(32), tokenHash=await sha256(token);
@@ -240,7 +241,7 @@ async function creatorLiveStart(request:Request,env:WorkerEnv):Promise<Response>
   let inserted: boolean;
   const removeInput = async (inputId: string) => {
     try { await streamRequest(env,"/"+encodeURIComponent(inputId),"DELETE"); return true; }
-    catch { console.error("live_input_cleanup_failed",{roomId,inputId}); return false; }
+    catch { console.error("live_input_cleanup_failed"); return false; }
   };
   try{
     live=await streamRequest(env,"","POST",{enabled:true,preferLowLatency:false,recording:{mode:"off"},meta:{roomId,creatorId:creator.id,creatorHandle:creator.handle}});
