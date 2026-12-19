@@ -43,6 +43,8 @@ type NavTab = 'discover' | 'live' | 'categories' | 'saved' | 'creators' | 'profi
 
 type PublicCreator = {id:string;handle:string;display_name:string;bio:string;avatar_url:string|null;verified_at:string|null;is_live:number};
 type PublicLiveRoom = {id:string;title:string;description:string;aspect_ratio:string;started_at:string|null;playback_url:string;creator_handle:string;creator_name:string};
+type CreatorConsole = {creator:{id:string;handle:string;verificationStatus:string};room:{id:string;title:string;description:string;status:string;playback_url:string|null;started_at:string|null}|null;providerConfigured:boolean};
+type LiveIngest = {roomId:string;provider:string;playbackUrl:string;ingest:{url:string;streamKey:string};providerStatus:string|null};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const CUSTOM_CATALOG_STORAGE_KEY = 'kinostream_custom_catalog_v1';
@@ -102,6 +104,12 @@ export default function App() {
   const [liveChannels, setLiveChannels] = useState<M3uChannel[]>([]);
   const [publicCreators, setPublicCreators] = useState<PublicCreator[]>([]);
   const [publicLiveRooms, setPublicLiveRooms] = useState<PublicLiveRoom[]>([]);
+  const [creatorConsole, setCreatorConsole] = useState<CreatorConsole | null>(null);
+  const [creatorTitle, setCreatorTitle] = useState('Buổi phát trực tiếp');
+  const [creatorDescription, setCreatorDescription] = useState('');
+  const [creatorIngest, setCreatorIngest] = useState<LiveIngest | null>(null);
+  const [creatorBusy, setCreatorBusy] = useState(false);
+  const [creatorMessage, setCreatorMessage] = useState('');
   const [creatorQuery, setCreatorQuery] = useState('');
   const [liveLoading, setLiveLoading] = useState(true);
   const [liveError, setLiveError] = useState<string | null>(null);
@@ -231,6 +239,43 @@ export default function App() {
     });
     return () => { cancelled = true; };
   }, []);
+
+  const refreshCreatorConsole = async () => {
+    try {
+      const response = await fetch('/api/creator/me', {credentials:'same-origin'});
+      if (!response.ok) { setCreatorConsole(null); return; }
+      const data = await response.json() as CreatorConsole;
+      setCreatorConsole(data);
+    } catch { setCreatorConsole(null); }
+  };
+
+  useEffect(() => { void refreshCreatorConsole(); }, []);
+
+  const startCreatorLive = async () => {
+    setCreatorBusy(true); setCreatorMessage('');
+    try {
+      const response = await fetch('/api/creator/live/start', {method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({title:creatorTitle,description:creatorDescription})});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || data.error || 'Không thể tạo phiên Live.');
+      setCreatorIngest(data as LiveIngest);
+      setCreatorMessage('Đã tạo cấu hình phát. Nhập RTMPS URL và Stream Key vào OBS hoặc encoder của bạn.');
+      await refreshCreatorConsole();
+    } catch (error) { setCreatorMessage(error instanceof Error ? error.message : 'Có lỗi khi tạo phiên Live.'); }
+    finally { setCreatorBusy(false); }
+  };
+
+  const endCreatorLive = async () => {
+    if (!creatorConsole?.room?.id) return;
+    setCreatorBusy(true); setCreatorMessage('');
+    try {
+      const response = await fetch('/api/creator/live/end', {method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({roomId:creatorConsole.room.id})});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || data.error || 'Không thể kết thúc Live.');
+      setCreatorIngest(null); setCreatorMessage('Đã kết thúc phiên Live.');
+      await refreshCreatorConsole();
+    } catch (error) { setCreatorMessage(error instanceof Error ? error.message : 'Có lỗi khi kết thúc Live.'); }
+    finally { setCreatorBusy(false); }
+  };
 
   const handleImportJsonFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -680,6 +725,15 @@ export default function App() {
               <section className="space-y-4">
                 <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">CREATOR DIRECTORY</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Creator</h1><p className="mt-1 text-sm text-zinc-400">Hồ sơ đã xác minh và trạng thái phát trực tiếp.</p></div>
                 <input aria-label="Tìm creator" value={creatorQuery} onChange={(e)=>setCreatorQuery(e.target.value)} placeholder="Tìm creator..." className="min-h-[44px] w-full border border-white/15 bg-[#080808] px-3 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"/>
+                {creatorConsole && <section className="space-y-3 border border-violet-300/30 bg-violet-300/[0.04] p-3" aria-label="Creator Live Studio">
+                  <div className="flex items-center justify-between gap-2"><div><p className="text-[10px] tracking-widest text-violet-200">CREATOR LIVE STUDIO</p><h2 className="mt-1 text-sm font-semibold text-white">@{creatorConsole.creator.handle}</h2></div><span className={`border px-2 py-1 text-[10px] ${creatorConsole.room?.status==='live'?'border-rose-400/40 text-rose-200':'border-white/15 text-zinc-300'}`}>{creatorConsole.room?.status==='live'?'ĐANG LIVE':creatorConsole.room?'CHỜ TÍN HIỆU':'OFFLINE'}</span></div>
+                  {!creatorConsole.providerConfigured && <p className="text-xs text-amber-200">Cloudflare Stream chưa được cấu hình secrets trên Worker Preview.</p>}
+                  {!creatorConsole.room && <div className="space-y-2"><input value={creatorTitle} onChange={e=>setCreatorTitle(e.target.value)} maxLength={100} placeholder="Tiêu đề buổi Live" className="min-h-[42px] w-full border border-white/15 bg-black px-3 text-sm text-white"/><textarea value={creatorDescription} onChange={e=>setCreatorDescription(e.target.value)} maxLength={500} placeholder="Mô tả (không bắt buộc)" className="min-h-[70px] w-full border border-white/15 bg-black p-3 text-sm text-white"/><button type="button" disabled={creatorBusy||!creatorConsole.providerConfigured} onClick={startCreatorLive} className="min-h-[44px] w-full border border-white bg-white px-3 text-xs font-semibold text-black disabled:opacity-40">{creatorBusy?'ĐANG XỬ LÝ…':'TẠO PHIÊN LIVE'}</button></div>}
+                  {creatorConsole.room && <div className="space-y-2"><p className="text-xs text-zinc-300">{creatorConsole.room.title}</p><div className="flex gap-2"><button type="button" disabled={creatorBusy} onClick={refreshCreatorConsole} className="min-h-[40px] flex-1 border border-white/20 px-2 text-xs text-white">Kiểm tra trạng thái</button><button type="button" disabled={creatorBusy} onClick={endCreatorLive} className="min-h-[40px] flex-1 border border-rose-400/40 px-2 text-xs text-rose-200">Kết thúc Live</button></div></div>}
+                  {creatorIngest && <div className="space-y-2 border-t border-white/10 pt-3"><p className="text-[10px] tracking-wider text-zinc-400">RTMPS INGEST URL</p><p className="break-all text-xs text-white">{creatorIngest.ingest.url}</p><button type="button" onClick={()=>void navigator.clipboard?.writeText(creatorIngest.ingest.url)} className="min-h-[36px] w-full border border-white/15 text-xs text-white">Sao chép URL</button><p className="text-[10px] tracking-wider text-zinc-400">STREAM KEY · GIỮ BÍ MẬT</p><p className="break-all text-xs text-white">{creatorIngest.ingest.streamKey}</p><button type="button" onClick={()=>void navigator.clipboard?.writeText(creatorIngest.ingest.streamKey)} className="min-h-[36px] w-full border border-white/15 text-xs text-white">Sao chép Stream Key</button></div>}
+                  {creatorMessage && <p role="status" className="text-xs text-zinc-300">{creatorMessage}</p>}
+                </section>}
+
                 {publicCreators.filter((creator)=>`${creator.display_name} ${creator.handle} ${creator.bio}`.toLowerCase().includes(creatorQuery.trim().toLowerCase())).length===0 ? <p className="border border-white/15 p-4 text-sm text-zinc-400">Chưa có Creator đã xác minh phù hợp.</p> : publicCreators.filter((creator)=>`${creator.display_name} ${creator.handle} ${creator.bio}`.toLowerCase().includes(creatorQuery.trim().toLowerCase())).map((creator)=><article key={creator.id} className="border border-white/15 p-4"><div className="flex items-center gap-3">{creator.avatar_url ? <img src={creator.avatar_url} alt="" className="h-12 w-12 border border-white/20 object-cover"/> : <div className="flex h-12 w-12 items-center justify-center border border-white/20 text-lg font-semibold">{creator.display_name.slice(0,1).toUpperCase()}</div>}<div className="min-w-0 flex-1"><h2 className="truncate font-semibold text-white">{creator.display_name}</h2><p className="text-xs text-zinc-400">@{creator.handle}</p></div><span className={`border px-2 py-1 text-[10px] ${creator.is_live ? 'border-rose-400/40 text-rose-200' : 'border-white/15 text-zinc-400'}`}>{creator.is_live ? 'ĐANG LIVE' : 'OFFLINE'}</span></div><p className="mt-3 text-xs leading-5 text-zinc-400">{creator.bio || 'Creator VITAMIN.LIVE'}</p></article>)}
               </section>
             ) : activeTab === 'profile' ? (
