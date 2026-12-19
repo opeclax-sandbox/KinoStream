@@ -16,6 +16,9 @@
       "migrations_dir": "migrations"
     }
   ],
+  "vars": {
+    "STREAM_ACCOUNT_ID": "ee993067bd4da71941f80f7bee8b9793"
+  },
   "preview_urls": true,
   "previews": {
     "d1_databases": [
