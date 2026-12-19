@@ -85,7 +85,7 @@ test('the account endpoint returns the current member and rejects a missing sess
 });
 
 test('email OTP start rejects out of range random draws and sends six digits', async (t) => {
-  const draws = [0xffff_ffff, 7];
+  const draws = [1_000_000, 0xffff_ffff, 7];
   const random = t.mock.method(crypto, 'getRandomValues', (buffer: Uint32Array) => {
     const draw = draws.shift();
     if (draw === undefined) assert.fail('Unexpected random draw');
@@ -112,6 +112,6 @@ test('email OTP start rejects out of range random draws and sends six digits', a
     DB: {prepare: () => statement},
   });
   assert.equal(response.status, 200);
-  assert.equal(random.mock.callCount(), 2);
+  assert.equal(random.mock.callCount(), 3);
   assert.match(emailText ?? '', /\b000007\b/);
 });

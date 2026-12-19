@@ -14,6 +14,16 @@ type FilterTab = 'all' | AdminSourceStatus;
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
 
+type TokenEnvelope = {
+  v: 1;
+  alg: 'AES-GCM';
+  kdf: 'PBKDF2-SHA256';
+  iat: number;
+  salt: string;
+  iv: string;
+  data: string;
+};
+
 const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}> = {
   pending: {
     label: 'Chờ duyệt',
@@ -31,23 +41,20 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
-  const [apiToken, setApiToken] = useState(() => {
-    try { return window.localStorage.getItem(API_TOKEN_STORAGE_KEY) || ''; } catch { return ''; }
-  });
-  const [isApiConnected, setIsApiConnected] = useState(() => {
-    try { return Boolean(window.localStorage.getItem(API_TOKEN_STORAGE_KEY)); } catch { return false; }
-  });
+  const [apiToken, setApiToken] = useState('');
+  const [savedToken, setSavedToken] = useState<TokenEnvelope | null>(null);
+  const [isApiConnected, setIsApiConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const apiBase = (import.meta.env?.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
-  const apiRequest = async (path: string, init: RequestInit = {}) => {
-    if (!apiToken.trim()) throw new Error('Nhập Admin API token để kết nối HGXXX.');
-    const response = await fetch(apiBase + path, {...init, headers: {authorization: 'Bearer ' + apiToken.trim(), 'content-type': 'application/json', ...(init.headers || {})}});
+  const apiRequest = async (path: string, init: RequestInit = {}, token = apiToken) => {
+    if (!token.trim()) throw new Error('Nhập Admin API token để kết nối HGXXX.');
+    const response = await fetch(apiBase + path, {...init, headers: {authorization: 'Bearer ' + token.trim(), 'content-type': 'application/json', ...(init.headers || {})}});
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || ('HGXXX API ' + response.status));
     return payload;
   };
-  const reloadSources = async () => {
-    const payload = await apiRequest('/api/admin/video-sources');
+  const reloadSources = async (token = apiToken) => {
+    const payload = await apiRequest('/api/admin/video-sources', {}, token);
     setSources((payload.items || []).map((item: any): AdminSourceRecord => {
       let metadata = item.metadata;
       if (!metadata && typeof item.metadata_json === 'string') {
@@ -91,17 +98,22 @@ export default function AdminApp() {
   const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
 
   useEffect(() => {
-    if (!apiToken.trim()) return;
-    let active = true;
-    // Revalidate a previously saved token when the admin page is reopened.
-    void reloadSources().then(() => {
-      if (active) setIsApiConnected(true);
-    }).catch((error) => {
-      if (!active) return;
-      setIsApiConnected(false);
-      setNotice({type: 'error', message: (error instanceof Error ? error.message : 'Không thể khôi phục kết nối API.') + ' Token vẫn được giữ để bạn có thể kiểm tra hoặc nhập lại.'});
-    });
-    return () => { active = false; };
+    try {
+      const stored = window.localStorage.getItem(API_TOKEN_STORAGE_KEY);
+      if (stored === null) return;
+      let envelope: Partial<TokenEnvelope> | null = null;
+      try { envelope = JSON.parse(stored); } catch { /* Older versions stored plaintext. */ }
+      if (envelope?.v === 1 && envelope.alg === 'AES-GCM' && envelope.kdf === 'PBKDF2-SHA256' &&
+          typeof envelope.iat === 'number' && typeof envelope.salt === 'string' &&
+          typeof envelope.iv === 'string' && typeof envelope.data === 'string') {
+        setSavedToken(envelope as TokenEnvelope);
+      } else {
+        window.localStorage.removeItem(API_TOKEN_STORAGE_KEY);
+        setNotice({type: 'error', message: 'API key đã lưu không có định dạng mã hóa hợp lệ. Vui lòng nhập lại API key.'});
+      }
+    } catch {
+      setNotice({type: 'error', message: 'Không thể truy cập API key đã lưu trên thiết bị này.'});
+    }
   }, []);
 
   const bytesToBase64 = (bytes: Uint8Array): string => {
@@ -110,26 +122,32 @@ export default function AdminApp() {
     return window.btoa(binary);
   };
 
-  const encryptTokenForStorage = async (token: string, passphrase: string): Promise<string> => {
-    const encoder = new TextEncoder();
-    const salt = window.crypto.getRandomValues(new Uint8Array(16));
-    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const base64ToBytes = (value: string) =>
+    Uint8Array.from(window.atob(value), (char) => char.charCodeAt(0));
+
+  const deriveTokenKey = async (passphrase: string, salt: Uint8Array<ArrayBuffer>, usage: 'encrypt' | 'decrypt') => {
     const keyMaterial = await window.crypto.subtle.importKey(
       'raw',
-      encoder.encode(passphrase),
+      new TextEncoder().encode(passphrase),
       'PBKDF2',
       false,
       ['deriveKey'],
     );
-    const key = await window.crypto.subtle.deriveKey(
+    return window.crypto.subtle.deriveKey(
       {name: 'PBKDF2', salt, iterations: 210000, hash: 'SHA-256'},
       keyMaterial,
       {name: 'AES-GCM', length: 256},
       false,
-      ['encrypt'],
+      [usage],
     );
-    const encrypted = await window.crypto.subtle.encrypt({name: 'AES-GCM', iv}, key, encoder.encode(token));
-    return JSON.stringify({
+  };
+
+  const encryptTokenForStorage = async (token: string, passphrase: string): Promise<TokenEnvelope> => {
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveTokenKey(passphrase, salt, 'encrypt');
+    const encrypted = await window.crypto.subtle.encrypt({name: 'AES-GCM', iv}, key, new TextEncoder().encode(token));
+    return {
       v: 1,
       alg: 'AES-GCM',
       kdf: 'PBKDF2-SHA256',
@@ -137,7 +155,34 @@ export default function AdminApp() {
       salt: bytesToBase64(salt),
       iv: bytesToBase64(iv),
       data: bytesToBase64(new Uint8Array(encrypted)),
-    });
+    };
+  };
+
+  const handleUnlockApiKey = async () => {
+    if (!savedToken || isApiConnected || isConnecting) return;
+    const passphrase = window.prompt('Nhập mật khẩu cục bộ để mở khóa API key đã lưu:')?.trim();
+    if (!passphrase) return;
+    setIsConnecting(true);
+    try {
+      let token: string;
+      try {
+        const key = await deriveTokenKey(passphrase, base64ToBytes(savedToken.salt), 'decrypt');
+        const plaintext = await window.crypto.subtle.decrypt(
+          {name: 'AES-GCM', iv: base64ToBytes(savedToken.iv)}, key, base64ToBytes(savedToken.data),
+        );
+        token = new TextDecoder().decode(plaintext);
+      } catch {
+        throw new Error('Không thể mở khóa API key. Kiểm tra mật khẩu cục bộ hoặc nhập lại API key.');
+      }
+      await reloadSources(token);
+      setApiToken(token);
+      setIsApiConnected(true);
+      setNotice({type: 'success', message: 'Đã mở khóa API key và khôi phục kết nối HGXXX Preview.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể khôi phục kết nối API.'});
+    } finally {
+      setIsConnecting(false);
+    }
   };
 
   const handleConfirmApiKey = async () => {
@@ -153,7 +198,8 @@ export default function AdminApp() {
     try {
       await reloadSources();
       const encryptedToken = await encryptTokenForStorage(apiToken.trim(), passphrase.trim());
-      window.localStorage.setItem(API_TOKEN_STORAGE_KEY, encryptedToken);
+      window.localStorage.setItem(API_TOKEN_STORAGE_KEY, JSON.stringify(encryptedToken));
+      setSavedToken(encryptedToken);
       setIsApiConnected(true);
       setNotice({type: 'success', message: 'API key hợp lệ. Đã mã hóa và lưu trên thiết bị này, kết nối HGXXX Preview thành công.'});
     } catch (error) {
@@ -174,6 +220,7 @@ export default function AdminApp() {
       return;
     }
     setApiToken('');
+    setSavedToken(null);
     setIsApiConnected(false);
     setSources([]);
     setNotice({type: 'success', message: 'Đã ngắt kết nối và xóa API key đã lưu trên thiết bị này. Token phía máy chủ không bị thu hồi.'});
@@ -458,10 +505,20 @@ export default function AdminApp() {
                 className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white disabled:cursor-not-allowed disabled:border-emerald-500/40 disabled:bg-zinc-950 disabled:text-zinc-400"
               />
               <div className="grid grid-cols-1 gap-2">
+                {savedToken && !isApiConnected && (
+                  <button
+                    type="button"
+                    onClick={() => void handleUnlockApiKey()}
+                    disabled={isConnecting}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-white bg-white px-4 py-2 text-xs font-semibold text-black disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Mở khóa API key đã lưu
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleConfirmApiKey()}
-                  disabled={!apiToken.trim() || isConnecting}
+                  disabled={!apiToken.trim() || isApiConnected || isConnecting}
                   className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-white bg-white px-4 py-2 text-xs font-semibold text-black disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {isConnecting ? 'Đang xác nhận…' : 'Xác nhận API key'}
@@ -469,14 +526,14 @@ export default function AdminApp() {
                 <button
                   type="button"
                   onClick={handleDisconnectApiKey}
-                  disabled={!apiToken && !isApiConnected}
+                  disabled={isConnecting || (!apiToken && !savedToken)}
                   className="inline-flex min-h-[44px] w-full items-center justify-center rounded-none border border-rose-500/50 bg-rose-950/30 px-4 py-2 text-xs font-semibold text-rose-200 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Ngắt kết nối API key
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Token đã lưu / kết nối đã xác thực · ô token đã khóa' : 'Chưa xác thực · ô token đang mở'}. Khi mở lại trang, token đã lưu sẽ được kiểm tra lại trước khi khôi phục kết nối.</p>
-              <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: API key được lưu trong localStorage của trình duyệt trên thiết bị này sau khi xác nhận. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy. Nút ngắt kết nối chỉ xóa token đã lưu ở thiết bị, không thu hồi token trên máy chủ.</p>
+              <p className="text-[11px] text-zinc-500">API: {apiBase} · trạng thái: {isApiConnected ? 'Đã xác thực kết nối' : savedToken ? 'API key đã lưu · cần mở khóa để kết nối' : 'Chưa xác thực'}. Khi mở lại trang, dùng mật khẩu cục bộ để mở khóa và kiểm tra lại API key.</p>
+              <p className="text-[10px] leading-4 text-amber-300/80">Lưu ý bảo mật: Trình duyệt chỉ lưu bản mã hóa của API key trên thiết bị này. Không dùng trên thiết bị công cộng hoặc trình duyệt có mã không đáng tin cậy. Nút ngắt kết nối chỉ xóa token đã lưu ở thiết bị, không thu hồi token trên máy chủ.</p>
             </div>
           </section>
           {/* Overview */}
