@@ -9,6 +9,29 @@ import {
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
 
+const API_TOKEN_ENC_PREFIX = 'enc:v1:';
+const API_TOKEN_ENC_SALT = 'hgxxx-preview-admin-token';
+
+async function encryptApiToken(plainText: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const keyMaterial = await window.crypto.subtle.digest(
+    'SHA-256',
+    encoder.encode(`${window.location.origin}:${API_TOKEN_ENC_SALT}`),
+  );
+  const key = await window.crypto.subtle.importKey('raw', keyMaterial, 'AES-GCM', false, ['encrypt']);
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const cipherBuffer = await window.crypto.subtle.encrypt(
+    {name: 'AES-GCM', iv},
+    key,
+    encoder.encode(plainText),
+  );
+  const payload = new Uint8Array(iv.length + cipherBuffer.byteLength);
+  payload.set(iv, 0);
+  payload.set(new Uint8Array(cipherBuffer), iv.length);
+  const base64 = btoa(String.fromCharCode(...payload));
+  return `${API_TOKEN_ENC_PREFIX}${base64}`;
+}
+
 type FilterTab = 'all' | AdminSourceStatus;
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
@@ -111,7 +134,8 @@ export default function AdminApp() {
     setIsConnecting(true);
     try {
       await reloadSources();
-      window.localStorage.setItem(API_TOKEN_STORAGE_KEY, apiToken.trim());
+      const encryptedToken = await encryptApiToken(apiToken.trim());
+      window.localStorage.setItem(API_TOKEN_STORAGE_KEY, encryptedToken);
       setIsApiConnected(true);
       setNotice({type: 'success', message: 'API key hợp lệ. Đã lưu trên thiết bị này và kết nối HGXXX Preview.'});
     } catch (error) {
