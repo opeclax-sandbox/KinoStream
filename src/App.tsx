@@ -986,6 +986,22 @@ export default function App() {
 
       {/* Vercel Web Analytics */}
       <Analytics />
+      {/* Video Player Modal */}
+      {activeVideo && (
+        <VideoPlayerModal
+          item={activeVideo}
+          upNext={upNextItems}
+          isSaved={savedIds.includes(activeVideo.id)}
+          onClose={() => setActiveVideo(null)}
+          onSelectVideo={handleOpenMedia}
+          onToggleSave={handleToggleSave}
+          onOpenShare={handleOpenShareWidget}
+        />
+      )}
+
+      {/* Vercel Web Analytics */}
+      <Analytics />
+
     </div>
   );
 }
