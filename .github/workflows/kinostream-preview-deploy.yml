@@ -112,6 +112,8 @@ jobs:
           fi
 
       - name: Verify Cloudflare Stream API access (read-only)
+        id: stream_api_check
+        continue-on-error: true
         env:
           STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
           STREAM_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
@@ -153,3 +155,8 @@ jobs:
             exit 1
           fi
           echo "Preview static page, D1 schema, session and public API routes verified: $PREVIEW_URL"
+
+      - name: Report optional Stream verification status
+        if: always() && steps.stream_api_check.outcome == 'failure'
+        run: |
+          echo "::warning::Cloudflare Stream API is not enabled or the configured token lacks access. Preview deployment and API route checks were still completed."
