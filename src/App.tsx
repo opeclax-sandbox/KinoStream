@@ -408,7 +408,7 @@ export default function App() {
               <svg viewBox="0 0 16 14" className="h-3.5 w-3.5 fill-white" aria-hidden="true">
                 <polygon points="8,0 16,14 0,14" />
               </svg>
-              <span>KinoStream</span>
+              <span>MiTaMin.Live</span>
             </a>
 
             <div className="flex items-center gap-2 shrink-0">
