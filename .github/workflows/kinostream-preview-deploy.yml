@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/free-live-video-preview
+      - feat/vitamin-live-stream-provider
   workflow_dispatch:
 
 permissions:
@@ -16,14 +17,14 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: github.ref == 'refs/heads/feat/free-live-video-preview'
+    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Checkout Preview branch
         uses: actions/checkout@v4
         with:
-          ref: feat/free-live-video-preview
+          ref: ${{ github.ref_name }}
 
       - name: Validate required deployment secrets
         env:
