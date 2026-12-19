@@ -105,10 +105,22 @@ jobs:
           printf '%s' "$AI_BOT_API_BASE" | npx --yes wrangler@4 secret put AI_BOT_API_BASE --name kinostream-preview
           printf '%s' "$ADMIN_TOKEN" | npx --yes wrangler@4 secret put ADMIN_TOKEN --name kinostream-preview
 
-      - name: Verify Preview routes
+      - name: Verify Preview API routes
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 8 --retry-delay 5 "$PREVIEW_URL/" -o /dev/null
+          ROOT_STATUS="$(curl --silent --show-error --output /tmp/preview-root.txt --write-out '%{http_code}' "$PREVIEW_URL/")"
+          echo "Preview root HTTP status: $ROOT_STATUS"
+          PLATFORM_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/platform/status")"
+          printf '%s' "$PLATFORM_RESPONSE" | grep -q '"database":"ready"'
           SESSION_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/session")"
           printf '%s' "$SESSION_RESPONSE" | grep -q '"configured":true'
-          echo "Preview Worker and session configuration verified: $PREVIEW_URL"
+          LIVE_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/public/live-rooms")"
+          printf '%s' "$LIVE_RESPONSE" | grep -q '"freeViewing":true'
+          CREATOR_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/public/creators")"
+          printf '%s' "$CREATOR_RESPONSE" | grep -q '"items":'
+          if [[ "$ROOT_STATUS" != "200" ]]; then
+            echo "Preview API routes are healthy, but the static root page is not HTTP 200."
+            cat /tmp/preview-root.txt
+            exit 1
+          fi
+          echo "Preview static page, D1 schema, session and public API routes verified: $PREVIEW_URL"
