@@ -32,6 +32,10 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   const html = renderToStaticMarkup(<App />);
 
   assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
+  const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Ví', 'Hồ sơ']) {
+    assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
+  }
   assert.equal(analytics.callCount(), 1);
 });
 

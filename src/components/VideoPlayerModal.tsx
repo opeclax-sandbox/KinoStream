@@ -11,6 +11,8 @@ import {
   Play,
   RefreshCw,
   Share2,
+  SkipBack,
+  SkipForward,
   Volume2,
   VolumeX,
   X,
@@ -31,10 +33,17 @@ interface VideoPlayerModalProps {
   onSelectVideo: (item: MediaItem) => void;
   onToggleSave: (id: string) => void;
   onOpenShare: () => void;
+  embedded?: boolean;
 }
 
-const QUALITIES: StreamQuality[] = ['1080p', '720p', '480p'];
-const SPEEDS = [1, 1.25, 1.5] as const;
+const DEMO_QUALITIES: StreamQuality[] = ['1080p', '720p', '480p'];
+const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
+
+function qualityLabel(height: number): string {
+  if (height >= 2160) return '4K';
+  if (height >= 1440) return '1440p';
+  return `${height}p`;
+}
 
 type LiveStatus = 'connecting' | 'playing' | 'error';
 
@@ -46,16 +55,21 @@ export function VideoPlayerModal({
   onSelectVideo,
   onToggleSave,
   onOpenShare,
+  embedded = false,
 }: VideoPlayerModalProps) {
   const isStreamable = Boolean(item.streamUrl);
   const isLiveStream = Boolean(item.isLive && item.streamUrl);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(Boolean(item.streamUrl));
   const [isMuted, setIsMuted] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
-  const [quality, setQuality] = useState<StreamQuality>(item.resolution);
+  const [quality, setQuality] = useState<string>(isStreamable ? 'auto' : item.resolution);
+  const [availableQualities, setAvailableQualities] = useState<Array<{label: string; level: number}>>([]);
+  const [currentQuality, setCurrentQuality] = useState('Auto');
+  const [streamDuration, setStreamDuration] = useState(0);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [imgFailed, setImgFailed] = useState(false);
   const [liveStatus, setLiveStatus] = useState<LiveStatus>('connecting');
@@ -87,8 +101,11 @@ export function VideoPlayerModal({
 
   useEffect(() => {
     setCurrentSec(0);
-    setIsPlaying(Boolean(item.streamUrl));
-    setQuality(item.resolution);
+    setIsPlaying(isStreamable);
+    setQuality(isStreamable ? 'auto' : item.resolution);
+    setAvailableQualities([]);
+    setCurrentQuality('Auto');
+    setStreamDuration(0);
     setImgFailed(false);
     setLiveStatus('connecting');
     setLiveErrorMessage('');
@@ -154,6 +171,8 @@ export function VideoPlayerModal({
       !lowerUrl.includes('.m3u8');
 
     if (isDirectVideo) {
+      setAvailableQualities([{label: 'Auto', level: -1}]);
+      setCurrentQuality('Nguồn gốc');
       videoEl.src = streamUrl;
       videoEl.muted = isMuted;
       videoEl.play().catch(() => {
@@ -188,10 +207,24 @@ export function VideoPlayerModal({
         }
       }, 5000);
 
+      hlsRef.current = hls;
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (cancelled) {
           return;
         }
+        const byLabel = new Map<string, {label: string; level: number}>();
+        hls?.levels.forEach((level, index) => {
+          if (level.height > 0) {
+            const label = qualityLabel(level.height);
+            const existing = byLabel.get(label);
+            if (!existing || hls!.levels[existing.level].height < level.height) {
+              byLabel.set(label, {label, level: index});
+            }
+          }
+        });
+        const choices = Array.from(byLabel.values()).sort((a, b) => hls!.levels[a.level].height - hls!.levels[b.level].height);
+        setAvailableQualities([{label: 'Auto', level: -1}, ...choices]);
+        setCurrentQuality('Auto');
         videoEl.muted = isMuted;
         const playPromise = videoEl.play();
         if (playPromise && typeof playPromise.catch === 'function') {
@@ -201,6 +234,11 @@ export function VideoPlayerModal({
             }
           });
         }
+      });
+
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
+        const level = hls?.levels[data.level];
+        if (level?.height) setCurrentQuality(qualityLabel(level.height));
       });
 
       hls.on(Hls.Events.ERROR, (_event, data) => {
@@ -241,17 +279,59 @@ export function VideoPlayerModal({
       if (hls) {
         hls.destroy();
       }
+      if (hlsRef.current === hls) hlsRef.current = null;
       videoEl.removeAttribute('src');
       videoEl.load();
     };
   }, [isStreamable, item.streamUrl, retryToken]);
 
   useEffect(() => {
-    if (!isStreamable || !videoRef.current) {
-      return;
-    }
+    if (!isStreamable || !videoRef.current) return;
     videoRef.current.muted = isMuted;
   }, [isStreamable, isMuted]);
+
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!isStreamable || !videoEl) return;
+    const updateDuration = () => {
+      if (Number.isFinite(videoEl.duration)) setStreamDuration(videoEl.duration);
+    };
+    videoEl.addEventListener('durationchange', updateDuration);
+    videoEl.addEventListener('loadedmetadata', updateDuration);
+    return () => {
+      videoEl.removeEventListener('durationchange', updateDuration);
+      videoEl.removeEventListener('loadedmetadata', updateDuration);
+    };
+  }, [isStreamable, item.streamUrl, retryToken]);
+
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.playbackRate = speed;
+  }, [speed, isStreamable]);
+
+  useEffect(() => {
+    if (quality === 'auto') {
+      if (hlsRef.current) hlsRef.current.currentLevel = -1;
+      return;
+    }
+    const selected = availableQualities.find((entry) => entry.label === quality);
+    if (selected && hlsRef.current) hlsRef.current.currentLevel = selected.level;
+  }, [quality, availableQualities]);
+
+  useEffect(() => {
+    if (isStreamable || !isPlaying) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setCurrentSec((prev) => {
+        if (prev + speed >= item.durationSec) {
+          setIsPlaying(false);
+          return item.durationSec;
+        }
+        return prev + speed;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isStreamable, isPlaying, speed, item.durationSec]);
 
   const handleExitFullscreen = () => {
     setIsFullscreen(false);
@@ -335,6 +415,8 @@ export function VideoPlayerModal({
         if (isFullscreen) {
           event.preventDefault();
           handleExitFullscreen();
+        } else if (embedded) {
+          onClose();
         } else {
           requestClose();
         }
@@ -352,6 +434,13 @@ export function VideoPlayerModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
+
+  const handleSeek = (nextTime: number) => {
+    const limit = isStreamable ? streamDuration : item.durationSec;
+    const next = Math.max(0, Math.min(limit || 0, nextTime));
+    if (isStreamable && videoRef.current && !isLiveStream) videoRef.current.currentTime = next;
+    setCurrentSec(next);
+  };
 
   const handleTogglePlay = () => {
     if (isStreamable && videoRef.current) {
@@ -383,25 +472,24 @@ export function VideoPlayerModal({
     }
   };
 
-  const progressPct = Math.min(100, (currentSec / Math.max(1, item.durationSec)) * 100);
+  const displayDuration = isStreamable ? streamDuration : item.durationSec;
+  const progressPct = Math.min(100, (currentSec / Math.max(1, displayDuration)) * 100);
   const showImage = Boolean(item.thumbnail) && !imgFailed;
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      role={embedded ? 'region' : 'dialog'}
+      aria-modal={embedded ? undefined : true}
       aria-labelledby="player-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          requestClose();
-        }
+        if (!embedded && e.target === e.currentTarget) requestClose();
       }}
-      className={`fixed inset-0 z-50 flex ${isFullscreen ? 'items-stretch justify-center overflow-hidden' : 'items-end justify-center'} bg-black/90 backdrop-blur-md transition-opacity duration-200 ease-out ${
+      className={embedded && !isFullscreen ? 'w-full' : `fixed inset-0 z-50 flex ${isFullscreen ? 'items-stretch justify-center overflow-hidden' : 'items-end justify-center'} bg-black/90 backdrop-blur-md transition-opacity duration-200 ease-out ${
         isClosing ? 'opacity-0' : 'animate-modal-backdrop-in opacity-100'
       }`}
     >
       <div
-        className={`vercel-gloss box-border min-w-0 w-full ${isFullscreen ? 'h-[100dvh] max-h-[100dvh] max-w-none border-0 pb-[env(safe-area-inset-bottom)]' : 'max-w-[420px] max-h-[94dvh] border-x border-t'} rounded-none border-white/[0.16] shadow-2xl overflow-hidden flex flex-col transition-[transform,opacity] duration-200 ease-in ${
+        className={embedded && !isFullscreen ? 'vercel-gloss w-full overflow-hidden border border-white/[0.16] bg-black' : `vercel-gloss box-border min-w-0 w-full ${isFullscreen ? 'h-[100dvh] max-h-[100dvh] max-w-none border-0 pb-[env(safe-area-inset-bottom)]' : 'max-w-[420px] max-h-[94dvh] border-x border-t'} rounded-none border-white/[0.16] shadow-2xl overflow-hidden flex flex-col transition-[transform,opacity] duration-200 ease-in ${
           isClosing
             ? 'translate-y-4 scale-[0.98] opacity-0'
             : 'animate-modal-panel-in translate-y-0 scale-100 opacity-100'
@@ -421,7 +509,7 @@ export function VideoPlayerModal({
           </div>
           <button
             type="button"
-            onClick={requestClose}
+            onClick={embedded ? onClose : requestClose}
             aria-label="Đóng trình phát"
             className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none border border-white/[0.12] bg-black text-zinc-300 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white shrink-0"
           >
@@ -551,16 +639,16 @@ export function VideoPlayerModal({
 
               <div className="pointer-events-none absolute left-2.5 top-2.5 rounded-none border border-white/[0.14] bg-black/85 px-2 py-0.5 font-mono text-[10px] text-zinc-200">
                 {isLiveStream
-                  ? `LIVE · ${item.hlsTag}`
+                  ? `LIVE · ${currentQuality}`
                   : isStreamable
-                    ? `VOD · ${item.hlsTag}`
+                    ? `VOD · ${currentQuality}`
                     : 'PREVIEW · STILL IMAGE'}
               </div>
             </div>
 
             {/* Player Controls */}
             <div className={`space-y-3 border-t border-white/[0.1] bg-[#060606] px-3 py-3 ${isFullscreen ? 'shrink-0 pb-[calc(env(safe-area-inset-bottom)+12px)]' : ''}`}>
-              {!isStreamable && (
+              {!isLiveStream && (
                 <div className="flex items-center gap-3">
                   <label htmlFor="video-seek" className="sr-only">
                     Tiến độ phát video
@@ -569,9 +657,9 @@ export function VideoPlayerModal({
                     id="video-seek"
                     type="range"
                     min={0}
-                    max={item.durationSec}
-                    value={Math.floor(currentSec)}
-                    onChange={(e) => setCurrentSec(Number(e.target.value))}
+                    max={Math.max(1, displayDuration)}
+                    value={Math.min(Math.floor(currentSec), Math.max(1, displayDuration))}
+                    onChange={(e) => handleSeek(Number(e.target.value))}
                     className="h-1 w-full cursor-pointer accent-white"
                   />
                 </div>
@@ -579,6 +667,11 @@ export function VideoPlayerModal({
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
+                  {!isLiveStream && (
+                    <button type="button" onClick={() => handleSeek(currentSec - 10)} aria-label="Lùi 10 giây" className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35">
+                      <SkipBack className="h-4 w-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleTogglePlay}
@@ -588,6 +681,11 @@ export function VideoPlayerModal({
                     {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
                   </button>
 
+                  {!isLiveStream && (
+                    <button type="button" onClick={() => handleSeek(currentSec + 10)} aria-label="Tiến 10 giây" className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35">
+                      <SkipForward className="h-4 w-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setIsMuted((prev) => !prev)}
@@ -604,7 +702,7 @@ export function VideoPlayerModal({
                     </span>
                   ) : isStreamable ? (
                     <span className="ml-1 font-mono text-[11px] text-zinc-300 tabular-nums">
-                      {formatDuration(currentSec)} / {formatDuration(item.durationSec)}
+                      {formatDuration(currentSec)} / {formatDuration(displayDuration)}
                     </span>
                   ) : (
                     <span className="ml-1 font-mono text-[11px] text-zinc-300 tabular-nums">
@@ -615,6 +713,10 @@ export function VideoPlayerModal({
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   {isStreamable ? (
+                    <>
+                    <select value={quality} onChange={(e) => setQuality(e.target.value)} aria-label="Chất lượng video" disabled={availableQualities.length <= 1} className="min-h-[40px] max-w-[112px] rounded-none border border-white/[0.14] bg-black px-2 text-xs font-mono text-zinc-200 disabled:opacity-60">
+                      {availableQualities.length ? availableQualities.map((entry) => <option key={entry.label} value={entry.label === 'Auto' ? 'auto' : entry.label}>{entry.label}</option>) : <option value="auto">Auto</option>}
+                    </select>
                     <button
                       type="button"
                       onClick={handleCopyStreamUrl}
@@ -623,10 +725,11 @@ export function VideoPlayerModal({
                       {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                       <span>{copiedUrl ? 'Đã sao chép' : 'URL'}</span>
                     </button>
+                    </>
                   ) : (
                     <>
                       <div className="flex items-center rounded-none border border-white/[0.14] bg-black" role="group" aria-label="Chất lượng luồng phát">
-                        {QUALITIES.map((q) => (
+                        {DEMO_QUALITIES.map((q) => (
                           <button
                             key={q}
                             type="button"
@@ -669,7 +772,7 @@ export function VideoPlayerModal({
                 </div>
               </div>
 
-              {!isStreamable && (
+              {!isLiveStream && (
                 <div className="h-[2px] w-full overflow-hidden rounded-none bg-white/10" aria-hidden="true">
                   <div
                     className="h-full bg-white transition-all duration-300"
