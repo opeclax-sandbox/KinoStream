@@ -63,7 +63,7 @@ async function currentUser(request:Request,env:WorkerEnv):Promise<UserRow|null> 
   const token=getUserToken(request);
   if(!token || !env.DB) return null;
   const tokenHash=await sha256(token);
-  return env.DB.prepare("SELECT u.id,u.email_normalized,u.display_name,u.role,u.account_status FROM user_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.account_status='active' LIMIT 1").bind(tokenHash).first<UserRow>();
+  return env.DB.prepare("SELECT u.id,u.email_normalized,u.display_name,u.role,u.account_status FROM user_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>datetime('now') AND u.account_status='active' LIMIT 1").bind(tokenHash).first<UserRow>();
 }
 async function platformStatus(env: WorkerEnv): Promise<Response> {
   try {
@@ -97,11 +97,12 @@ async function startEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   const email=normalizeEmail(body.email); if(!email) return json({error:"invalid_email"},400);
   const ip=request.headers.get("CF-Connecting-IP")||"unknown";
   const ipHash=await sha256(env.AUTH_SESSION_SECRET+":"+ip);
-  const recentEmail=await env.DB.prepare("SELECT COUNT(*) AS count FROM auth_challenges WHERE email_normalized=? AND created_at>datetime('now','-1 hour')").bind(email).first<{count:number}>();
-  const recentIp=await env.DB.prepare("SELECT COUNT(*) AS count FROM auth_challenges WHERE request_ip_hash=? AND created_at>datetime('now','-1 hour')").bind(ipHash).first<{count:number}>();
+  const recentEmail=await env.DB.prepare("SELECT COUNT(*) AS count FROM auth_challenges WHERE email_normalized=? AND created_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(email).first<{count:number}>();
+  const recentIp=await env.DB.prepare("SELECT COUNT(*) AS count FROM auth_challenges WHERE request_ip_hash=? AND created_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(ipHash).first<{count:number}>();
   const latest=await env.DB.prepare("SELECT created_at FROM auth_challenges WHERE email_normalized=? ORDER BY created_at DESC LIMIT 1").bind(email).first<{created_at:string}>();
   if((recentEmail?.count||0)>=5 || (recentIp?.count||0)>=15) return json({error:"rate_limited"},429);
   if(latest && Date.now()-Date.parse(latest.created_at)<60000) return json({error:"please_wait_before_retry"},429);
+  await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now'),attempts=5 WHERE email_normalized=? AND consumed_at IS NULL").bind(email).run();
   const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
   const id=crypto.randomUUID();
   const codeHash=await sha256(env.AUTH_SESSION_SECRET+":"+id+":"+code);
@@ -128,16 +129,18 @@ async function verifyEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
     return json({error:"invalid_code"},401);
   }
   await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now') WHERE id=? AND consumed_at IS NULL").bind(challenge.id).run();
-  const existing=await env.DB.prepare("SELECT id FROM app_users WHERE email_normalized=? LIMIT 1").bind(challenge.email_normalized).first<{id:string}>();
+  const existing=await env.DB.prepare("SELECT id,role FROM app_users WHERE email_normalized=? LIMIT 1").bind(challenge.email_normalized).first<{id:string;role:string}>();
   const userId=existing?.id||crypto.randomUUID();
   if(!existing){
     const displayName=challenge.email_normalized.split("@")[0].slice(0,64);
-    await env.DB.prepare("INSERT INTO app_users(id,email_normalized,display_name,role,account_status) VALUES(?,?,?,'member','active')").bind(userId,challenge.email_normalized,displayName).run();
-    await env.DB.prepare("INSERT OR IGNORE INTO wallet_accounts(user_id,currency,coin_balance,status) VALUES(?,'VND',0,'disabled')").bind(userId).run();
+    await env.DB.prepare("INSERT INTO app_users(id,email_normalized,display_name,role,account_status,email_verified_at) VALUES(?,?,?,'member','active',datetime('now'))").bind(userId,challenge.email_normalized,displayName).run();
+  } else {
+    await env.DB.prepare("UPDATE app_users SET email_verified_at=COALESCE(email_verified_at,datetime('now')) WHERE id=?").bind(userId).run();
   }
+  await env.DB.prepare("INSERT OR IGNORE INTO wallet_accounts(user_id,currency,coin_balance,status) VALUES(?,'VND',0,'disabled')").bind(userId).run();
   const token=randomHex(32), tokenHash=await sha256(token);
   await env.DB.prepare("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES(?,?,datetime('now','+30 days'))").bind(tokenHash,userId).run();
-  return json({ok:true,user:{id:userId,email:challenge.email_normalized,role:"member"}},200,{"set-cookie":userCookie(token)});
+  return json({ok:true,user:{id:userId,email:challenge.email_normalized,role:existing?.role||"member"}},200,{"set-cookie":userCookie(token)});
 }
 async function getUserMe(request:Request,env:WorkerEnv):Promise<Response>{
   const user=await currentUser(request,env);
