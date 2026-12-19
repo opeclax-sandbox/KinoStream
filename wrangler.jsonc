@@ -11,8 +11,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "vitamin-live-preview",
-      "database_id": "beee93d8-0e98-4934-b4e6-9f91b0514675",
+      "database_name": "kinostream-preview-db",
+      "database_id": "219ead61-ffb8-47a5-a423-ddb7de229099",
       "migrations_dir": "migrations"
     }
   ],
