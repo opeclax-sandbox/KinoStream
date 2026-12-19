@@ -12,20 +12,6 @@ interface D1Statement {
   first<T = Record<string, unknown>>(): Promise<T | null>;
   run(): Promise<{success: boolean; meta?: {changes?: number}}>;
 }
-
-function secureRandomInt(maxExclusive: number): number {
-  if (!Number.isInteger(maxExclusive) || maxExclusive <= 0 || maxExclusive > 0x100000000) {
-    throw new RangeError("maxExclusive must be an integer in the range 1..2^32");
-  }
-  const maxUint32PlusOne = 0x100000000;
-  const limit = Math.floor(maxUint32PlusOne / maxExclusive) * maxExclusive;
-  const buf = new Uint32Array(1);
-  while (true) {
-    crypto.getRandomValues(buf);
-    const value = buf[0];
-    if (value < limit) return value % maxExclusive;
-  }
-}
 interface D1Database { prepare(query: string): D1Statement; }
 type WorkerEnv = Env & {
   ASSETS: {fetch(request: Request): Promise<Response>};
@@ -33,6 +19,8 @@ type WorkerEnv = Env & {
   RESEND_API_KEY?: string;
   AUTH_EMAIL_FROM?: string;
   AUTH_SESSION_SECRET?: string;
+  STREAM_API_TOKEN?: string;
+  STREAM_ACCOUNT_ID?: string;
 };
 type UserRow = {id:string; email_normalized:string; display_name:string|null; role:string; account_status:string};
 const encoder = new TextEncoder();
@@ -46,6 +34,15 @@ function json(data: unknown, status = 200, extra: Record<string,string> = {}): R
     "x-content-type-options": "nosniff", ...extra,
   }});
 }
+async function readJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body: unknown = await request.json();
+    return body !== null && typeof body === "object" && !Array.isArray(body)
+      ? body as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
 function methodNotAllowed(): Response { return json({error:"method_not_allowed"},405); }
 function sameOrigin(request: Request): boolean {
   const origin=request.headers.get("origin");
@@ -54,6 +51,15 @@ function sameOrigin(request: Request): boolean {
 function randomHex(size:number):string {
   const bytes=crypto.getRandomValues(new Uint8Array(size));
   return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+}
+function generateOtpCode():string {
+  const sample=new Uint32Array(1);
+  let value:number;
+  // Sample 20 bits uniformly and retry values outside the six-digit range.
+  do {
+    value=crypto.getRandomValues(sample)[0]&0xFFFFF;
+  } while(value>=1_000_000);
+  return String(value).padStart(6,"0");
 }
 async function sha256(value:string):Promise<string> {
   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(value)));
@@ -87,7 +93,7 @@ async function platformStatus(env: WorkerEnv): Promise<Response> {
     return json({database:found.size===expected.length?"ready":"schema_incomplete",tablesReady:found.size,tablesExpected:expected.length,capabilities:{
       emailOtp:env.RESEND_API_KEY&&env.AUTH_EMAIL_FROM&&env.AUTH_SESSION_SECRET?"configured":"email_provider_secrets_required",
       ageVerification:"provider_not_configured",creatorVerification:"manual_review_required",
-      liveStreaming:"stream_provider_not_configured",liveChatAndReactions:"identity_and_realtime_service_required",
+      liveStreaming:env.STREAM_API_TOKEN&&env.STREAM_ACCOUNT_ID?"cloudflare_stream_live":"stream_provider_secrets_required",liveChatAndReactions:"identity_and_realtime_service_required",
       gifts:"disabled",payments:"disabled",coinIssuance:"disabled",memberships:"not_activated",
     }},found.size===expected.length?200:503);
   } catch { return json({database:"unavailable",error:"database_not_ready"},503); }
@@ -107,7 +113,8 @@ async function sendOtpEmail(env:WorkerEnv,email:string,code:string):Promise<bool
 async function startEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   if(!sameOrigin(request)) return json({error:"forbidden_origin"},403);
   if(!env.RESEND_API_KEY||!env.AUTH_EMAIL_FROM||!env.AUTH_SESSION_SECRET||env.AUTH_SESSION_SECRET.length<32) return json({error:"email_auth_not_configured",message:"Email OTP is unavailable until the mail provider and session secret are configured."},503);
-  let body:{email?:unknown}; try{body=await request.json() as {email?:unknown};}catch{return json({error:"invalid_json"},400);}
+  const body=await readJsonObject(request);
+  if(!body)return json({error:"invalid_json"},400);
   const email=normalizeEmail(body.email); if(!email) return json({error:"invalid_email"},400);
   const ip=request.headers.get("CF-Connecting-IP")||"unknown";
   const ipHash=await sha256(env.AUTH_SESSION_SECRET+":"+ip);
@@ -117,7 +124,7 @@ async function startEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   if((recentEmail?.count||0)>=5 || (recentIp?.count||0)>=15) return json({error:"rate_limited"},429);
   if(latest && Date.now()-Date.parse(latest.created_at)<60000) return json({error:"please_wait_before_retry"},429);
   await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now'),attempts=5 WHERE email_normalized=? AND consumed_at IS NULL").bind(email).run();
-  const code=String(secureRandomInt(1000000)).padStart(6,"0");
+  const code=generateOtpCode();
   const id=crypto.randomUUID();
   const codeHash=await sha256(env.AUTH_SESSION_SECRET+":"+id+":"+code);
   await env.DB.prepare("INSERT INTO auth_challenges(id,email_normalized,code_hash,request_ip_hash,expires_at) VALUES(?,?,?,?,datetime('now','+10 minutes'))").bind(id,email,codeHash,ipHash).run();
@@ -133,7 +140,8 @@ async function startEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
 async function verifyEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
   if(!sameOrigin(request)) return json({error:"forbidden_origin"},403);
   if(!env.AUTH_SESSION_SECRET||env.AUTH_SESSION_SECRET.length<32) return json({error:"auth_not_configured"},503);
-  let body:{challengeId?:unknown;code?:unknown};try{body=await request.json() as typeof body;}catch{return json({error:"invalid_json"},400);}
+  const body=await readJsonObject(request);
+  if(!body)return json({error:"invalid_json"},400);
   if(typeof body.challengeId!=="string"||typeof body.code!=="string"||!/^\d{6}$/.test(body.code)) return json({error:"invalid_code"},400);
   const challenge=await env.DB.prepare("SELECT id,email_normalized,code_hash,attempts,expires_at,consumed_at FROM auth_challenges WHERE id=? LIMIT 1").bind(body.challengeId).first<{id:string;email_normalized:string;code_hash:string;attempts:number;expires_at:string;consumed_at:string|null}>();
   if(!challenge||challenge.consumed_at||challenge.attempts>=5||Date.parse(challenge.expires_at)<=Date.now()) return json({error:"challenge_expired_or_invalid"},400);
@@ -171,7 +179,8 @@ async function logoutUser(request:Request,env:WorkerEnv):Promise<Response>{
 async function updateProfile(request:Request,env:WorkerEnv):Promise<Response>{
   if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
   const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
-  let body:{displayName?:unknown};try{body=await request.json() as typeof body;}catch{return json({error:"invalid_json"},400);}
+  const body=await readJsonObject(request);
+  if(!body)return json({error:"invalid_json"},400);
   if(typeof body.displayName!=="string"||body.displayName.trim().length<2||body.displayName.trim().length>64)return json({error:"invalid_display_name"},400);
   await env.DB.prepare("UPDATE app_users SET display_name=?,updated_at=datetime('now') WHERE id=?").bind(body.displayName.trim(),user.id).run();
   return json({ok:true,displayName:body.displayName.trim()});
@@ -183,6 +192,90 @@ async function creatorApply(request:Request,env:WorkerEnv):Promise<Response>{
   if(!age)return json({error:"verified_age_required",message:"Creator applications remain closed until a compliant age-verification provider is configured."},403);
   return json({error:"creator_application_not_open",message:"Creator onboarding is not yet enabled."},503);
 }
+
+type StreamLiveInput = {uid:string;status:string|null;playback?:{hls?:string};rtmps?:{url?:string;streamKey?:string}};
+async function streamRequest(env:WorkerEnv,path:string,method:"GET"|"POST",body?:unknown):Promise<any>{
+  if(!env.STREAM_API_TOKEN||!env.STREAM_ACCOUNT_ID)throw new Error("stream_provider_not_configured");
+  const response=await fetch("https://api.cloudflare.com/client/v4/accounts/"+env.STREAM_ACCOUNT_ID+"/stream/live_inputs"+path,{
+    method,headers:{"authorization":"Bearer "+env.STREAM_API_TOKEN,"content-type":"application/json"},
+    ...(body===undefined?{}:{body:JSON.stringify(body)}),
+  });
+  const data=await response.json() as {success?:boolean;result?:any};
+  if(!response.ok||!data.success)throw new Error("stream_provider_request_failed");
+  return data.result;
+}
+async function creatorForUser(env:WorkerEnv,userId:string):Promise<{id:string;handle:string;verification_status:string}|null>{
+  return env.DB.prepare("SELECT id,handle,verification_status FROM creator_profiles WHERE user_id=? LIMIT 1").bind(userId).first<{id:string;handle:string;verification_status:string}>();
+}
+async function getLiveIngest(env:WorkerEnv,room:{id:string;playback_url:string|null},providerRoomRef:string):Promise<Response>{
+  try{
+    const live=await streamRequest(env,"/"+encodeURIComponent(providerRoomRef),"GET") as StreamLiveInput;
+    if(!live?.rtmps?.url||!live.rtmps.streamKey)throw new Error("stream_provider_invalid_response");
+    return json({roomId:room.id,provider:"cloudflare_stream",playbackUrl:live.playback?.hls||room.playback_url,ingest:{url:live.rtmps.url,streamKey:live.rtmps.streamKey},providerStatus:live.status||null});
+  }catch{return json({error:"stream_provider_unavailable"},503);}
+}
+async function creatorLiveStart(request:Request,env:WorkerEnv):Promise<Response>{
+  if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
+  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
+  const creator=await creatorForUser(env,user.id);if(!creator||creator.verification_status!=="verified")return json({error:"verified_creator_required"},403);
+  const age=await env.DB.prepare("SELECT 1 AS ok FROM age_verifications WHERE user_id=? AND status='verified' AND (expires_at IS NULL OR expires_at>datetime('now')) LIMIT 1").bind(user.id).first();
+  if(!age)return json({error:"verified_age_required"},403);
+  const body=await readJsonObject(request);
+  if(!body)return json({error:"invalid_json"},400);
+  if(body.roomId!==undefined){
+    if(typeof body.roomId!=="string"||!body.roomId)return json({error:"invalid_room_id"},400);
+    const room=await env.DB.prepare("SELECT id,provider_room_ref,playback_url FROM live_rooms WHERE id=? AND creator_id=? AND status IN ('scheduled','live') LIMIT 1").bind(body.roomId,creator.id).first<{id:string;provider_room_ref:string|null;playback_url:string|null}>();
+    if(!room?.provider_room_ref)return json({error:"live_room_not_found"},404);
+    return getLiveIngest(env,room,room.provider_room_ref);
+  }
+  const title=typeof body.title==="string"?body.title.trim():"";
+  const description=typeof body.description==="string"?body.description.trim():"";
+  if(title.length<3||title.length>100||description.length>500)return json({error:"invalid_live_details"},400);
+  const active=await env.DB.prepare("SELECT id,provider_room_ref,playback_url FROM live_rooms WHERE creator_id=? AND status IN ('scheduled','live') ORDER BY created_at DESC LIMIT 1").bind(creator.id).first<{id:string;provider_room_ref:string|null;playback_url:string|null}>();
+  if(active?.provider_room_ref)return getLiveIngest(env,active,active.provider_room_ref);
+  if(!env.STREAM_API_TOKEN||!env.STREAM_ACCOUNT_ID)return json({error:"stream_provider_not_configured",message:"Cloudflare Stream credentials must be configured as Worker secrets before creating a Live Input."},503);
+  const roomId=crypto.randomUUID();
+  try{
+    const live=await streamRequest(env,"","POST",{enabled:true,preferLowLatency:false,recording:{mode:"off"},meta:{roomId,creatorId:creator.id,creatorHandle:creator.handle}});
+    if(!live?.uid||!live?.rtmps?.url||!live?.rtmps?.streamKey||!live?.playback?.hls)throw new Error("stream_provider_invalid_response");
+    await env.DB.prepare("INSERT INTO live_rooms(id,creator_id,title,description,status,stream_provider,provider_room_ref,aspect_ratio,playback_url) VALUES(?,?,?,?, 'scheduled','cloudflare_stream',?,'9:16',?)").bind(roomId,creator.id,title,description,live.uid,live.playback.hls).run();
+    return json({roomId,provider:"cloudflare_stream",playbackUrl:live.playback.hls,ingest:{url:live.rtmps.url,streamKey:live.rtmps.streamKey},providerStatus:live.status||null},201);
+  }catch{return json({error:"live_input_creation_failed"},502);}
+}
+async function creatorLiveEnd(request:Request,env:WorkerEnv):Promise<Response>{
+  if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
+  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
+  const creator=await creatorForUser(env,user.id);if(!creator||creator.verification_status!=="verified")return json({error:"verified_creator_required"},403);
+  const body=await readJsonObject(request);
+  if(!body)return json({error:"invalid_json"},400);
+  if(typeof body.roomId!=="string")return json({error:"invalid_room_id"},400);
+  const room=await env.DB.prepare("SELECT id,provider_room_ref FROM live_rooms WHERE id=? AND creator_id=? AND status IN ('scheduled','live') LIMIT 1").bind(body.roomId,creator.id).first<{id:string;provider_room_ref:string|null}>();
+  if(!room)return json({error:"live_room_not_found"},404);
+  try{if(room.provider_room_ref)await streamRequest(env,"/"+encodeURIComponent(room.provider_room_ref)+"/disable","POST");}catch{return json({error:"stream_provider_unavailable"},503);}
+  await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=datetime('now') WHERE id=? AND creator_id=?").bind(room.id,creator.id).run();
+  return json({ok:true,roomId:room.id,status:"ended"});
+}
+async function syncRoomStatus(env:WorkerEnv,room:{id:string;provider_room_ref:string|null;status:string}):Promise<void>{
+  if(!room.provider_room_ref||!env.STREAM_API_TOKEN||!env.STREAM_ACCOUNT_ID)return;
+  try{
+    const live=await streamRequest(env,"/"+encodeURIComponent(room.provider_room_ref),"GET") as StreamLiveInput;
+    const connected=live.status==="connected"||live.status==="reconnected";
+    const nextStatus=connected?"live":"scheduled";
+    if(nextStatus!==room.status){
+      await env.DB.prepare("UPDATE live_rooms SET status=?,started_at=CASE WHEN ?='live' THEN COALESCE(started_at,datetime('now')) ELSE started_at END WHERE id=? AND status IN ('scheduled','live')").bind(nextStatus,nextStatus,room.id).run();
+    }
+  }catch{/* Keep last known state when provider polling is temporarily unavailable. */}
+}
+
+async function creatorLiveStatus(request:Request,env:WorkerEnv):Promise<Response>{
+  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
+  const creator=await creatorForUser(env,user.id);if(!creator)return json({error:"creator_profile_required"},404);
+  const room=await env.DB.prepare("SELECT id,title,description,status,provider_room_ref,playback_url,started_at FROM live_rooms WHERE creator_id=? AND status IN ('scheduled','live') ORDER BY created_at DESC LIMIT 1").bind(creator.id).first<{id:string;title:string;description:string;status:string;provider_room_ref:string|null;playback_url:string|null;started_at:string|null}>();
+  if(room)await syncRoomStatus(env,room);
+  const latest=await env.DB.prepare("SELECT id,title,description,status,playback_url,started_at FROM live_rooms WHERE id=? LIMIT 1").bind(room?.id||"").first();
+  return json({creator:{id:creator.id,handle:creator.handle,verificationStatus:creator.verification_status},room:latest||null,providerConfigured:Boolean(env.STREAM_API_TOKEN&&env.STREAM_ACCOUNT_ID)});
+}
+
 async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>{
   const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
   const rows=await env.DB.prepare("SELECT tier,status,starts_at,ends_at FROM memberships WHERE user_id=? ORDER BY created_at DESC LIMIT 10").bind(user.id).all();
@@ -206,13 +299,16 @@ export default {
   if(url.pathname==="/api/auth/profile")return request.method==="PATCH"?updateProfile(request,env):methodNotAllowed();
   if(url.pathname==="/api/creator/apply")return request.method==="POST"?creatorApply(request,env):methodNotAllowed();
   if(url.pathname==="/api/me/membership")return request.method==="GET"?membershipStatus(request,env):methodNotAllowed();
+  if(url.pathname==="/api/creator/me")return request.method==="GET"?creatorLiveStatus(request,env):methodNotAllowed();
+  if(url.pathname==="/api/creator/live/start")return request.method==="POST"?creatorLiveStart(request,env):methodNotAllowed();
+  if(url.pathname==="/api/creator/live/end")return request.method==="POST"?creatorLiveEnd(request,env):methodNotAllowed();
   if(url.pathname==="/api/public/creators"){
    if(request.method!=="GET")return methodNotAllowed();
-   try{const result=await env.DB.prepare("SELECT id,handle,display_name,bio,avatar_url,verified_at FROM creator_profiles WHERE verification_status='verified' ORDER BY verified_at DESC LIMIT 50").all();return json({items:result.results});}catch{return json({error:"database_not_ready"},503);}
+   try{const result=await env.DB.prepare("SELECT c.id,c.handle,c.display_name,c.bio,c.avatar_url,c.verified_at,CASE WHEN EXISTS(SELECT 1 FROM live_rooms r WHERE r.creator_id=c.id AND r.status='live') THEN 1 ELSE 0 END AS is_live FROM creator_profiles c WHERE c.verification_status='verified' ORDER BY is_live DESC,c.verified_at DESC LIMIT 50").all();return json({items:result.results});}catch{return json({error:"database_not_ready"},503);}
   }
   if(url.pathname==="/api/public/live-rooms"){
    if(request.method!=="GET")return methodNotAllowed();
-   try{const result=await env.DB.prepare("SELECT r.id,r.title,r.description,r.aspect_ratio,r.started_at,c.handle AS creator_handle,c.display_name AS creator_name FROM live_rooms r JOIN creator_profiles c ON c.id=r.creator_id WHERE r.status='live' AND c.verification_status='verified' ORDER BY r.started_at DESC LIMIT 50").all();return json({items:result.results});}catch{return json({error:"database_not_ready"},503);}
+   try{const pending=await env.DB.prepare("SELECT id,provider_room_ref,status FROM live_rooms WHERE status IN ('scheduled','live') AND stream_provider='cloudflare_stream' ORDER BY created_at DESC LIMIT 50").all<{id:string;provider_room_ref:string|null;status:string}>();for(const room of pending.results)await syncRoomStatus(env,room);const result=await env.DB.prepare("SELECT r.id,r.title,r.description,r.aspect_ratio,r.started_at,r.playback_url,c.handle AS creator_handle,c.display_name AS creator_name FROM live_rooms r JOIN creator_profiles c ON c.id=r.creator_id WHERE r.status='live' AND c.verification_status='verified' AND r.playback_url IS NOT NULL AND length(trim(r.playback_url))>0 ORDER BY r.started_at DESC LIMIT 50").all();return json({items:result.results,freeViewing:true,provider:"cloudflare_stream"});}catch{return json({error:"database_not_ready"},503);}
   }
   if(url.pathname==="/api/age-verification/start")return request.method==="POST"?json({error:"age_verification_provider_not_configured",message:"Self-declaration is not accepted as age verification. Access remains restricted until an approved provider is configured."},503):methodNotAllowed();
   if(url.pathname.startsWith("/api/payments/")||url.pathname==="/api/wallet/checkout")return request.method==="POST"?json({error:"payments_disabled",message:"Checkout, coin issuance and membership activation are disabled in this Preview."},503):methodNotAllowed();

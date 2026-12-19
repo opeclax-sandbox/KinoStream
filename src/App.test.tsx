@@ -33,7 +33,7 @@ test('the storefront renders exactly one Analytics instance on initial load', as
 
   assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
   const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
-  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Ví', 'Hồ sơ']) {
+  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Đã lưu', 'Hồ sơ']) {
     assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
   }
   assert.equal(analytics.callCount(), 1);
@@ -94,26 +94,33 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
   }
 });
 
-test('the age gate requires an explicit confirmation and honors only the accepted value', async (t) => {
-  t.mock.module('@vercel/analytics/react', {namedExports: {Analytics: () => null}});
+test('the age gate blocks the storefront unless acceptance was previously saved', async (t) => {
+  mockAnalytics(t);
   const {default: App} = await import('./App');
 
-  for (const saved of [null, 'true', 'accepted']) {
-    await t.test(`stored confirmation: ${saved}`, (t) => {
-      mockBrowserStorage(t, (key) => key === 'vitamin_age_gate_v1' ? saved : null);
+  for (const {label, value} of [
+    {label: 'missing consent', value: null},
+    {label: 'unrecognized consent', value: 'yes'},
+    {label: 'saved acceptance', value: 'accepted'},
+  ]) {
+    await t.test(label, (t) => {
+      mockBrowserStorage(t, (key) => key === 'vitamin_age_gate_v1' ? value : null);
       const html = renderToStaticMarkup(<App />);
-      if (saved === 'accepted') {
-        assert.doesNotMatch(html, /id="vitamin-age-title"/);
-        return;
+      if (value === 'accepted') {
+        assert.doesNotMatch(html, /aria-labelledby="vitamin-age-title"| inert=""/);
+      } else {
+        assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title"/);
+        assert.match(html, /<div inert="" class="contents">/);
+        assert.match(html, /<input\b[^>]*type="checkbox"/);
+        assert.match(html, /<button[^>]* disabled=""[^>]*>XÁC NHẬN VÀ TIẾP TỤC<\/button>/);
       }
-      assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title"/);
-      assert.match(html, /<input\b[^>]*type="checkbox"/);
-      assert.match(html, /<button\b[^>]*disabled=""[^>]*>XÁC NHẬN VÀ TIẾP TỤC<\/button>/);
     });
   }
 
-  await t.test('storage failure still requires confirmation', (t) => {
+  await t.test('unavailable browser storage leaves the gate active', (t) => {
     mockBrowserStorage(t, () => { throw new Error('storage unavailable'); });
-    assert.match(renderToStaticMarkup(<App />), /id="vitamin-age-title"/);
+    const html = renderToStaticMarkup(<App />);
+    assert.match(html, /aria-labelledby="vitamin-age-title"/);
+    assert.match(html, /<div inert="" class="contents">/);
   });
 });

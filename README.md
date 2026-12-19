@@ -9,10 +9,10 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 ## Product navigation
 
 - **Discover:** HGXXX catalog, search, filters and saved items. Public VOD playback requires authorization from HGXXX; JSON files are directed to Admin for moderation.
-- **Live:** M3U playlist loading and import, channel filters and HLS playback. Interactive vertical rooms remain a product direction.
+- **Live:** M3U playlist loading and import, channel filters, HLS playback and free viewing of connected Creator Live rooms in Preview. Interactive vertical rooms remain a product direction.
 - **Player:** HLS and MP4 playback in a dedicated tab, with VOD seeking, fullscreen and QR sharing. HLS quality selection is available when the stream exposes multiple levels. The player offers a stream URL for external playback when the browser cannot open it.
-- **Creators:** creator discovery surface and sample wireframe profile.
-- **Wallet:** reference coin packages and proposed membership tiers.
+- **Creators:** verified creator discovery and Preview live studio.
+- **Saved:** videos saved for later.
 - **Profile:** account entry, saved content, privacy/device information and membership entry points.
 
 <!-- /coderabbit-ai-generated:v1 -->
@@ -21,9 +21,9 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 - The age dialog is a self-declaration only. It is not age or identity verification.
 - Do not expose sensitive previews before market-specific age verification is implemented.
 - Creator data and badges shown in the UI are illustrative unless verified by a trusted backend.
-- The Wallet is a prototype. No checkout, payment collection, coin balance or coin issuance is connected.
+- Checkout, payment collection, coin balances and coin issuance are disabled in Preview.
 - Live chat, reactions, gifts and real-time creator rooms require a live-streaming and moderation backend.
-- Authentication screens are scaffolding unless server-side session/OAuth flows are separately implemented and verified.
+- The Preview Worker supports email OTP and member sessions when its mail provider and session secret are configured. OAuth is not connected.
 - Stripcash Hub remains a readiness surface; no Stripcash API connection is assumed.
 
 ## Monetization references (not activated)
@@ -58,7 +58,7 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 | `/auth.html` | [Preview email OTP sign-in](docs/vitamin-live-account-auth.md), when the Worker and its email provider are configured. |
 | `/stripcash.html` | [Integration readiness](docs/stripcash-integration.md); no live Stripcash integration. |
 
-Vite builds all four HTML entry points. The Preview Worker is implemented in `worker.ts`; `functions/` contains the admin session and moderation proxy handlers. These routes are separate from member email OTP. The Admin screen uses the existing direct HGXXX API flow; the proxy does not yet cover candidate intake and evidence-backed approval. See the [Admin API integration notes](docs/ai-bot-admin-api-integration.md).
+Vite builds all four HTML entry points. The Preview Worker is implemented in `worker.ts`; `functions/` contains the admin session and moderation proxy handlers. These routes are separate from member email OTP. The Admin screen keeps the token in memory for the current session and uses the direct HGXXX API flow; the proxy does not yet cover candidate intake and evidence-backed approval. See the [Admin API integration notes](docs/ai-bot-admin-api-integration.md).
 
 ## Local development and validation
 
@@ -71,3 +71,15 @@ CI uses Node.js 22. Install the locked dependencies with `npm ci --legacy-peer-d
 - Technical identifiers and existing server secrets remain unchanged; secrets must stay server-side.
 
 <!-- /coderabbit-ai-generated:v1 -->
+
+## Cloudflare Stream Live (Preview)
+
+Creator live streaming is wired to Cloudflare Stream Live in Preview only.
+
+Required Worker secrets/vars (never commit token values):
+- `STREAM_API_TOKEN` — Cloudflare API token with Stream:Edit access.
+- `STREAM_ACCOUNT_ID` — Cloudflare account ID containing the Stream product.
+
+Creator start flow: `POST /api/creator/live/start` creates a Cloudflare Live Input only after an authenticated, age-verified, verified Creator starts a session. The response returns RTMPS ingest URL and Stream Key to that Creator only. The Live Studio can retrieve those same credentials for an existing room after reload. The public room feed polls provider connection state and exposes playback only after the input reports `connected`/`reconnected`. `POST /api/creator/live/end` disables the input and ends the room. `GET /api/creator/me` returns the authenticated Creator's current room status.
+
+Cloudflare Stream usage may incur charges under the account's current plan. No Live Input is created during deployment; the first Creator start action creates one. Do not configure secrets or start a stream until account pricing and permissions are approved. Payments, wallet, coin issuance and Production remain disabled/unchanged.

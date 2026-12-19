@@ -3,7 +3,8 @@ name: KinoStream Preview Deploy
 on:
   push:
     branches:
-      - integration/kinostream-composed
+      - feat/free-live-video-preview
+      - feat/vitamin-live-stream-provider
   workflow_dispatch:
 
 permissions:
@@ -16,23 +17,24 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: github.ref == 'refs/heads/integration/kinostream-composed'
+    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Checkout Preview branch
         uses: actions/checkout@v4
         with:
-          ref: integration/kinostream-composed
+          ref: ${{ github.ref_name }}
 
       - name: Validate required deployment secrets
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
           ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
           SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
           API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
           ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+          STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
         run: |
           set -euo pipefail
           missing=()
@@ -70,10 +72,16 @@ jobs:
       - name: Build application
         run: npm run build
 
+      - name: Apply pending migrations to isolated Preview D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+        run: npx --yes wrangler@4 d1 migrations apply kinostream-preview-db --remote --force
+
       - name: Deploy isolated Preview Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
         run: |
           set -euo pipefail
           npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
@@ -87,22 +95,68 @@ jobs:
       - name: Configure KinoStream-only runtime secrets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
           KINOSTREAM_ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
           KINOSTREAM_SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
           AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
           ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+          STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
         run: |
           set -euo pipefail
           printf '%s' "$KINOSTREAM_ADMIN_PASSWORD" | npx --yes wrangler@4 secret put KINOSTREAM_ADMIN_PASSWORD --name kinostream-preview
           printf '%s' "$KINOSTREAM_SESSION_SECRET" | npx --yes wrangler@4 secret put KINOSTREAM_SESSION_SECRET --name kinostream-preview
           printf '%s' "$AI_BOT_API_BASE" | npx --yes wrangler@4 secret put AI_BOT_API_BASE --name kinostream-preview
           printf '%s' "$ADMIN_TOKEN" | npx --yes wrangler@4 secret put ADMIN_TOKEN --name kinostream-preview
+          if [[ -n "$STREAM_API_TOKEN" ]]; then
+            printf '%s' "$STREAM_API_TOKEN" | npx --yes wrangler@4 secret put STREAM_API_TOKEN --name kinostream-preview
+          fi
 
-      - name: Verify Preview routes
+      - name: Verify Cloudflare Stream API access (read-only)
+        id: stream_api_check
+        continue-on-error: true
+        env:
+          STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
+          STREAM_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 8 --retry-delay 5 "$PREVIEW_URL/" -o /dev/null
+          if [[ -z "$STREAM_API_TOKEN" ]]; then
+            echo "STREAM_API_TOKEN is missing."
+            exit 1
+          fi
+          RESPONSE_FILE="$(mktemp)"
+          HTTP_STATUS="$(curl --silent --show-error --output "$RESPONSE_FILE" --write-out '%{http_code}' \
+            --header "Authorization: Bearer $STREAM_API_TOKEN" \
+            --header "Content-Type: application/json" \
+            "https://api.cloudflare.com/client/v4/accounts/$STREAM_ACCOUNT_ID/stream/live_inputs")"
+          if [[ "$HTTP_STATUS" != "200" ]] || ! jq -e '.success == true' "$RESPONSE_FILE" >/dev/null; then
+            echo "Cloudflare Stream read-only API check failed (HTTP $HTTP_STATUS)."
+            jq -r '.errors[]?.message // empty' "$RESPONSE_FILE" | head -n 3
+            exit 1
+          fi
+          LIVE_INPUT_COUNT="$(jq '.result.liveInputs | length' "$RESPONSE_FILE")"
+          echo "Cloudflare Stream read-only API check passed; visible live inputs: $LIVE_INPUT_COUNT"
+
+      - name: Verify Preview API routes
+        run: |
+          set -euo pipefail
+          ROOT_STATUS="$(curl --silent --show-error --output /tmp/preview-root.txt --write-out '%{http_code}' "$PREVIEW_URL/")"
+          echo "Preview root HTTP status: $ROOT_STATUS"
+          PLATFORM_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/platform/status")"
+          printf '%s' "$PLATFORM_RESPONSE" | grep -q '"database":"ready"'
           SESSION_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/session")"
           printf '%s' "$SESSION_RESPONSE" | grep -q '"configured":true'
-          echo "Preview Worker and session configuration verified: $PREVIEW_URL"
+          LIVE_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/public/live-rooms")"
+          printf '%s' "$LIVE_RESPONSE" | grep -q '"freeViewing":true'
+          CREATOR_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/public/creators")"
+          printf '%s' "$CREATOR_RESPONSE" | grep -q '"items":'
+          if [[ "$ROOT_STATUS" != "200" ]]; then
+            echo "Preview API routes are healthy, but the static root page is not HTTP 200."
+            cat /tmp/preview-root.txt
+            exit 1
+          fi
+          echo "Preview static page, D1 schema, session and public API routes verified: $PREVIEW_URL"
+
+      - name: Report optional Stream verification status
+        if: always() && steps.stream_api_check.outcome == 'failure'
+        run: |
+          echo "::warning::Cloudflare Stream API is not enabled or the configured token lacks access. Preview deployment and API route checks were still completed."
