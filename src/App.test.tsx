@@ -31,30 +31,49 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   const {default: App} = await import('./App');
   const html = renderToStaticMarkup(<App />);
 
-  assert.match(html, /<span>KinoStream<\/span>/);
+  assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
+  const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Ví', 'Hồ sơ']) {
+    assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
+  }
   assert.equal(analytics.callCount(), 1);
 });
 
-test('the admin page renders Analytics across initial source states', async (t) => {
+test('the admin page renders Analytics before the API queue loads', async (t) => {
   const analytics = mockAnalytics(t);
   const {default: AdminApp} = await import('./AdminApp');
 
   await t.test('renders exactly one Analytics instance without browser storage', () => {
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /KinoStream Admin/);
+    assert.match(html, /HGXXX Admin/);
     assert.equal(analytics.callCount(), 1);
   });
 
-  await t.test('renders exactly one Analytics instance alongside stored sources', (t) => {
+  await t.test('renders exactly one Analytics instance without displaying legacy stored sources', (t) => {
     analytics.resetCalls();
     const storedSource = {...DEFAULT_ADMIN_SOURCES[0], id: 'stored-source', title: 'Stored test source'};
     mockBrowserStorage(t, (key) => key === ADMIN_SOURCES_STORAGE_KEY ? JSON.stringify([storedSource]) : null);
 
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /Stored test source/);
+    assert.doesNotMatch(html, /Stored test source/);
+    assert.match(html, /Không có nguồn nào trong trạng thái này/);
     assert.equal(analytics.callCount(), 1);
+  });
+
+  await t.test('does not restore a legacy API token into the connection form', (t) => {
+    const requestedKeys: string[] = [];
+    mockBrowserStorage(t, (key) => {
+      requestedKeys.push(key);
+      return key === 'kinostream_hgxxx_admin_token_v1' ? 'legacy-test-token' : null;
+    });
+
+    const html = renderToStaticMarkup(<AdminApp />);
+    assert.ok(!requestedKeys.includes('kinostream_hgxxx_admin_token_v1'));
+    assert.doesNotMatch(html, /legacy-test-token/);
+    assert.match(html, /<input\b(?=[^>]*id="hgxxx-admin-token")(?=[^>]*type="password")(?=[^>]*value="")[^>]*>/);
+    assert.match(html, /<button\b[^>]*disabled=""[^>]*>Xác nhận API key<\/button>/);
   });
 
   for (const {state, raw} of [
@@ -68,8 +87,33 @@ test('the admin page renders Analytics across initial source states', async (t) 
 
       const html = renderToStaticMarkup(<AdminApp />);
 
-      assert.ok(html.includes(DEFAULT_ADMIN_SOURCES[0].title), 'renders a default source');
+      assert.match(html, /Không có nguồn nào trong trạng thái này/);
+      assert.ok(!html.includes(DEFAULT_ADMIN_SOURCES[0].title), 'does not render a default source');
       assert.equal(analytics.callCount(), 1);
     });
   }
+});
+
+test('the age gate requires an explicit confirmation and honors only the accepted value', async (t) => {
+  t.mock.module('@vercel/analytics/react', {namedExports: {Analytics: () => null}});
+  const {default: App} = await import('./App');
+
+  for (const saved of [null, 'true', 'accepted']) {
+    await t.test(`stored confirmation: ${saved}`, (t) => {
+      mockBrowserStorage(t, (key) => key === 'vitamin_age_gate_v1' ? saved : null);
+      const html = renderToStaticMarkup(<App />);
+      if (saved === 'accepted') {
+        assert.doesNotMatch(html, /id="vitamin-age-title"/);
+        return;
+      }
+      assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title"/);
+      assert.match(html, /<input\b[^>]*type="checkbox"/);
+      assert.match(html, /<button\b[^>]*disabled=""[^>]*>XÁC NHẬN VÀ TIẾP TỤC<\/button>/);
+    });
+  }
+
+  await t.test('storage failure still requires confirmation', (t) => {
+    mockBrowserStorage(t, () => { throw new Error('storage unavailable'); });
+    assert.match(renderToStaticMarkup(<App />), /id="vitamin-age-title"/);
+  });
 });

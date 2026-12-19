@@ -63,10 +63,10 @@ export function VideoPlayerModal({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
 
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(Boolean(item.streamUrl));
   const [isMuted, setIsMuted] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
-  const [quality, setQuality] = useState<string>('auto');
+  const [quality, setQuality] = useState<string>(isStreamable ? 'auto' : item.resolution);
   const [availableQualities, setAvailableQualities] = useState<Array<{label: string; level: number}>>([]);
   const [currentQuality, setCurrentQuality] = useState('Auto');
   const [streamDuration, setStreamDuration] = useState(0);
@@ -101,8 +101,8 @@ export function VideoPlayerModal({
 
   useEffect(() => {
     setCurrentSec(0);
-    setIsPlaying(true);
-    setQuality('auto');
+    setIsPlaying(isStreamable);
+    setQuality(isStreamable ? 'auto' : item.resolution);
     setAvailableQualities([]);
     setCurrentQuality('Auto');
     setStreamDuration(0);
@@ -293,15 +293,12 @@ export function VideoPlayerModal({
   useEffect(() => {
     const videoEl = videoRef.current;
     if (!isStreamable || !videoEl) return;
-    const updateTime = () => setCurrentSec(videoEl.currentTime || 0);
     const updateDuration = () => {
       if (Number.isFinite(videoEl.duration)) setStreamDuration(videoEl.duration);
     };
-    videoEl.addEventListener('timeupdate', updateTime);
     videoEl.addEventListener('durationchange', updateDuration);
     videoEl.addEventListener('loadedmetadata', updateDuration);
     return () => {
-      videoEl.removeEventListener('timeupdate', updateTime);
       videoEl.removeEventListener('durationchange', updateDuration);
       videoEl.removeEventListener('loadedmetadata', updateDuration);
     };
@@ -341,6 +338,9 @@ export function VideoPlayerModal({
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     }
+    if (screen.orientation && 'unlock' in screen.orientation) {
+      screen.orientation.unlock();
+    }
     nativeFsActiveRef.current = false;
   };
 
@@ -349,12 +349,34 @@ export function VideoPlayerModal({
       handleExitFullscreen();
       return;
     }
+
+    const isIOS =
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const videoEl = videoRef.current as (HTMLVideoElement & {
+      webkitEnterFullscreen?: () => void;
+      webkitSupportsFullscreen?: boolean;
+      webkitDisplayingFullscreen?: boolean;
+    }) | null;
+    if (isIOS && isStreamable && videoEl?.webkitSupportsFullscreen && videoEl.webkitEnterFullscreen) {
+      try {
+        videoEl.webkitEnterFullscreen();
+        if (videoEl.webkitDisplayingFullscreen) return;
+      } catch {
+        // Native entry can fail when the video is not ready. Use CSS fullscreen.
+      }
+    }
     setIsFullscreen(true);
+    if (isIOS) return;
+
     const el = viewportRef.current;
     if (el && el.requestFullscreen) {
       el.requestFullscreen()
         .then(() => {
           nativeFsActiveRef.current = true;
+          if (screen.orientation && 'lock' in screen.orientation) {
+            screen.orientation.lock('landscape').catch(() => {});
+          }
         })
         .catch(() => {
           nativeFsActiveRef.current = false;
@@ -363,6 +385,11 @@ export function VideoPlayerModal({
   };
 
   useEffect(() => {
+    const videoEl = videoRef.current;
+    const onNativeBegin = () => setIsFullscreen(true);
+    const onNativeEnd = () => setIsFullscreen(false);
+    videoEl?.addEventListener('webkitbeginfullscreen', onNativeBegin);
+    videoEl?.addEventListener('webkitendfullscreen', onNativeEnd);
     const onFullscreenChange = () => {
       const active = Boolean(document.fullscreenElement);
       if (active) {
@@ -374,8 +401,21 @@ export function VideoPlayerModal({
       }
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      videoEl?.removeEventListener('webkitbeginfullscreen', onNativeBegin);
+      videoEl?.removeEventListener('webkitendfullscreen', onNativeEnd);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isFullscreen]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -383,6 +423,8 @@ export function VideoPlayerModal({
         if (isFullscreen) {
           event.preventDefault();
           handleExitFullscreen();
+        } else if (embedded) {
+          onClose();
         } else {
           requestClose();
         }
@@ -450,13 +492,19 @@ export function VideoPlayerModal({
       onClick={(e) => {
         if (!embedded && e.target === e.currentTarget) requestClose();
       }}
-      className={embedded ? 'w-full' : `fixed inset-0 z-50 flex items-end justify-center bg-black/90 backdrop-blur-md transition-opacity duration-200 ease-out ${isClosing ? 'opacity-0' : 'animate-modal-backdrop-in opacity-100'}`}
+      className={embedded && !isFullscreen ? 'w-full' : `fixed inset-0 z-50 flex ${isFullscreen ? 'items-stretch justify-center overflow-hidden' : 'items-end justify-center'} bg-black/90 backdrop-blur-md transition-opacity duration-200 ease-out ${
+        isClosing ? 'opacity-0' : 'animate-modal-backdrop-in opacity-100'
+      }`}
     >
       <div
-        className={embedded ? 'vercel-gloss w-full overflow-hidden border border-white/[0.16] bg-black' : `vercel-gloss w-full max-w-[420px] rounded-none border-x border-t border-white/[0.16] shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col transition-[transform,opacity] duration-200 ease-in ${isClosing ? 'translate-y-4 scale-[0.98] opacity-0' : 'animate-modal-panel-in translate-y-0 scale-100 opacity-100'}`}
+        className={embedded && !isFullscreen ? 'vercel-gloss w-full overflow-hidden border border-white/[0.16] bg-black' : `vercel-gloss box-border min-w-0 w-full ${isFullscreen ? 'h-[100dvh] max-h-[100dvh] max-w-none border-0 pb-[env(safe-area-inset-bottom)]' : 'max-w-[420px] max-h-[94dvh] border-x border-t'} rounded-none border-white/[0.16] shadow-2xl overflow-hidden flex flex-col transition-[transform,opacity] duration-200 ease-in ${
+          isClosing
+            ? 'translate-y-4 scale-[0.98] opacity-0'
+            : 'animate-modal-panel-in translate-y-0 scale-100 opacity-100'
+        }`}
       >
         {/* Top bar */}
-        <div className="flex items-center justify-between gap-3 border-b border-white/[0.1] px-4 py-3">
+        <div className={`${isFullscreen ? 'hidden' : 'flex'} items-center justify-between gap-3 border-b border-white/[0.1] px-4 py-3`}>
           <div className="min-w-0">
             <h2 id="player-modal-title" className="font-display text-base font-semibold text-white truncate">
               {item.title}
@@ -471,20 +519,20 @@ export function VideoPlayerModal({
             type="button"
             onClick={embedded ? onClose : requestClose}
             aria-label="Đóng trình phát"
-            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.12] bg-black text-zinc-300 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white shrink-0"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none border border-white/[0.12] bg-black text-zinc-300 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="overflow-y-auto p-4 space-y-4">
+        <div className={`${isFullscreen ? 'flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden overscroll-contain p-0 space-y-0' : 'min-w-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain p-4 space-y-4'}`}>
           {/* Video viewport */}
           <div
             ref={viewportRef}
             data-fullscreen={isFullscreen ? 'true' : 'false'}
             className={
               isFullscreen
-                ? 'fixed inset-0 z-[55] flex flex-col bg-black'
+                ? 'relative z-[55] flex min-h-0 flex-1 flex-col overflow-hidden bg-black'
                 : 'overflow-hidden rounded-none border border-white/[0.14] bg-black'
             }
           >
@@ -499,7 +547,7 @@ export function VideoPlayerModal({
                   type="button"
                   onClick={handleExitFullscreen}
                   aria-label="Thoát phóng to màn hình"
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none border border-white/[0.18] bg-black px-3 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-none border border-white/[0.18] bg-black px-3 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap shrink-0"
                 >
                   <Minimize2 className="h-4 w-4" />
                   <span>Thu nhỏ</span>
@@ -520,7 +568,13 @@ export function VideoPlayerModal({
                     ref={videoRef}
                     playsInline
                     muted={isMuted}
-                    className="h-full w-full bg-black object-contain"
+                    className="h-full w-full min-w-0 bg-black object-contain"
+                    onTimeUpdate={(event) => setCurrentSec(event.currentTarget.currentTime)}
+                    onWaiting={() => setLiveStatus('connecting')}
+                    onStalled={() => setLiveStatus('connecting')}
+                    onPlaying={() => { setLiveStatus('playing'); setIsPlaying(true); }}
+                    onPause={() => setIsPlaying(false)}
+                    onEnded={() => setIsPlaying(false)}
                   />
 
                   {liveStatus === 'connecting' && (
@@ -547,7 +601,7 @@ export function VideoPlayerModal({
                         <button
                           type="button"
                           onClick={() => setRetryToken((prev) => prev + 1)}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-none bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
                           <span>Thử lại</span>
@@ -555,7 +609,7 @@ export function VideoPlayerModal({
                         <button
                           type="button"
                           onClick={handleCopyStreamUrl}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none border border-white/[0.18] bg-black px-3.5 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-none border border-white/[0.18] bg-black px-3.5 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
                         >
                           {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                           <span>{copiedUrl ? 'Đã sao chép' : 'Sao chép URL'}</span>
@@ -585,18 +639,9 @@ export function VideoPlayerModal({
                     className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/30"
                   />
 
-                  <button
-                    type="button"
-                    onClick={handleTogglePlay}
-                    aria-label={isPlaying ? 'Tạm dừng phát' : 'Tiếp tục phát'}
-                    className="absolute inset-0 flex items-center justify-center rounded-none focus-visible:outline-2 focus-visible:outline-white"
-                  >
-                    {!isPlaying && (
-                      <span className="flex h-14 w-14 items-center justify-center rounded-none bg-white text-black shadow-xl">
-                        <Play className="h-6 w-6 fill-current translate-x-0.5" />
-                      </span>
-                    )}
-                  </button>
+                  <div className="absolute inset-x-3 bottom-3 text-center font-mono text-[11px] text-white drop-shadow-lg">
+                    Bản xem trước tĩnh · Chưa có nguồn video
+                  </div>
                 </>
               )}
 
@@ -605,12 +650,12 @@ export function VideoPlayerModal({
                   ? `LIVE · ${currentQuality}`
                   : isStreamable
                     ? `VOD · ${currentQuality}`
-                    : `HLS · ${quality} · ${speed}x`}
+                    : 'PREVIEW · STILL IMAGE'}
               </div>
             </div>
 
             {/* Player Controls */}
-            <div className={`space-y-3 border-t border-white/[0.1] bg-[#060606] px-3 py-3 ${isFullscreen ? 'shrink-0' : ''}`}>
+            <div className={`space-y-3 border-t border-white/[0.1] bg-[#060606] px-3 py-3 ${isFullscreen ? 'shrink-0 pb-[calc(env(safe-area-inset-bottom)+12px)]' : ''}`}>
               {!isLiveStream && (
                 <div className="flex items-center gap-3">
                   <label htmlFor="video-seek" className="sr-only">
@@ -639,7 +684,7 @@ export function VideoPlayerModal({
                     type="button"
                     onClick={handleTogglePlay}
                     aria-label={isPlaying ? 'Tạm dừng' : 'Phát'}
-                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none bg-white text-black hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-white"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none bg-white text-black hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
                   </button>
@@ -653,7 +698,7 @@ export function VideoPlayerModal({
                     type="button"
                     onClick={() => setIsMuted((prev) => !prev)}
                     aria-label={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                   </button>
@@ -683,7 +728,7 @@ export function VideoPlayerModal({
                     <button
                       type="button"
                       onClick={handleCopyStreamUrl}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-none border border-white/[0.14] bg-black px-2.5 text-xs font-medium text-zinc-200 hover:border-white/35 hover:text-white whitespace-nowrap"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-none border border-white/[0.14] bg-black px-2.5 text-xs font-medium text-zinc-200 hover:border-white/35 hover:text-white whitespace-nowrap"
                     >
                       {copiedUrl ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                       <span>{copiedUrl ? 'Đã sao chép' : 'URL'}</span>
@@ -697,7 +742,7 @@ export function VideoPlayerModal({
                             key={q}
                             type="button"
                             onClick={() => setQuality(q)}
-                            className={`min-h-[38px] rounded-none px-2 font-mono text-[11px] font-medium transition-colors whitespace-nowrap ${
+                            className={`min-h-[44px] rounded-none px-2 font-mono text-[11px] font-medium transition-colors whitespace-nowrap ${
                               quality === q
                                 ? 'bg-white text-black'
                                 : 'text-zinc-400 hover:text-white'
@@ -715,7 +760,7 @@ export function VideoPlayerModal({
                           setSpeed(SPEEDS[nextIdx]);
                         }}
                         aria-label="Đổi tốc độ phát"
-                        className="min-h-[40px] rounded-none border border-white/[0.14] bg-black px-2.5 font-mono text-[11px] font-medium text-zinc-200 hover:border-white/35 hover:text-white whitespace-nowrap"
+                        className="min-h-[44px] rounded-none border border-white/[0.14] bg-black px-2.5 font-mono text-[11px] font-medium text-zinc-200 hover:border-white/35 hover:text-white whitespace-nowrap"
                       >
                         {speed}x
                       </button>
@@ -728,7 +773,7 @@ export function VideoPlayerModal({
                     aria-pressed={isFullscreen}
                     aria-label={isFullscreen ? 'Thu nhỏ màn hình' : 'Phóng to màn hình'}
                     title={isFullscreen ? 'Thu nhỏ màn hình (F)' : 'Phóng to màn hình (F)'}
-                    className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
                   </button>
@@ -747,7 +792,7 @@ export function VideoPlayerModal({
           </div>
 
           {/* Info + actions */}
-          <div className="space-y-3">
+          {!isFullscreen && <div className="min-w-0 space-y-3">
             <div className="space-y-1">
               <p className="text-sm leading-relaxed text-zinc-300">{item.description}</p>
               <p className="font-mono text-[11px] text-zinc-400">
@@ -757,11 +802,11 @@ export function VideoPlayerModal({
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid min-w-0 grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => onToggleSave(item.id)}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
               >
                 <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-white text-white' : 'text-zinc-300'}`} />
                 <span>{isSaved ? 'Đã lưu' : isLiveStream ? 'Lưu kênh' : 'Lưu video'}</span>
@@ -769,16 +814,16 @@ export function VideoPlayerModal({
               <button
                 type="button"
                 onClick={onOpenShare}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
               >
                 <Share2 className="h-4 w-4" />
                 <span>Chia sẻ</span>
               </button>
             </div>
-          </div>
+          </div>}
 
           {/* Up Next (strictly single-column mobile portrait list) */}
-          {upNext.length > 0 && (
+          {!isFullscreen && upNext.length > 0 && (
             <div className="space-y-3 border-t border-white/[0.1] pt-4">
               <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 {isLiveStream ? 'Kênh cùng nhóm' : 'Tiếp theo'}

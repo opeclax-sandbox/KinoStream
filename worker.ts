@@ -1,0 +1,222 @@
+import type {Env} from "./functions/_lib/session";
+import {onRequestGet as getSession} from "./functions/api/session";
+import {onRequestPost as adminLogin} from "./functions/api/session/login";
+import {onRequestPost as adminLogout} from "./functions/api/session/logout";
+import {onRequestGet as listAdminVideos} from "./functions/api/admin/videos";
+import {onRequestPatch as updateAdminVideoStatus} from "./functions/api/admin/videos/[id]/status";
+
+interface D1Result<T> { results: T[]; success: boolean }
+interface D1Statement {
+  bind(...values: unknown[]): D1Statement;
+  all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  run(): Promise<{success: boolean; meta?: {changes?: number}}>;
+}
+
+function secureRandomInt(maxExclusive: number): number {
+  if (!Number.isInteger(maxExclusive) || maxExclusive <= 0 || maxExclusive > 0x100000000) {
+    throw new RangeError("maxExclusive must be an integer in the range 1..2^32");
+  }
+  const maxUint32PlusOne = 0x100000000;
+  const limit = Math.floor(maxUint32PlusOne / maxExclusive) * maxExclusive;
+  const buf = new Uint32Array(1);
+  while (true) {
+    crypto.getRandomValues(buf);
+    const value = buf[0];
+    if (value < limit) return value % maxExclusive;
+  }
+}
+interface D1Database { prepare(query: string): D1Statement; }
+type WorkerEnv = Env & {
+  ASSETS: {fetch(request: Request): Promise<Response>};
+  DB: D1Database;
+  RESEND_API_KEY?: string;
+  AUTH_EMAIL_FROM?: string;
+  AUTH_SESSION_SECRET?: string;
+};
+type UserRow = {id:string; email_normalized:string; display_name:string|null; role:string; account_status:string};
+const encoder = new TextEncoder();
+const USER_COOKIE = "__Host-vitamin_live_session";
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
+const OTP_TTL_MINUTES = 10;
+
+function json(data: unknown, status = 200, extra: Record<string,string> = {}): Response {
+  return new Response(JSON.stringify(data), {status, headers: {
+    "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
+    "x-content-type-options": "nosniff", ...extra,
+  }});
+}
+function methodNotAllowed(): Response { return json({error:"method_not_allowed"},405); }
+function sameOrigin(request: Request): boolean {
+  const origin=request.headers.get("origin");
+  return Boolean(origin && origin===new URL(request.url).origin);
+}
+function randomHex(size:number):string {
+  const bytes=crypto.getRandomValues(new Uint8Array(size));
+  return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function sha256(value:string):Promise<string> {
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(value)));
+  return Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
+}
+function normalizeEmail(value:unknown):string|null {
+  if(typeof value!=="string") return null;
+  const email=value.trim().toLowerCase();
+  if(email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  return email;
+}
+function userCookie(token:string,maxAge=SESSION_TTL_SECONDS):string {
+  return USER_COOKIE+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age="+maxAge;
+}
+function clearUserCookie():string { return userCookie("",0); }
+function getUserToken(request:Request):string|null {
+  const raw=request.headers.get("cookie")||"";
+  return raw.split(";").map(v=>v.trim()).find(v=>v.startsWith(USER_COOKIE+"="))?.slice(USER_COOKIE.length+1)||null;
+}
+async function currentUser(request:Request,env:WorkerEnv):Promise<UserRow|null> {
+  const token=getUserToken(request);
+  if(!token || !env.DB) return null;
+  const tokenHash=await sha256(token);
+  return env.DB.prepare("SELECT u.id,u.email_normalized,u.display_name,u.role,u.account_status FROM user_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>datetime('now') AND u.account_status='active' LIMIT 1").bind(tokenHash).first<UserRow>();
+}
+async function platformStatus(env: WorkerEnv): Promise<Response> {
+  try {
+    const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('app_users','age_verifications','creator_profiles','live_rooms','live_events','memberships','wallet_accounts','wallet_ledger','payment_intents','payment_webhook_events','moderation_reports','auth_challenges','user_sessions')").all<{name:string}>();
+    const expected=["app_users","age_verifications","creator_profiles","live_rooms","live_events","memberships","wallet_accounts","wallet_ledger","payment_intents","payment_webhook_events","moderation_reports","auth_challenges","user_sessions"];
+    const found=new Set(rows.results.map(row=>row.name));
+    return json({database:found.size===expected.length?"ready":"schema_incomplete",tablesReady:found.size,tablesExpected:expected.length,capabilities:{
+      emailOtp:env.RESEND_API_KEY&&env.AUTH_EMAIL_FROM&&env.AUTH_SESSION_SECRET?"configured":"email_provider_secrets_required",
+      ageVerification:"provider_not_configured",creatorVerification:"manual_review_required",
+      liveStreaming:"stream_provider_not_configured",liveChatAndReactions:"identity_and_realtime_service_required",
+      gifts:"disabled",payments:"disabled",coinIssuance:"disabled",memberships:"not_activated",
+    }},found.size===expected.length?200:503);
+  } catch { return json({database:"unavailable",error:"database_not_ready"},503); }
+}
+async function authStatus(env:WorkerEnv):Promise<Response>{
+  const configured=Boolean(env.RESEND_API_KEY&&env.AUTH_EMAIL_FROM&&env.AUTH_SESSION_SECRET&&env.AUTH_SESSION_SECRET.length>=32);
+  return json({method:"email_otp",configured,registration:"email_verified_on_first_successful_otp",message:configured?"Email OTP is available.":"Email OTP is disabled until RESEND_API_KEY, AUTH_EMAIL_FROM and AUTH_SESSION_SECRET are configured."},configured?200:503);
+}
+async function sendOtpEmail(env:WorkerEnv,email:string,code:string):Promise<boolean>{
+  if(!env.RESEND_API_KEY||!env.AUTH_EMAIL_FROM) return false;
+  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"authorization":"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({
+    from:env.AUTH_EMAIL_FROM,to:[email],subject:"Mã đăng nhập VITAMIN.LIVE",
+    text:"Mã xác minh email VITAMIN.LIVE của bạn là "+code+". Mã có hiệu lực trong 10 phút. Không chia sẻ mã này với bất kỳ ai.",
+  })});
+  return response.ok;
+}
+async function startEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
+  if(!sameOrigin(request)) return json({error:"forbidden_origin"},403);
+  if(!env.RESEND_API_KEY||!env.AUTH_EMAIL_FROM||!env.AUTH_SESSION_SECRET||env.AUTH_SESSION_SECRET.length<32) return json({error:"email_auth_not_configured",message:"Email OTP is unavailable until the mail provider and session secret are configured."},503);
+  let body:{email?:unknown}; try{body=await request.json() as {email?:unknown};}catch{return json({error:"invalid_json"},400);}
+  const email=normalizeEmail(body.email); if(!email) return json({error:"invalid_email"},400);
+  const ip=request.headers.get("CF-Connecting-IP")||"unknown";
+  const ipHash=await sha256(env.AUTH_SESSION_SECRET+":"+ip);
+  const recentEmail=await env.DB.prepare("SELECT COUNT(*) AS count FROM auth_challenges WHERE email_normalized=? AND created_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(email).first<{count:number}>();
+  const recentIp=await env.DB.prepare("SELECT COUNT(*) AS count FROM auth_challenges WHERE request_ip_hash=? AND created_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(ipHash).first<{count:number}>();
+  const latest=await env.DB.prepare("SELECT created_at FROM auth_challenges WHERE email_normalized=? ORDER BY created_at DESC LIMIT 1").bind(email).first<{created_at:string}>();
+  if((recentEmail?.count||0)>=5 || (recentIp?.count||0)>=15) return json({error:"rate_limited"},429);
+  if(latest && Date.now()-Date.parse(latest.created_at)<60000) return json({error:"please_wait_before_retry"},429);
+  await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now'),attempts=5 WHERE email_normalized=? AND consumed_at IS NULL").bind(email).run();
+  const code=String(secureRandomInt(1000000)).padStart(6,"0");
+  const id=crypto.randomUUID();
+  const codeHash=await sha256(env.AUTH_SESSION_SECRET+":"+id+":"+code);
+  await env.DB.prepare("INSERT INTO auth_challenges(id,email_normalized,code_hash,request_ip_hash,expires_at) VALUES(?,?,?,?,datetime('now','+10 minutes'))").bind(id,email,codeHash,ipHash).run();
+  try{
+    const sent=await sendOtpEmail(env,email,code);
+    if(!sent){await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now'),attempts=5 WHERE id=?").bind(id).run();return json({error:"email_delivery_failed"},502);}
+  }catch{
+    await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now'),attempts=5 WHERE id=?").bind(id).run();
+    return json({error:"email_delivery_failed"},502);
+  }
+  return json({ok:true,challengeId:id,expiresInSeconds:OTP_TTL_MINUTES*60,message:"A verification code has been sent if the address is deliverable."});
+}
+async function verifyEmailOtp(request:Request,env:WorkerEnv):Promise<Response>{
+  if(!sameOrigin(request)) return json({error:"forbidden_origin"},403);
+  if(!env.AUTH_SESSION_SECRET||env.AUTH_SESSION_SECRET.length<32) return json({error:"auth_not_configured"},503);
+  let body:{challengeId?:unknown;code?:unknown};try{body=await request.json() as typeof body;}catch{return json({error:"invalid_json"},400);}
+  if(typeof body.challengeId!=="string"||typeof body.code!=="string"||!/^\d{6}$/.test(body.code)) return json({error:"invalid_code"},400);
+  const challenge=await env.DB.prepare("SELECT id,email_normalized,code_hash,attempts,expires_at,consumed_at FROM auth_challenges WHERE id=? LIMIT 1").bind(body.challengeId).first<{id:string;email_normalized:string;code_hash:string;attempts:number;expires_at:string;consumed_at:string|null}>();
+  if(!challenge||challenge.consumed_at||challenge.attempts>=5||Date.parse(challenge.expires_at)<=Date.now()) return json({error:"challenge_expired_or_invalid"},400);
+  const supplied=await sha256(env.AUTH_SESSION_SECRET+":"+challenge.id+":"+body.code);
+  if(supplied!==challenge.code_hash){
+    await env.DB.prepare("UPDATE auth_challenges SET attempts=attempts+1 WHERE id=? AND consumed_at IS NULL").bind(challenge.id).run();
+    return json({error:"invalid_code"},401);
+  }
+  const consumed=await env.DB.prepare("UPDATE auth_challenges SET consumed_at=datetime('now') WHERE id=? AND consumed_at IS NULL").bind(challenge.id).run();
+  if(!consumed.success||consumed.meta?.changes!==1) return json({error:"challenge_expired_or_invalid"},400);
+  const existing=await env.DB.prepare("SELECT id,role FROM app_users WHERE email_normalized=? LIMIT 1").bind(challenge.email_normalized).first<{id:string;role:string}>();
+  const userId=existing?.id||crypto.randomUUID();
+  if(!existing){
+    const displayName=challenge.email_normalized.split("@")[0].slice(0,64);
+    await env.DB.prepare("INSERT INTO app_users(id,email_normalized,display_name,role,account_status,email_verified_at) VALUES(?,?,?,'member','active',datetime('now'))").bind(userId,challenge.email_normalized,displayName).run();
+  } else {
+    await env.DB.prepare("UPDATE app_users SET email_verified_at=COALESCE(email_verified_at,datetime('now')) WHERE id=?").bind(userId).run();
+  }
+  await env.DB.prepare("INSERT OR IGNORE INTO wallet_accounts(user_id,currency,coin_balance,status) VALUES(?,'VND',0,'disabled')").bind(userId).run();
+  const token=randomHex(32), tokenHash=await sha256(token);
+  await env.DB.prepare("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES(?,?,datetime('now','+30 days'))").bind(tokenHash,userId).run();
+  return json({ok:true,user:{id:userId,email:challenge.email_normalized,role:existing?.role||"member"}},200,{"set-cookie":userCookie(token)});
+}
+async function getUserMe(request:Request,env:WorkerEnv):Promise<Response>{
+  const user=await currentUser(request,env);
+  if(!user)return json({authenticated:false},401);
+  return json({authenticated:true,user:{id:user.id,email:user.email_normalized,displayName:user.display_name,role:user.role}});
+}
+async function logoutUser(request:Request,env:WorkerEnv):Promise<Response>{
+  if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
+  const token=getUserToken(request);
+  if(token)await env.DB.prepare("UPDATE user_sessions SET revoked_at=datetime('now') WHERE token_hash=? AND revoked_at IS NULL").bind(await sha256(token)).run();
+  return json({ok:true},200,{"set-cookie":clearUserCookie()});
+}
+async function updateProfile(request:Request,env:WorkerEnv):Promise<Response>{
+  if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
+  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
+  let body:{displayName?:unknown};try{body=await request.json() as typeof body;}catch{return json({error:"invalid_json"},400);}
+  if(typeof body.displayName!=="string"||body.displayName.trim().length<2||body.displayName.trim().length>64)return json({error:"invalid_display_name"},400);
+  await env.DB.prepare("UPDATE app_users SET display_name=?,updated_at=datetime('now') WHERE id=?").bind(body.displayName.trim(),user.id).run();
+  return json({ok:true,displayName:body.displayName.trim()});
+}
+async function creatorApply(request:Request,env:WorkerEnv):Promise<Response>{
+  if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
+  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
+  const age=await env.DB.prepare("SELECT status FROM age_verifications WHERE user_id=? AND status='verified' AND (expires_at IS NULL OR expires_at>datetime('now')) LIMIT 1").bind(user.id).first<{status:string}>();
+  if(!age)return json({error:"verified_age_required",message:"Creator applications remain closed until a compliant age-verification provider is configured."},403);
+  return json({error:"creator_application_not_open",message:"Creator onboarding is not yet enabled."},503);
+}
+async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>{
+  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
+  const rows=await env.DB.prepare("SELECT tier,status,starts_at,ends_at FROM memberships WHERE user_id=? ORDER BY created_at DESC LIMIT 10").bind(user.id).all();
+  return json({items:rows.results,purchasesEnabled:false});
+}
+export default {
+ async fetch(request:Request,env:WorkerEnv):Promise<Response>{
+  const url=new URL(request.url),context={request,env};
+  if(url.pathname==="/api/session")return request.method==="GET"?getSession(context):methodNotAllowed();
+  if(url.pathname==="/api/session/login")return request.method==="POST"?adminLogin(context):methodNotAllowed();
+  if(url.pathname==="/api/session/logout")return request.method==="POST"?adminLogout(context):methodNotAllowed();
+  if(url.pathname==="/api/admin/videos")return request.method==="GET"?listAdminVideos(context):methodNotAllowed();
+  const statusMatch=url.pathname.match(/^\/api\/admin\/videos\/([^/]+)\/status$/);
+  if(statusMatch){if(request.method!=="PATCH")return methodNotAllowed();let id:string;try{id=decodeURIComponent(statusMatch[1]);}catch{return json({error:"invalid_id"},400);}return updateAdminVideoStatus({...context,params:{id}});}
+  if(url.pathname==="/api/platform/status")return request.method==="GET"?platformStatus(env):methodNotAllowed();
+  if(url.pathname==="/api/auth/status")return request.method==="GET"?authStatus(env):methodNotAllowed();
+  if(url.pathname==="/api/auth/email/start")return request.method==="POST"?startEmailOtp(request,env):methodNotAllowed();
+  if(url.pathname==="/api/auth/email/verify")return request.method==="POST"?verifyEmailOtp(request,env):methodNotAllowed();
+  if(url.pathname==="/api/auth/me")return request.method==="GET"?getUserMe(request,env):methodNotAllowed();
+  if(url.pathname==="/api/auth/logout")return request.method==="POST"?logoutUser(request,env):methodNotAllowed();
+  if(url.pathname==="/api/auth/profile")return request.method==="PATCH"?updateProfile(request,env):methodNotAllowed();
+  if(url.pathname==="/api/creator/apply")return request.method==="POST"?creatorApply(request,env):methodNotAllowed();
+  if(url.pathname==="/api/me/membership")return request.method==="GET"?membershipStatus(request,env):methodNotAllowed();
+  if(url.pathname==="/api/public/creators"){
+   if(request.method!=="GET")return methodNotAllowed();
+   try{const result=await env.DB.prepare("SELECT id,handle,display_name,bio,avatar_url,verified_at FROM creator_profiles WHERE verification_status='verified' ORDER BY verified_at DESC LIMIT 50").all();return json({items:result.results});}catch{return json({error:"database_not_ready"},503);}
+  }
+  if(url.pathname==="/api/public/live-rooms"){
+   if(request.method!=="GET")return methodNotAllowed();
+   try{const result=await env.DB.prepare("SELECT r.id,r.title,r.description,r.aspect_ratio,r.started_at,c.handle AS creator_handle,c.display_name AS creator_name FROM live_rooms r JOIN creator_profiles c ON c.id=r.creator_id WHERE r.status='live' AND c.verification_status='verified' ORDER BY r.started_at DESC LIMIT 50").all();return json({items:result.results});}catch{return json({error:"database_not_ready"},503);}
+  }
+  if(url.pathname==="/api/age-verification/start")return request.method==="POST"?json({error:"age_verification_provider_not_configured",message:"Self-declaration is not accepted as age verification. Access remains restricted until an approved provider is configured."},503):methodNotAllowed();
+  if(url.pathname.startsWith("/api/payments/")||url.pathname==="/api/wallet/checkout")return request.method==="POST"?json({error:"payments_disabled",message:"Checkout, coin issuance and membership activation are disabled in this Preview."},503):methodNotAllowed();
+  if(url.pathname.startsWith("/api/"))return json({error:"not_found"},404);
+  return env.ASSETS.fetch(request);
+ }
+};

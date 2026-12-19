@@ -1,11 +1,20 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "kinostream",
+  "name": "kinostream-preview",
+  "main": "./worker.ts",
   "compatibility_date": "2026-12-18",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application"
   },
-  "preview_urls": true,
-  "previews": {}
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vitamin-live-preview",
+      "database_id": "beee93d8-0e98-4934-b4e6-9f91b0514675",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "preview_urls": true
 }

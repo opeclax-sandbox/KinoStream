@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - integration/kinostream-sync
+      - integration/kinostream-composed
   pull_request:
     branches:
       - integration/kinostream-sync
