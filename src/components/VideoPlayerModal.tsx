@@ -274,6 +274,9 @@ export function VideoPlayerModal({
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     }
+    if (screen.orientation && 'unlock' in screen.orientation) {
+      screen.orientation.unlock();
+    }
     nativeFsActiveRef.current = false;
   };
 
@@ -282,12 +285,26 @@ export function VideoPlayerModal({
       handleExitFullscreen();
       return;
     }
+
     setIsFullscreen(true);
+
+    // iOS Safari can dismiss element Fullscreen API during layout/orientation
+    // changes. Keep the player in its in-app CSS fullscreen mode on iPhone/iPad.
+    const isIOS =
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isIOS) {
+      return;
+    }
+
     const el = viewportRef.current;
     if (el && el.requestFullscreen) {
       el.requestFullscreen()
         .then(() => {
           nativeFsActiveRef.current = true;
+          if (screen.orientation && 'lock' in screen.orientation) {
+            screen.orientation.lock('landscape').catch(() => {});
+          }
         })
         .catch(() => {
           nativeFsActiveRef.current = false;
