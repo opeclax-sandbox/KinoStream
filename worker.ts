@@ -183,7 +183,7 @@ async function streamRequest(env:WorkerEnv,path:string,method:"GET"|"POST",body?
   return data.result;
 }
 async function creatorForUser(env:WorkerEnv,userId:string):Promise<{id:string;handle:string;verification_status:string}|null>{
-  return env.DB.prepare("SELECT id,handle,verification_status FROM creator_profiles WHERE user_id=? LIMIT 1").bind(userId).first();
+  return env.DB.prepare("SELECT id,handle,verification_status FROM creator_profiles WHERE user_id=? LIMIT 1").bind(userId).first<{id:string;handle:string;verification_status:string}>();
 }
 async function creatorLiveStart(request:Request,env:WorkerEnv):Promise<Response>{
   if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
