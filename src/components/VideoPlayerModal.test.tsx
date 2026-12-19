@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {renderToStaticMarkup} from 'react-dom/server';
+import type {MediaItem} from '../utils/mediaCatalog';
+import {VideoPlayerModal} from './VideoPlayerModal';
+
+const item: MediaItem = {
+  id: 'test-preview', title: 'Test screening', subtitle: '', description: 'A test screening.',
+  category: 'cinema', categoryLabel: 'Cinema', durationSec: 60, views: 0, year: 2026,
+  resolution: '720p', hlsTag: 'HLS', director: '', thumbnail: '/test-preview.jpg', accentGradient: '',
+};
+const noop = () => {};
+
+function renderPlayer(overrides: Partial<MediaItem>) {
+  return renderToStaticMarkup(<VideoPlayerModal
+    item={{...item, ...overrides}}
+    upNext={[]}
+    isSaved={false}
+    onClose={noop}
+    onSelectVideo={noop}
+    onToggleSave={noop}
+    onOpenShare={noop}
+  />);
+}
+
+test('a catalog item without a stream renders a still image, even if marked live', () => {
+  const html = renderPlayer({isLive: true});
+  assert.match(html, /<img[^>]*src="\/test-preview\.jpg"[^>]*alt="Test screening"/);
+  assert.match(html, /PREVIEW · STILL IMAGE/);
+  assert.doesNotMatch(html, /<video\b|aria-label="Tạm dừng phát"|aria-label="Tiếp tục phát"/);
+});
+
+test('a missing thumbnail still shows the static preview notice', () => {
+  const html = renderPlayer({thumbnail: null});
+  assert.match(html, /Bản xem trước tĩnh/);
+  assert.doesNotMatch(html, /<img\b|<video\b/);
+});
+
+test('a streamable item renders inline video, with seeking only for on-demand playback', () => {
+  const streamUrl = 'https://playback.example.test/live.m3u8';
+  const live = renderPlayer({streamUrl, isLive: true});
+  const vod = renderPlayer({streamUrl});
+  assert.match(live, /<video[^>]*playsInline=""/i);
+  assert.match(vod, /<video[^>]*playsInline=""/i);
+  assert.doesNotMatch(live, /id="video-seek"/);
+  assert.match(vod, /id="video-seek"/);
+  assert.doesNotMatch(live + vod, /PREVIEW · STILL IMAGE/);
+});

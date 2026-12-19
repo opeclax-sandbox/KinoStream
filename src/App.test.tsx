@@ -75,3 +75,33 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
     });
   }
 });
+
+test('the age gate blocks the storefront unless acceptance was previously saved', async (t) => {
+  mockAnalytics(t);
+  const {default: App} = await import('./App');
+
+  for (const {label, value} of [
+    {label: 'missing consent', value: null},
+    {label: 'unrecognized consent', value: 'yes'},
+    {label: 'saved acceptance', value: 'accepted'},
+  ]) {
+    await t.test(label, (t) => {
+      mockBrowserStorage(t, (key) => key === 'vitamin_age_gate_v1' ? value : null);
+      const html = renderToStaticMarkup(<App />);
+      if (value === 'accepted') {
+        assert.doesNotMatch(html, /aria-labelledby="vitamin-age-title"| inert=""/);
+      } else {
+        assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title"/);
+        assert.match(html, /<div inert="" class="contents">/);
+        assert.match(html, /<button[^>]* disabled=""[^>]*>XÁC NHẬN VÀ TIẾP TỤC<\/button>/);
+      }
+    });
+  }
+
+  await t.test('unavailable browser storage leaves the gate active', (t) => {
+    mockBrowserStorage(t, () => { throw new Error('storage unavailable'); });
+    const html = renderToStaticMarkup(<App />);
+    assert.match(html, /aria-labelledby="vitamin-age-title"/);
+    assert.match(html, /<div inert="" class="contents">/);
+  });
+});
