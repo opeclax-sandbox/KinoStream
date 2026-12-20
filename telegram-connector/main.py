@@ -157,29 +157,30 @@ async def ensure_source(source: dict[str, Any]) -> None:
         peer = await client.get_entity(source["telegram_peer_ref"])
 
         async def handle(event: Any) -> None:
-        try:
-            if source["ingest_mode"] in ("library", "both"):
-                await process_video(client, source, event.message)
-        except Exception:
-            log.exception("Telegram media ingest failed source=%s", source["id"])
             try:
-                send_event({
-                    "eventId": str(uuid.uuid4()),
-                    "sourceId": source["id"],
-                    "eventType": "source.error",
-                    "errorCode": "media_ingest_failed",
-                })
+                if source["ingest_mode"] in ("library", "both"):
+                    await process_video(client, source, event.message)
             except Exception:
-                log.exception("Unable to report connector error")
+                log.exception("Telegram media ingest failed source=%s", source["id"])
+                try:
+                    send_event({
+                        "eventId": str(uuid.uuid4()),
+                        "sourceId": source["id"],
+                        "eventType": "source.error",
+                        "errorCode": "media_ingest_failed",
+                    })
+                except Exception:
+                    log.exception("Unable to report connector error")
 
         client.add_event_handler(handle, events.NewMessage(chats=peer))
         registered_handlers[handler_key] = (client, handle)
+
     send_event({
         "eventId": str(uuid.uuid4()),
         "sourceId": source["id"],
         "eventType": "source.heartbeat",
     })
-    log.info("Registered Telegram source id=%s type=%s mode=%s", source["id"], source["source_type"], source["ingest_mode"])
+    log.info("Telegram source connected id=%s type=%s mode=%s", source["id"], source["source_type"], source["ingest_mode"])
 
 
 async def main() -> None:
