@@ -1,4 +1,4 @@
-import {json, requireSession, sameOrigin, type Env, type PagesContext} from "../_lib/session";
+import {json, requireSession, sameOrigin, type Env, type PagesContext} from "../../_lib/session";
 
 interface D1Result<T> {results:T[]; success:boolean}
 interface D1Statement {
