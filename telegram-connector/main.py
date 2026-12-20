@@ -142,14 +142,23 @@ async def process_video(client: TelegramClient, source: dict[str, Any], message:
 
 async def ensure_source(source: dict[str, Any]) -> None:
     account_key = source.get("connector_ref") or "default"
-    session = ACCOUNTS.get(account_key)
-    if not session:
+    account_config = ACCOUNTS.get(account_key)
+    if not account_config:
         log.error("No configured Telegram account for connector_ref=%s", account_key)
         return
+    if isinstance(account_config, str):
+        session_string, bot_token = account_config, None
+    else:
+        session_string = account_config.get("session")
+        bot_token = account_config.get("bot_token")
     client = clients.get(account_key)
     if client is None:
-        client = TelegramClient(StringSession(session), API_ID, API_HASH)
-        await client.start()
+        client = TelegramClient(StringSession(session_string or ""), API_ID, API_HASH)
+        await client.connect()
+        if bot_token:
+            await client.start(bot_token=bot_token)
+        elif not await client.is_user_authorized():
+            raise RuntimeError(f"Telegram account {account_key} is not authorized; provision a valid StringSession.")
         clients[account_key] = client
 
     handler_key = (account_key, source["id"])
