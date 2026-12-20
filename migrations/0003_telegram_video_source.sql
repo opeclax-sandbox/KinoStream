@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS telegram_live_sessions (
   source_id TEXT NOT NULL REFERENCES telegram_sources(id),
   title TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'created' CHECK(status IN ('created','connecting','live','ended','failed')),
+  moderation_status TEXT NOT NULL DEFAULT 'pending' CHECK(moderation_status IN ('pending','approved','blocked')),
+  rights_status TEXT NOT NULL DEFAULT 'pending' CHECK(rights_status IN ('pending','authorized','rejected','expired')),
   ingest_ref TEXT,
   playback_url TEXT,
   playback_type TEXT CHECK(playback_type IN ('hls','dash')),
