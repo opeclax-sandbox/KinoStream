@@ -41,7 +41,7 @@ s3 = boto3.client(
 )
 
 clients: dict[str, TelegramClient] = {}
-registered_handlers: set[tuple[str, str]] = set()
+registered_handlers: dict[tuple[str, str], tuple[TelegramClient, Any]] = {}
 
 
 def signature(value: bytes) -> str:
@@ -119,7 +119,7 @@ async def process_video(client: TelegramClient, source: dict[str, Any], message:
             "-hls_playlist_type", "vod", "-hls_segment_filename", segment_pattern,
             str(output / "master.m3u8"),
         ]
-        subprocess.run(command, check=True, timeout=60 * 60)
+        await asyncio.to_thread(subprocess.run, command, check=True, timeout=60 * 60)
         item_id = str(uuid.uuid4())
         prefix = f"telegram/{source['id']}/{item_id}"
         playback_url = upload_hls(output, prefix)
@@ -153,11 +153,10 @@ async def ensure_source(source: dict[str, Any]) -> None:
         clients[account_key] = client
 
     handler_key = (account_key, source["id"])
-    if handler_key in registered_handlers:
-        return
-    peer = await client.get_entity(source["telegram_peer_ref"])
+    if handler_key not in registered_handlers:
+        peer = await client.get_entity(source["telegram_peer_ref"])
 
-    async def handle(event: Any) -> None:
+        async def handle(event: Any) -> None:
         try:
             if source["ingest_mode"] in ("library", "both"):
                 await process_video(client, source, event.message)
@@ -173,8 +172,8 @@ async def ensure_source(source: dict[str, Any]) -> None:
             except Exception:
                 log.exception("Unable to report connector error")
 
-    client.add_event_handler(handle, events.NewMessage(chats=peer))
-    registered_handlers.add(handler_key)
+        client.add_event_handler(handle, events.NewMessage(chats=peer))
+        registered_handlers[handler_key] = (client, handle)
     send_event({
         "eventId": str(uuid.uuid4()),
         "sourceId": source["id"],
@@ -189,8 +188,14 @@ async def main() -> None:
     while True:
         try:
             manifest = signed_get("/api/telegram/connector/sources")
-            for source in manifest.get("items", []):
+            enabled_sources = manifest.get("items", [])
+            desired = {(source.get("connector_ref") or "default", source["id"]) for source in enabled_sources}
+            for source in enabled_sources:
                 await ensure_source(source)
+            for key, (client, handler) in list(registered_handlers.items()):
+                if key not in desired:
+                    client.remove_event_handler(handler)
+                    registered_handlers.pop(key, None)
         except Exception:
             log.exception("Source manifest refresh failed")
         await asyncio.sleep(POLL_SECONDS)
