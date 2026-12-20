@@ -33,6 +33,8 @@ Admin endpoints require the existing signed KinoStream admin session cookie and 
 | GET | `/api/telegram/live` | List live relay sessions |
 | GET/POST | `/api/telegram/outputs` | List or register output targets |
 | PATCH | `/api/telegram/outputs/:id` | Enable/disable an output |
+| GET | `/api/telegram/connector/sources` | Signed manifest of enabled sources for the connector |
+| GET | `/api/telegram/connector/outputs` | Signed manifest of enabled output targets for the stream bridge |
 | POST | `/api/telegram/ingest/webhook` | Receive signed connector events |
 | GET | `/api/public/telegram/media` | List only approved, rights-authorized, ready VOD |
 | GET | `/api/public/telegram/live` | List active live sessions with playback URLs |
