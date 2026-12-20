@@ -49,6 +49,8 @@ Headers:
 
 The timestamp window is five minutes. Events are idempotent by `eventId`.
 
+For signed connector GET requests, use the same headers but sign `<timestamp>.GET.<request-path>`. For the ingest webhook POST, sign `<timestamp>.<exact-raw-request-body>`. Both signatures are lowercase hexadecimal HMAC-SHA256 using `TELEGRAM_INGEST_WEBHOOK_SECRET`.
+
 Supported events:
 - `source.heartbeat`
 - `source.error`
