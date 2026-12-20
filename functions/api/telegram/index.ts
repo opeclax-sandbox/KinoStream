@@ -28,8 +28,8 @@ async function hmac(secret:string,value:string):Promise<string>{
 function constantTimeEqual(a:string,b:string):boolean{
   if(a.length!==b.length)return false;let out=0;for(let i=0;i<a.length;i++)out|=a.charCodeAt(i)^b.charCodeAt(i);return out===0;
 }
-async function admin(context:Context):Promise<Response|null>{
-  if(!sameOrigin(context.request))return json({error:"forbidden_origin"},403);
+async function admin(context:Context,write=false):Promise<Response|null>{
+  if(write&&!sameOrigin(context.request))return json({error:"forbidden_origin"},403);
   return requireSession(context);
 }
 async function publicMedia(context:Context):Promise<Response>{
@@ -68,7 +68,7 @@ export async function onRequestGet(context:Context):Promise<Response>{
 export async function onRequestPost(context:Context):Promise<Response>{
   const path=new URL(context.request.url).pathname;
   if(path==="/api/telegram/ingest/webhook")return ingestWebhook(context);
-  const denied=await admin(context);if(denied)return denied;
+  const denied=await admin(context,true);if(denied)return denied;
   let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
   if(path==="/api/telegram/sources"){
     const label=text(body.label,100),peer=text(body.telegramPeerRef,180);
@@ -94,7 +94,7 @@ export async function onRequestPost(context:Context):Promise<Response>{
   return json({error:"not_found"},404);
 }
 export async function onRequestPatch(context:Context):Promise<Response>{
-  const denied=await admin(context);if(denied)return denied;
+  const denied=await admin(context,true);if(denied)return denied;
   const path=new URL(context.request.url).pathname;
   let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
   const sourceMatch=path.match(/^\/api\/telegram\/sources\/([^/]+)$/);
