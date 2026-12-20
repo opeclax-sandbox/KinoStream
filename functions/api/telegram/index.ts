@@ -51,10 +51,12 @@ async function verifyConnectorRequest(context:Context):Promise<boolean>{
 }
 export async function onRequestGet(context:Context):Promise<Response>{
   const path=new URL(context.request.url).pathname;
-  if(path==="/api/telegram/connector/sources"){
+  if(path==="/api/telegram/connector/sources"||path==="/api/telegram/connector/outputs"){
     if(!(await verifyConnectorRequest(context)))return json({error:"invalid_connector_signature"},401);
     try{
-      const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode FROM telegram_sources WHERE enabled=1 AND status!='revoked' ORDER BY created_at ASC").all();
+      const rows=path.endsWith("/sources")
+        ? await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode FROM telegram_sources WHERE enabled=1 AND status!='revoked' ORDER BY created_at ASC").all()
+        : await context.env.DB.prepare("SELECT id,name,output_type,target_ref FROM telegram_outputs WHERE enabled=1 AND status IN ('configured','active') ORDER BY created_at ASC").all();
       return json({items:rows.results});
     }catch{return json({error:"database_error"},503);}
   }
@@ -100,7 +102,7 @@ export async function onRequestPost(context:Context):Promise<Response>{
     const name=text(body.name,100),outputType=body.outputType as string,targetRef=text(body.targetRef,500);
     if(!name||!["vitamin_live","external_hls","external_api","rtmp"].includes(outputType))return json({error:"invalid_output"},400);
     if(outputType==="rtmp"&&targetRef)return json({error:"rtmp_target_ref_must_be_set_by_stream_bridge",message:"Register the RTMP output without credentials; the streaming bridge supplies its opaque target reference."},400);
-    if(targetRef&&outputType==="external_hls"&&!SAFE_URL(targetRef))return json({error:"https_target_required"},400);
+    if(targetRef&&(outputType==="external_hls"||outputType==="external_api")&&!SAFE_URL(targetRef))return json({error:"https_target_required"},400);
     try{
       const id=crypto.randomUUID();
       await context.env.DB.prepare("INSERT INTO telegram_outputs(id,name,output_type,target_ref,status,enabled) VALUES(?,?,?,?,?,0)").bind(id,name,outputType,targetRef,outputType==="vitamin_live"?"configured":targetRef?"configured":"disabled").run();
@@ -174,7 +176,7 @@ async function ingestWebhook(context:Context):Promise<Response>{
   if(!eventId||!sourceId||!eventType)return json({error:"invalid_event"},400);
   const source=await context.env.DB.prepare("SELECT id,enabled,ingest_mode FROM telegram_sources WHERE id=? AND status!='revoked' LIMIT 1").bind(sourceId).first<{id:string;enabled:number;ingest_mode:string}>();
   if(!source||!source.enabled)return json({error:"source_not_enabled"},403);
-  const supported=["source.heartbeat","source.error","media.discovered","media.ready","live.started","live.updated","live.ended"];
+  const supported=["source.heartbeat","source.error","media.discovered","media.ready","live.started","live.updated","live.ended","output.ready","output.error"];
   if(!supported.includes(eventType))return json({error:"unsupported_event_type"},400);
   if(eventType==="media.discovered"||eventType==="media.ready"){
     if(!text(body.telegramMessageRef,180)||!text(body.title,240))return json({error:"invalid_media"},400);
@@ -187,6 +189,18 @@ async function ingestWebhook(context:Context):Promise<Response>{
   try{
     await context.env.DB.prepare("INSERT INTO telegram_ingest_events(event_id,source_id,event_type,payload_hash) VALUES(?,?,?,?)").bind(eventId,sourceId,eventType,payloadHash).run();
   }catch{return json({ok:true,duplicate:true});}
+  if(eventType==="output.ready"||eventType==="output.error"){
+    const outputId=text(body.outputId,80);
+    if(!outputId)return json({error:"invalid_output_event"},400);
+    if(eventType==="output.ready"){
+      const targetRef=text(body.targetRef,500);
+      if(!targetRef)return json({error:"missing_output_target_ref"},400);
+      await context.env.DB.prepare("UPDATE telegram_outputs SET target_ref=?,status='configured',updated_at=datetime('now') WHERE id=?").bind(targetRef,outputId).run();
+    }else{
+      await context.env.DB.prepare("UPDATE telegram_outputs SET status='error',updated_at=datetime('now') WHERE id=?").bind(outputId).run();
+    }
+    return json({ok:true});
+  }
   if(eventType==="source.heartbeat"){
     await context.env.DB.prepare("UPDATE telegram_sources SET status='connected',last_seen_at=datetime('now'),last_error_code=NULL,updated_at=datetime('now') WHERE id=?").bind(sourceId).run();
     return json({ok:true});
