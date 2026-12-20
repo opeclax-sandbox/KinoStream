@@ -176,7 +176,7 @@ async function ingestWebhook(context:Context):Promise<Response>{
   if(!eventId||!sourceId||!eventType)return json({error:"invalid_event"},400);
   const source=await context.env.DB.prepare("SELECT id,enabled,ingest_mode FROM telegram_sources WHERE id=? AND status!='revoked' LIMIT 1").bind(sourceId).first<{id:string;enabled:number;ingest_mode:string}>();
   if(!source||!source.enabled)return json({error:"source_not_enabled"},403);
-  const supported=["source.heartbeat","source.error","media.discovered","media.ready","live.started","live.updated","live.ended","output.ready","output.error"];
+  const supported=["source.heartbeat","source.error","media.discovered","media.ready","live.started","live.updated","live.ended"];
   if(!supported.includes(eventType))return json({error:"unsupported_event_type"},400);
   if(eventType==="media.discovered"||eventType==="media.ready"){
     if(!text(body.telegramMessageRef,180)||!text(body.title,240))return json({error:"invalid_media"},400);
@@ -189,18 +189,6 @@ async function ingestWebhook(context:Context):Promise<Response>{
   try{
     await context.env.DB.prepare("INSERT INTO telegram_ingest_events(event_id,source_id,event_type,payload_hash) VALUES(?,?,?,?)").bind(eventId,sourceId,eventType,payloadHash).run();
   }catch{return json({ok:true,duplicate:true});}
-  if(eventType==="output.ready"||eventType==="output.error"){
-    const outputId=text(body.outputId,80);
-    if(!outputId)return json({error:"invalid_output_event"},400);
-    if(eventType==="output.ready"){
-      const targetRef=text(body.targetRef,500);
-      if(!targetRef)return json({error:"missing_output_target_ref"},400);
-      await context.env.DB.prepare("UPDATE telegram_outputs SET target_ref=?,status='configured',updated_at=datetime('now') WHERE id=?").bind(targetRef,outputId).run();
-    }else{
-      await context.env.DB.prepare("UPDATE telegram_outputs SET status='error',updated_at=datetime('now') WHERE id=?").bind(outputId).run();
-    }
-    return json({ok:true});
-  }
   if(eventType==="source.heartbeat"){
     await context.env.DB.prepare("UPDATE telegram_sources SET status='connected',last_seen_at=datetime('now'),last_error_code=NULL,updated_at=datetime('now') WHERE id=?").bind(sourceId).run();
     return json({ok:true});
