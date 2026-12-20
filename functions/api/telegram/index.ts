@@ -40,8 +40,24 @@ async function publicLive(context:Context):Promise<Response>{
   const rows=await context.env.DB.prepare("SELECT id,title,status,playback_url,playback_type,started_at FROM telegram_live_sessions WHERE status='live' AND moderation_status='approved' AND rights_status='authorized' AND playback_url IS NOT NULL ORDER BY started_at DESC LIMIT 50").all();
   return json({items:rows.results});
 }
+async function verifyConnectorRequest(context:Context):Promise<boolean>{
+  const secret=context.env.TELEGRAM_INGEST_WEBHOOK_SECRET;
+  const timestamp=context.request.headers.get("x-ingest-timestamp")||"";
+  const supplied=context.request.headers.get("x-ingest-signature")||"";
+  if(!secret||secret.length<32||!/^\\d{10}$/.test(timestamp)||Math.abs(Date.now()/1000-Number(timestamp))>300)return false;
+  const path=new URL(context.request.url).pathname;
+  const expected=await hmac(secret,timestamp+"."+context.request.method+"."+path);
+  return constantTimeEqual(expected,supplied.toLowerCase());
+}
 export async function onRequestGet(context:Context):Promise<Response>{
   const path=new URL(context.request.url).pathname;
+  if(path==="/api/telegram/connector/sources"){
+    if(!(await verifyConnectorRequest(context)))return json({error:"invalid_connector_signature"},401);
+    try{
+      const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode FROM telegram_sources WHERE enabled=1 AND status!='revoked' ORDER BY created_at ASC").all();
+      return json({items:rows.results});
+    }catch{return json({error:"database_error"},503);}
+  }
   try{
     if(path==="/api/public/telegram/media")return publicMedia(context);
     if(path==="/api/public/telegram/live")return publicLive(context);
