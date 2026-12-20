@@ -186,26 +186,24 @@ async def ensure_source(source: dict[str, Any]) -> None:
 async def main() -> None:
     if len(WEBHOOK_SECRET) < 32:
         raise RuntimeError("TELEGRAM_INGEST_WEBHOOK_SECRET must contain at least 32 characters")
-    while True:
-        try:
-            manifest = signed_get("/api/telegram/connector/sources")
-            enabled_sources = manifest.get("items", [])
-            desired = {(source.get("connector_ref") or "default", source["id"]) for source in enabled_sources}
-            for source in enabled_sources:
-                await ensure_source(source)
-            for key, (client, handler) in list(registered_handlers.items()):
-                if key not in desired:
-                    client.remove_event_handler(handler)
-                    registered_handlers.pop(key, None)
-        except Exception:
-            log.exception("Source manifest refresh failed")
-        await asyncio.sleep(POLL_SECONDS)
+    try:
+        while True:
+            try:
+                manifest = signed_get("/api/telegram/connector/sources")
+                enabled_sources = manifest.get("items", [])
+                desired = {(source.get("connector_ref") or "default", source["id"]) for source in enabled_sources}
+                for source in enabled_sources:
+                    await ensure_source(source)
+                for key, (client, handler) in list(registered_handlers.items()):
+                    if key not in desired:
+                        client.remove_event_handler(handler)
+                        registered_handlers.pop(key, None)
+            except Exception:
+                log.exception("Source manifest refresh failed")
+            await asyncio.sleep(POLL_SECONDS)
+    finally:
+        await asyncio.gather(*(client.disconnect() for client in clients.values() if client.is_connected()), return_exceptions=True)
 
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    finally:
-        for client in clients.values():
-            if client.is_connected():
-                asyncio.run(client.disconnect())
+    asyncio.run(main())
