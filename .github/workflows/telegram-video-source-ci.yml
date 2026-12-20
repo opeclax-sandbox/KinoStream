@@ -40,6 +40,8 @@ jobs:
         run: npm ci --legacy-peer-deps
       - name: Type-check
         run: npm run lint
+      - name: Run Worker regression tests
+        run: npx tsx --test worker.test.ts
       - name: Build all VITAMIN.LIVE pages
         run: npm run build
       - name: Compile Telegram connector
