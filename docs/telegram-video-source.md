@@ -12,6 +12,7 @@ This feature adds a multi-source Telegram control plane to VITAMIN.LIVE with two
 
 - Worker: `worker.ts`
 - API handlers: `functions/api/telegram/index.ts`
+- VITAMIN.LIVE player integration: `src/App.tsx` loads approved Telegram VOD into Discover and approved Telegram Live sessions into the Live tab.
 - D1 schema: `migrations/0003_telegram_video_source.sql`
 - Existing Preview Worker: `kinostream-preview`
 - Existing D1 binding: `vitamin-live-preview`
@@ -34,6 +35,7 @@ Admin endpoints require the existing signed KinoStream admin session cookie and 
 | GET/POST | `/api/telegram/outputs` | List or register output targets |
 | PATCH | `/api/telegram/outputs/:id` | Enable/disable an output |
 | GET | `/api/telegram/connector/sources` | Signed manifest of enabled sources for the connector |
+| GET | `/api/telegram/connector/outputs` | Signed manifest of enabled output targets for the streaming bridge |
 | GET | `/api/telegram/connector/outputs` | Signed manifest of enabled output targets for the stream bridge |
 | POST | `/api/telegram/ingest/webhook` | Receive signed connector events |
 | GET | `/api/public/telegram/media` | List only approved, rights-authorized, ready VOD |
