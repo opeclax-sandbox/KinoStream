@@ -68,13 +68,13 @@ The connector sends only metadata and HTTPS playback URLs. It must not send Tele
 
 ## Runtime boundary and remaining integration work
 
-Cloudflare Workers are the control plane, not the MTProto/FFmpeg media worker. The current repository does not contain a running Telegram MTProto connector or a media-transcoding runtime. Those processes must run in a Node/Python container or compatible media worker with:
+Cloudflare Workers are the control plane, not the MTProto/FFmpeg media worker. The repository now contains source code for a persistent Python/Telethon + FFmpeg + R2 connector in `telegram-connector/`. It is not running or provisioned yet. It handles new Telegram video messages for the library pipeline. It does not implement Telegram live/group-call capture. The connector must run in a persistent Python container with:
 1. Telegram API ID/hash and an authorized account session or bot token in secret storage.
 2. Source polling/event subscriptions for each configured channel/group/account.
-3. Media download to temporary storage, FFmpeg HLS packaging, and upload to R2 or an equivalent object store.
-4. A streaming adapter for Telegram live/group-call inputs. Telegram live/group-call capture is a separate adapter; it is not implemented by simply forwarding a Telegram message URL.
-5. Cloudflare Stream Live or another RTMP ingest provider for RTMP output fan-out.
-6. Signed callback delivery to `/api/telegram/ingest/webhook`.
+3. The included connector downloads new video messages, packages HLS with FFmpeg, uploads playlist/segments to R2 and calls the signed webhook.
+4. A separate PyTgCalls/group-call capture adapter is still required for Telegram live/group-call inputs; it is not implemented by forwarding a Telegram message URL.
+5. Cloudflare Stream Live or another RTMP ingest provider and its output fan-out bridge are still required for RTMP output.
+6. Signed callback delivery to `/api/telegram/ingest/webhook` is implemented in the included connector.
 
 A Telegram channel video post is a VOD source, not automatically a continuous live stream. Live relay is only active when the connector can supply a real-time media input from an authorized Telegram live/group-call session.
 
@@ -84,11 +84,11 @@ A Telegram channel video post is a VOD source, not automatically a continuous li
 2. Apply `0003_telegram_video_source.sql` only to the Preview D1 database after review.
 3. Configure `TELEGRAM_INGEST_WEBHOOK_SECRET` as a Worker secret (32+ random characters).
 4. Build and deploy only the Preview Worker after explicit approval.
-5. Provision the external connector and streaming bridge; verify heartbeat and webhook signatures.
+5. Provision `telegram-connector/` with account sessions and R2 credentials; verify heartbeat, HLS upload and webhook signatures. Provision the separate live capture/streaming bridge before testing Live Relay.
 6. Test one authorized Telegram source with a short test clip; verify HLS playback and rights/moderation gates.
 7. Test live relay and RTMP output independently before enabling any public output.
 8. Keep Production database, Worker, routes and DNS unchanged until separate approval.
 
 ## Important status
 
-This branch implements the D1 control-plane schema and Worker API contract. It does **not** claim that Telegram is already connected, video files are being downloaded/transcoded, live relay is running, RTMP destinations are provisioned, or Preview has been deployed.
+This branch implements the D1 control-plane schema, Worker API, mobile management page and the source code for the VOD connector runtime. It does **not** claim that Telegram is already connected, the connector container is running, Preview has been deployed, Telegram live/group-call capture is working, or RTMP destinations are provisioned.
