@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowLeft,Radio,RefreshCw,Plus,Power,ShieldCheck,Video,ExternalLink} from 'lucide-react';
 
 type Source={id:string;label:string;source_type:string;telegram_peer_ref:string;ingest_mode:string;enabled:number;status:string;last_seen_at?:string|null};
@@ -14,7 +14,7 @@ export default function TelegramSourceApp(){
  const [notice,setNotice]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const reload=async()=>{setLoading(true);setError('');try{const [s,m,l,o]=await Promise.all([api('/api/telegram/sources'),api('/api/telegram/media'),api('/api/telegram/live'),api('/api/telegram/outputs')]);setSources(s.items||[]);setMedia(m.items||[]);setLive(l.items||[]);setOutputs(o.items||[]);}catch(e){setError(e instanceof Error?e.message:'Không thể tải dữ liệu.');}finally{setLoading(false);}};
  useEffect(()=>{void reload();},[]);
- const addSource=async(e:React.FormEvent)=>{e.preventDefault();try{await api('/api/telegram/sources',{method:'POST',body:JSON.stringify({label,telegramPeerRef:peer,sourceType,ingestMode:mode})});setLabel('');setPeer('');setNotice('Đã tạo nguồn ở trạng thái tắt. Cần cài connector và bật nguồn sau khi kiểm tra quyền truy cập.');await reload();}catch(e){setError(e instanceof Error?e.message:'Không tạo được nguồn.');}};
+ const addSource=async(e:FormEvent)=>{e.preventDefault();try{await api('/api/telegram/sources',{method:'POST',body:JSON.stringify({label,telegramPeerRef:peer,sourceType,ingestMode:mode})});setLabel('');setPeer('');setNotice('Đã tạo nguồn ở trạng thái tắt. Cần cài connector và bật nguồn sau khi kiểm tra quyền truy cập.');await reload();}catch(e){setError(e instanceof Error?e.message:'Không tạo được nguồn.');}};
  const addOutput=async(e:React.FormEvent)=>{e.preventDefault();try{await api('/api/telegram/outputs',{method:'POST',body:JSON.stringify({name:outputName,outputType,targetRef:target||null})});setTarget('');setNotice('Đã lưu cấu hình đầu ra ở trạng thái chưa kích hoạt.');await reload();}catch(e){setError(e instanceof Error?e.message:'Không tạo được đầu ra.');}};
  const patch=async(path:string,body:unknown)=>{try{await api(path,{method:'PATCH',body:JSON.stringify(body)});await reload();}catch(e){setError(e instanceof Error?e.message:'Cập nhật thất bại.');}};
  return <main className="min-h-dvh bg-black text-zinc-100"><div className="mx-auto min-h-dvh w-full max-w-[520px] border-x border-white/10 px-4 pb-12">
