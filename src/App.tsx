@@ -77,6 +77,8 @@ export default function App() {
   const [sort, setSort] = useState<SortMode>('featured');
 
   const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
+  const [telegramVodItems, setTelegramVodItems] = useState<MediaItem[]>([]);
+  const [telegramLiveItems, setTelegramLiveItems] = useState<MediaItem[]>([]);
   const apiBase = (import.meta.env?.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
   const [jsonNotice, setJsonNotice] = useState<{
     type: 'success' | 'error';
@@ -182,6 +184,28 @@ export default function App() {
         accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
       }))))
       .catch(() => setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
+    fetch('/api/public/telegram/media')
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('Telegram media unavailable')))
+      .then((payload) => setTelegramVodItems((payload.items || []).map((item: any): MediaItem => ({
+        id: item.id, title: item.title, subtitle: 'Telegram · Video',
+        description: item.description || '', category: 'cinema', categoryLabel: 'Telegram',
+        durationSec: Number(item.duration_seconds || 0), views: 0, year: new Date().getFullYear(),
+        resolution: '1080p', hlsTag: item.playback_type || 'HLS', director: 'Telegram',
+        thumbnail: item.thumbnail_url || null, accentGradient: 'from-zinc-800 via-[#202026] to-black',
+        streamUrl: item.playback_url || undefined, isLive: false,
+      }))))
+      .catch(() => setTelegramVodItems([]));
+    fetch('/api/public/telegram/live')
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('Telegram live unavailable')))
+      .then((payload) => setTelegramLiveItems((payload.items || []).map((item: any): MediaItem => ({
+        id: item.id, title: item.title, subtitle: 'Telegram · Live',
+        description: 'Live relay từ nguồn Telegram đã được duyệt.',
+        category: 'sports', categoryLabel: 'Telegram Live', durationSec: 0, views: 0,
+        year: new Date().getFullYear(), resolution: '1080p', hlsTag: item.playback_type || 'HLS',
+        director: 'Telegram Live', thumbnail: null, accentGradient: 'from-red-950 via-[#202026] to-black',
+        streamUrl: item.playback_url || undefined, isLive: true,
+      }))))
+      .catch(() => setTelegramLiveItems([]));
   }, []);
 
   const handleImportJsonFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -229,8 +253,8 @@ export default function App() {
   };
 
   const fullVodCatalog = useMemo(
-    () => [...customVodItems, ...MEDIA_CATALOG],
-    [customVodItems]
+    () => [...telegramLiveItems, ...telegramVodItems, ...customVodItems, ...MEDIA_CATALOG],
+    [telegramLiveItems, telegramVodItems, customVodItems]
   );
 
   const featuredItems = useMemo(
@@ -309,6 +333,17 @@ export default function App() {
   }, [activeVideo, liveChannels, fullVodCatalog]);
 
   const handleOpenMedia = async (item: MediaItem) => {
+    const telegramItem = [...telegramVodItems, ...telegramLiveItems].find((source) => source.id === item.id);
+    if (telegramItem) {
+      if (!telegramItem.streamUrl) {
+        setJsonNotice({type: 'error', message: 'Telegram chưa cung cấp playback URL hợp lệ.'});
+        return;
+      }
+      setActiveVideo({...telegramItem});
+      setActiveTab('player');
+      setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+      return;
+    }
     if (!customVodItems.some((source) => source.id === item.id)) {
       setJsonNotice({type: 'error', message: 'Nguồn chưa được cấp quyền phát từ HGXXX. Hãy gửi nguồn vào hàng chờ kiểm duyệt.'});
       return;
@@ -425,6 +460,22 @@ export default function App() {
               )
             ) : activeTab === 'live' ? (
               <>
+                {telegramLiveItems.length > 0 && (
+                  <section aria-label="Telegram Live" className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-display text-lg font-bold text-white">Telegram Live</h2>
+                      <span className="font-mono text-xs text-zinc-500">{telegramLiveItems.length} phiên</span>
+                    </div>
+                    <div className="space-y-2">
+                      {telegramLiveItems.map((item) => (
+                        <button key={item.id} type="button" onClick={() => void handleOpenMedia(item)} className="flex w-full items-center justify-between gap-3 border border-white/[0.14] bg-white/[0.03] p-3 text-left hover:border-white/40">
+                          <span className="min-w-0"><span className="block truncate text-sm font-medium text-white">{item.title}</span><span className="text-xs text-zinc-500">Telegram · HLS Live</span></span>
+                          <span className="shrink-0 border border-red-500/40 px-2 py-1 text-[10px] uppercase text-red-300">Live</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
                 {/* Live IPTV M3U Workspace */}
                 <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
                   <div className="space-y-1">
