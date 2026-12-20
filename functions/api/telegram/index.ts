@@ -149,7 +149,7 @@ export async function onRequestPatch(context:Context):Promise<Response>{
       if(body.targetRef!==undefined){
         const row=await context.env.DB.prepare("SELECT output_type FROM telegram_outputs WHERE id=?").bind(id).first<{output_type:string}>();
         if(!row)return json({error:"not_found"},404);
-        if(row.output_type==="external_hls"&&!SAFE_URL(targetRef))return json({error:"https_target_required"},400);
+        if((row.output_type==="external_hls"||row.output_type==="external_api")&&targetRef&&!SAFE_URL(targetRef))return json({error:"https_target_required"},400);
         if(row.output_type==="rtmp"&&targetRef&&targetRef.length>180)return json({error:"invalid_bridge_target_ref"},400);
         await context.env.DB.prepare("UPDATE telegram_outputs SET target_ref=?,status=CASE WHEN enabled=1 THEN 'configured' ELSE status END,updated_at=datetime('now') WHERE id=?").bind(targetRef,id).run();
       }
@@ -174,6 +174,15 @@ async function ingestWebhook(context:Context):Promise<Response>{
   if(!eventId||!sourceId||!eventType)return json({error:"invalid_event"},400);
   const source=await context.env.DB.prepare("SELECT id,enabled,ingest_mode FROM telegram_sources WHERE id=? AND status!='revoked' LIMIT 1").bind(sourceId).first<{id:string;enabled:number;ingest_mode:string}>();
   if(!source||!source.enabled)return json({error:"source_not_enabled"},403);
+  const supported=["source.heartbeat","source.error","media.discovered","media.ready","live.started","live.updated","live.ended"];
+  if(!supported.includes(eventType))return json({error:"unsupported_event_type"},400);
+  if(eventType==="media.discovered"||eventType==="media.ready"){
+    if(!text(body.telegramMessageRef,180)||!text(body.title,240))return json({error:"invalid_media"},400);
+    if(body.playbackType!==undefined&&!["hls","mp4","dash"].includes(String(body.playbackType)))return json({error:"invalid_playback_type"},400);
+  }
+  if(eventType==="live.started"||eventType==="live.updated"||eventType==="live.ended"){
+    if(!text(body.sessionId,80))return json({error:"invalid_live_session"},400);
+  }
   const payloadHash=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))));
   try{
     await context.env.DB.prepare("INSERT INTO telegram_ingest_events(event_id,source_id,event_type,payload_hash) VALUES(?,?,?,?)").bind(eventId,sourceId,eventType,payloadHash).run();
