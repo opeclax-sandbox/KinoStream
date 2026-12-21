@@ -282,7 +282,6 @@ export default function App() {
         streamUrl: item.playback_url || undefined, isLive: true,
       }))))
       .catch(() => setTelegramLiveItems([]));
-      .catch(() => !cancelled && setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
     return () => { cancelled = true; };
   }, []);
 
