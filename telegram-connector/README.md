@@ -45,3 +45,5 @@ Configure the persistent connector runtime with these variables in its secret ma
 - `R2_PUBLIC_BASE_URL`: HTTPS media origin reachable by the player. Prefer private delivery or signed playback URLs where redistribution is not intended.
 
 The R2 bucket and D1 tables are provisioned for Preview. The connector is not considered live until its runtime is deployed, secrets are installed, a source is explicitly authorized and enabled, and a heartbeat plus a playable HLS test are verified.
+
+Preview deployment validation is intentionally isolated from the production branch; verify the Pages build and API health before provisioning connector secrets.
