@@ -25,6 +25,8 @@ type WorkerEnv = Env & {
   AUTH_EMAIL_FROM?: string;
   AUTH_SESSION_SECRET?: string;
   TELEGRAM_INGEST_WEBHOOK_SECRET?: string;
+  STREAM_ACCOUNT_ID?: string;
+  STREAM_API_TOKEN?: string;
 };
 type UserRow = {id:string; email_normalized:string; display_name:string|null; role:string; account_status:string};
 const encoder = new TextEncoder();
