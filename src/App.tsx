@@ -470,6 +470,8 @@ export default function App() {
       setActiveVideo({...telegramItem});
       setActiveTab('player');
       setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
+      return;
+    }
     cancelPlaybackRequest();
     const channel = liveChannels.find((entry) => entry.id === item.id);
     if (item.isLive && channel) {
