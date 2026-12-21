@@ -4,6 +4,7 @@ import {onRequestPost as adminLogin} from "./functions/api/session/login";
 import {onRequestPost as adminLogout} from "./functions/api/session/logout";
 import {onRequestGet as listAdminVideos} from "./functions/api/admin/videos";
 import {onRequestPatch as updateAdminVideoStatus} from "./functions/api/admin/videos/[id]/status";
+import {onRequestGet as telegramGet, onRequestPost as telegramPost, onRequestPatch as telegramPatch} from "./functions/api/telegram";
 
 interface D1Result<T> { results: T[]; success: boolean }
 interface D1Statement {
@@ -33,6 +34,7 @@ type WorkerEnv = Env & {
   RESEND_API_KEY?: string;
   AUTH_EMAIL_FROM?: string;
   AUTH_SESSION_SECRET?: string;
+  TELEGRAM_INGEST_WEBHOOK_SECRET?: string;
 };
 type UserRow = {id:string; email_normalized:string; display_name:string|null; role:string; account_status:string};
 const encoder = new TextEncoder();
@@ -206,6 +208,13 @@ export default {
   if(url.pathname==="/api/auth/profile")return request.method==="PATCH"?updateProfile(request,env):methodNotAllowed();
   if(url.pathname==="/api/creator/apply")return request.method==="POST"?creatorApply(request,env):methodNotAllowed();
   if(url.pathname==="/api/me/membership")return request.method==="GET"?membershipStatus(request,env):methodNotAllowed();
+  if(url.pathname.startsWith("/api/telegram/")||url.pathname.startsWith("/api/public/telegram/")){
+   const telegramContext={request,env};
+   if(request.method==="GET")return telegramGet(telegramContext);
+   if(request.method==="POST")return telegramPost(telegramContext);
+   if(request.method==="PATCH")return telegramPatch(telegramContext);
+   return methodNotAllowed();
+  }
   if(url.pathname==="/api/public/creators"){
    if(request.method!=="GET")return methodNotAllowed();
    try{const result=await env.DB.prepare("SELECT id,handle,display_name,bio,avatar_url,verified_at FROM creator_profiles WHERE verification_status='verified' ORDER BY verified_at DESC LIMIT 50").all();return json({items:result.results});}catch{return json({error:"database_not_ready"},503);}
