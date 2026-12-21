@@ -259,6 +259,29 @@ export default function App() {
         hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
         accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
       }))))
+      .catch(() => setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
+    fetch('/api/public/telegram/media')
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('Telegram media unavailable')))
+      .then((payload) => setTelegramVodItems((payload.items || []).map((item: any): MediaItem => ({
+        id: item.id, title: item.title, subtitle: 'Telegram · Video',
+        description: item.description || '', category: 'cinema', categoryLabel: 'Telegram',
+        durationSec: Number(item.duration_seconds || 0), views: 0, year: new Date().getFullYear(),
+        resolution: '1080p', hlsTag: item.playback_type || 'HLS', director: 'Telegram',
+        thumbnail: item.thumbnail_url || null, accentGradient: 'from-zinc-800 via-[#202026] to-black',
+        streamUrl: item.playback_url || undefined, isLive: false,
+      }))))
+      .catch(() => setTelegramVodItems([]));
+    fetch('/api/public/telegram/live')
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('Telegram live unavailable')))
+      .then((payload) => setTelegramLiveItems((payload.items || []).map((item: any): MediaItem => ({
+        id: item.id, title: item.title, subtitle: 'Telegram · Live',
+        description: 'Live relay từ nguồn Telegram đã được duyệt.',
+        category: 'sports', categoryLabel: 'Telegram Live', durationSec: 0, views: 0,
+        year: new Date().getFullYear(), resolution: '1080p', hlsTag: item.playback_type || 'HLS',
+        director: 'Telegram Live', thumbnail: null, accentGradient: 'from-red-950 via-[#202026] to-black',
+        streamUrl: item.playback_url || undefined, isLive: true,
+      }))))
+      .catch(() => setTelegramLiveItems([]));
       .catch(() => !cancelled && setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
     return () => { cancelled = true; };
   }, []);
