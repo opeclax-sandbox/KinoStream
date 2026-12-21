@@ -9,10 +9,10 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 ## Product navigation
 
 - **Discover:** HGXXX catalog, search, filters and saved items. Public VOD playback requires authorization from HGXXX; JSON files are directed to Admin for moderation.
-- **Live:** M3U playlist loading and import, channel filters and HLS playback. Interactive vertical rooms remain a product direction.
+- **Live:** M3U playlist loading and import, channel filters, HLS playback and free viewing of connected Creator Live rooms in Preview. Interactive vertical rooms remain a product direction.
 - **Player:** HLS and MP4 playback in a dedicated tab, with VOD seeking, fullscreen and QR sharing. HLS quality selection is available when the stream exposes multiple levels. The player offers a stream URL for external playback when the browser cannot open it.
-- **Creators:** creator discovery surface and sample wireframe profile.
-- **Wallet:** reference coin packages and proposed membership tiers.
+- **Creators:** verified creator discovery and Preview live studio.
+- **Saved:** videos saved for later.
 - **Profile:** account entry, saved content, privacy/device information and membership entry points.
 
 <!-- /coderabbit-ai-generated:v1 -->
@@ -21,9 +21,9 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 - The age dialog is a self-declaration only. It is not age or identity verification.
 - Do not expose sensitive previews before market-specific age verification is implemented.
 - Creator data and badges shown in the UI are illustrative unless verified by a trusted backend.
-- The Wallet is a prototype. No checkout, payment collection, coin balance or coin issuance is connected.
+- Checkout, payment collection, coin balances and coin issuance are disabled in Preview.
 - Live chat, reactions, gifts and real-time creator rooms require a live-streaming and moderation backend.
-- Authentication screens are scaffolding unless server-side session/OAuth flows are separately implemented and verified.
+- The Preview Worker supports email OTP and member sessions when its mail provider and session secret are configured. OAuth is not connected.
 - Stripcash Hub remains a readiness surface; no Stripcash API connection is assumed.
 
 ## Monetization references (not activated)
@@ -49,6 +49,8 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 
 <!-- coderabbit-ai-generated-section:v1:5ea946140a7803f60d3583009ec8bd6694d2a8b9e55aa4de0ad3297146b38fe4 -->
 
+<!-- coderabbit-ai-generated-section:v1:012322470c557f29ae5469ba1709646c0d962b397b25a464e8c6c669dc0d3da4 -->
+
 ## Pages and integration status
 
 | Page | Current behavior |
@@ -58,7 +60,7 @@ Mobile-first video discovery and live-channel product prototype, based on the VI
 | `/auth.html` | [Preview email OTP sign-in](docs/vitamin-live-account-auth.md), when the Worker and its email provider are configured. |
 | `/stripcash.html` | [Integration readiness](docs/stripcash-integration.md); no live Stripcash integration. |
 
-Vite builds all four HTML entry points. The Preview Worker is implemented in `worker.ts`; `functions/` contains the admin session and moderation proxy handlers. These routes are separate from member email OTP. The Admin screen uses the existing direct HGXXX API flow; the proxy does not yet cover candidate intake and evidence-backed approval. See the [Admin API integration notes](docs/ai-bot-admin-api-integration.md).
+Vite builds all four HTML entry points. The Preview Worker is implemented in `worker.ts`; `functions/` contains the admin session and moderation proxy handlers. These routes are separate from member email OTP. Admin signs in with the configured Preview password. The Worker session proxy handles source intake and per-record moderation, keeping the upstream token in Worker secrets. See the [Admin API integration notes](docs/ai-bot-admin-api-integration.md).
 
 ## Local development and validation
 
