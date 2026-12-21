@@ -74,6 +74,12 @@ CI uses Node.js 22. Install the locked dependencies with `npm ci --legacy-peer-d
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+
+## Telegram Video Source (Preview feature branch)
+
+The multi-source Telegram ingest control plane is being developed on `feature/telegram-video-source`. It adds a mobile-first management page at `/telegram.html`, source/media/output APIs, and the D1 migration `0003_telegram_video_source.sql`.
+
+See [Telegram Video Source architecture and activation checklist](docs/telegram-video-source.md). This is not a production integration: Telegram MTProto/FFmpeg connector runtime, streaming bridge provisioning, Preview migration and Preview deployment remain separate steps. Telegram sessions and RTMP credentials must stay in external secret stores. Public playback is gated on moderation approval, explicit rights authorization and successful media processing.
 ## Cloudflare Stream Live (Preview)
 
 Creator live streaming is wired to Cloudflare Stream Live in Preview only.

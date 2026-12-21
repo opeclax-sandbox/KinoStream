@@ -433,6 +433,9 @@ export default function AdminApp() {
             <a href={resolveAppUrl('/stripcash.html')} className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0">
               <span>Stripcash Hub</span>
             </a>
+            <a href={resolveAppUrl('/telegram.html')} className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0">
+              <span>Telegram Source</span>
+            </a>
           </div>
         </header>
 
