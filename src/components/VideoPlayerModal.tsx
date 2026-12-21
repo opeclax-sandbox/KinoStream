@@ -110,7 +110,7 @@ export function VideoPlayerModal({
     setLiveStatus('connecting');
     setLiveErrorMessage('');
     setCopiedUrl(false);
-  }, [item.id, item.resolution, retryToken]);
+  }, [item.id, item.resolution, item.streamUrl, retryToken]);
 
   useEffect(() => {
     if (!isStreamable || !item.streamUrl) {
@@ -317,22 +317,6 @@ export function VideoPlayerModal({
     if (selected && hlsRef.current) hlsRef.current.currentLevel = selected.level;
   }, [quality, availableQualities]);
 
-  useEffect(() => {
-    if (isStreamable || !isPlaying) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setCurrentSec((prev) => {
-        if (prev + speed >= item.durationSec) {
-          setIsPlaying(false);
-          return item.durationSec;
-        }
-        return prev + speed;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isStreamable, isPlaying, speed, item.durationSec]);
-
   const handleExitFullscreen = () => {
     setIsFullscreen(false);
     if (document.fullscreenElement) {
@@ -406,7 +390,7 @@ export function VideoPlayerModal({
       videoEl?.removeEventListener('webkitbeginfullscreen', onNativeBegin);
       videoEl?.removeEventListener('webkitendfullscreen', onNativeEnd);
     };
-  }, []);
+  }, [isStreamable]);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -569,10 +553,7 @@ export function VideoPlayerModal({
                     playsInline
                     muted={isMuted}
                     className="h-full w-full min-w-0 bg-black object-contain"
-                    onTimeUpdate={(event) => setCurrentSec(event.currentTarget.currentTime)}
                     onWaiting={() => setLiveStatus('connecting')}
-                    onStalled={() => setLiveStatus('connecting')}
-                    onPlaying={() => { setLiveStatus('playing'); setIsPlaying(true); }}
                     onPause={() => setIsPlaying(false)}
                     onEnded={() => setIsPlaying(false)}
                   />

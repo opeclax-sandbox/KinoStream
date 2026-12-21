@@ -33,7 +33,7 @@ test('the storefront renders exactly one Analytics instance on initial load', as
 
   assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
   const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
-  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Ví', 'Hồ sơ']) {
+  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Đã lưu', 'Hồ sơ']) {
     assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
   }
   assert.equal(analytics.callCount(), 1);
@@ -72,8 +72,8 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
     const html = renderToStaticMarkup(<AdminApp />);
     assert.ok(!requestedKeys.includes('kinostream_hgxxx_admin_token_v1'));
     assert.doesNotMatch(html, /legacy-test-token/);
-    assert.match(html, /<input\b(?=[^>]*id="hgxxx-admin-token")(?=[^>]*type="password")(?=[^>]*value="")[^>]*>/);
-    assert.match(html, /<button\b[^>]*disabled=""[^>]*>Xác nhận API key<\/button>/);
+    assert.match(html, /<input\b(?=[^>]*id="hgxxx-admin-password")(?=[^>]*type="password")(?=[^>]*value="")[^>]*>/);
+    assert.match(html, /<button\b[^>]*disabled=""[^>]*>Đang xác nhận…<\/button>/);
   });
 
   for (const {state, raw} of [
@@ -94,26 +94,58 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
   }
 });
 
-test('the age gate requires an explicit confirmation and honors only the accepted value', async (t) => {
-  t.mock.module('@vercel/analytics/react', {namedExports: {Analytics: () => null}});
+test('the age gate blocks the storefront unless acceptance was previously saved', async (t) => {
+  mockAnalytics(t);
   const {default: App} = await import('./App');
 
-  for (const saved of [null, 'true', 'accepted']) {
-    await t.test(`stored confirmation: ${saved}`, (t) => {
-      mockBrowserStorage(t, (key) => key === 'vitamin_age_gate_v1' ? saved : null);
+  for (const {label, value} of [
+    {label: 'missing consent', value: null},
+    {label: 'unrecognized consent', value: 'yes'},
+    {label: 'saved acceptance', value: 'accepted'},
+  ]) {
+    await t.test(label, (t) => {
+      mockBrowserStorage(t, (key) => key === 'vitamin_age_gate_v1' ? value : null);
       const html = renderToStaticMarkup(<App />);
-      if (saved === 'accepted') {
-        assert.doesNotMatch(html, /id="vitamin-age-title"/);
-        return;
+      if (value === 'accepted') {
+        assert.doesNotMatch(html, /aria-labelledby="vitamin-age-title"| inert=""/);
+      } else {
+        assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title"/);
+        assert.match(html, /<div inert="" class="contents">/);
+        assert.match(html, /<input\b[^>]*type="checkbox"/);
+        assert.match(html, /<button[^>]* disabled=""[^>]*>XÁC NHẬN VÀ TIẾP TỤC<\/button>/);
       }
-      assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title"/);
-      assert.match(html, /<input\b[^>]*type="checkbox"/);
-      assert.match(html, /<button\b[^>]*disabled=""[^>]*>XÁC NHẬN VÀ TIẾP TỤC<\/button>/);
     });
   }
 
-  await t.test('storage failure still requires confirmation', (t) => {
+  await t.test('unavailable browser storage leaves the gate active', (t) => {
     mockBrowserStorage(t, () => { throw new Error('storage unavailable'); });
-    assert.match(renderToStaticMarkup(<App />), /id="vitamin-age-title"/);
+    const html = renderToStaticMarkup(<App />);
+    assert.match(html, /aria-labelledby="vitamin-age-title"/);
+    assert.match(html, /<div inert="" class="contents">/);
   });
+});
+
+test('the player is an inline region on the storefront and a dialog in Admin', async () => {
+  const {VideoPlayerModal} = await import('./components/VideoPlayerModal');
+  const {MEDIA_CATALOG} = await import('./utils/mediaCatalog');
+  const props = {
+    item: {...MEDIA_CATALOG[0], streamUrl: 'https://example.test/video.mp4'},
+    upNext: [],
+    isSaved: false,
+    onClose() {},
+    onSelectVideo() {},
+    onToggleSave() {},
+    onOpenShare() {},
+  };
+
+  const embedded = renderToStaticMarkup(<VideoPlayerModal {...props} embedded />);
+  assert.match(embedded, /role="region" aria-labelledby="player-modal-title"/);
+  assert.doesNotMatch(embedded, /aria-modal=/);
+  assert.match(embedded, /id="video-seek"/);
+
+  const modal = renderToStaticMarkup(<VideoPlayerModal {...props} />);
+  assert.match(modal, /role="dialog" aria-modal="true"/);
+
+  const live = renderToStaticMarkup(<VideoPlayerModal {...props} embedded item={{...props.item, isLive: true}} />);
+  assert.doesNotMatch(live, /id="video-seek"/);
 });
