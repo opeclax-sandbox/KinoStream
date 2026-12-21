@@ -28,3 +28,20 @@ The library pipeline is implemented here. A Telegram live/group-call source requ
 ## Safety
 
 Only subscribe to sources the account is authorized to access. Obtain redistribution rights before public output. HLS objects are uploaded to the configured R2 bucket; use a private bucket and signed playback delivery if the content should not be public. Never commit `.env`, session strings, Telegram API credentials, R2 keys or webhook secrets.
+
+
+## Preview environment wiring
+
+The isolated Cloudflare Pages Preview project uses the D1 binding `DB` and the R2 binding `MEDIA_BUCKET`. Its preview D1 database is `vitamin-live-preview`; its dedicated object bucket is `kinostream-preview-media`. Production deployments remain disabled.
+
+Configure the persistent connector runtime with these variables in its secret manager (not in Git):
+
+- `VITAMIN_API_BASE`: the deployed Pages Preview URL.
+- `TELEGRAM_INGEST_WEBHOOK_SECRET`: a newly generated random secret of at least 32 characters; set the same value as a Pages Preview secret.
+- `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`: Telegram application credentials.
+- `TELEGRAM_ACCOUNTS_JSON`: account-keyed Telethon sessions. Use a newly created StringSession only; never reuse an exposed session.
+- `R2_BUCKET`: `kinostream-preview-media`.
+- `R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`: scoped R2 S3 credentials.
+- `R2_PUBLIC_BASE_URL`: HTTPS media origin reachable by the player. Prefer private delivery or signed playback URLs where redistribution is not intended.
+
+The R2 bucket and D1 tables are provisioned for Preview. The connector is not considered live until its runtime is deployed, secrets are installed, a source is explicitly authorized and enabled, and a heartbeat plus a playable HLS test are verified.
