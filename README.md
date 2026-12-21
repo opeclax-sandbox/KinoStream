@@ -80,14 +80,3 @@ CI uses Node.js 22. Install the locked dependencies with `npm ci --legacy-peer-d
 The multi-source Telegram ingest control plane is being developed on `feature/telegram-video-source`. It adds a mobile-first management page at `/telegram.html`, source/media/output APIs, and the D1 migration `0003_telegram_video_source.sql`.
 
 See [Telegram Video Source architecture and activation checklist](docs/telegram-video-source.md). This is not a production integration: Telegram MTProto/FFmpeg connector runtime, streaming bridge provisioning, Preview migration and Preview deployment remain separate steps. Telegram sessions and RTMP credentials must stay in external secret stores. Public playback is gated on moderation approval, explicit rights authorization and successful media processing.
-## Cloudflare Stream Live (Preview)
-
-Creator live streaming is wired to Cloudflare Stream Live in Preview only.
-
-Required Worker secrets/vars (never commit token values):
-- `STREAM_API_TOKEN` — Cloudflare API token with Stream:Edit access.
-- `STREAM_ACCOUNT_ID` — Cloudflare account ID containing the Stream product.
-
-Creator start flow: `POST /api/creator/live/start` creates a Cloudflare Live Input only after an authenticated, age-verified, verified Creator starts a session. The response returns RTMPS ingest URL and Stream Key to that Creator only. The Live Studio can retrieve those same credentials for an existing room after reload. The public room feed polls provider connection state and exposes playback only after the input reports `connected`/`reconnected`. `POST /api/creator/live/end` disables the input and ends the room. `GET /api/creator/me` returns the authenticated Creator's current room status.
-
-Cloudflare Stream usage may incur charges under the account's current plan. The Live Input uses automatic recording for HLS playback. Preview checks for duplicate active rooms before applying the one-room migration; see [Preview active room recovery](docs/preview-active-room-recovery.md). No Live Input is created during deployment; the first Creator start action creates one. Do not configure secrets or start a stream until account pricing and permissions are approved. Payments, wallet, coin issuance and Production remain disabled/unchanged.
