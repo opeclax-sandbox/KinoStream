@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import {Analytics} from '@vercel/analytics/react';
+import {SpeedInsights} from '@vercel/speed-insights/react';
 import {DragShareFloat} from './components/DragShareFloat';
 import {HeroCarousel} from './components/HeroCarousel';
 import {LiveChannelCard} from './components/LiveChannelCard';
@@ -1207,6 +1208,8 @@ export default function App() {
       {!ageAllowed && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 px-5 backdrop-blur-xl"><section role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title" className="w-full max-w-[380px] border border-violet-300/40 bg-[#100b1c] p-5"><p className="text-[10px] font-semibold tracking-[0.22em] text-violet-200">VITAMIN.LIVE · AGE GATE</p><h2 id="vitamin-age-title" className="mt-3 font-display text-2xl font-bold text-white">Chỉ dành cho người trưởng thành</h2><p className="mt-2 text-sm leading-6 text-zinc-300">Nền tảng dành cho người từ đủ 18 tuổi. Nội dung nhạy cảm phải được ẩn cho đến khi có quy trình xác minh phù hợp tại thị trường triển khai.</p><label className="mt-4 flex items-start gap-3 border border-white/15 p-3 text-xs leading-5 text-zinc-200"><input ref={ageCheckboxRef} type="checkbox" checked={ageConfirmed} onChange={e=>setAgeConfirmed(e.target.checked)} className="mt-1 h-4 w-4 accent-violet-400"/>Tôi xác nhận mình đã đủ 18 tuổi.</label><button type="button" disabled={!ageConfirmed} onClick={()=>{try{window.localStorage.setItem('vitamin_age_gate_v1','accepted');}catch{}setAgeAllowed(true);}} className="mt-4 min-h-[46px] w-full bg-violet-300 px-4 text-sm font-bold text-black disabled:opacity-40">XÁC NHẬN VÀ TIẾP TỤC</button><p className="mt-3 text-[10px] leading-4 text-zinc-500">Tự xác nhận không thay thế xác minh tuổi/danh tính thực tế hoặc yêu cầu pháp lý.</p></section></div>}
       {/* Vercel Web Analytics */}
       <Analytics />
+      {/* Vercel Speed Insights */}
+      <SpeedInsights />
 
     </div>
   );
