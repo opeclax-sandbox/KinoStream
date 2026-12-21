@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {database, migrations} from './worker.test-fixtures';
+import {readFileSync} from 'node:fs';
+import {database} from './worker.test-fixtures';
 import test, {type TestContext} from 'node:test';
 import worker from './worker';
 
