@@ -5,6 +5,7 @@ on:
     branches:
       - feat/free-live-video-preview
       - feat/vitamin-live-stream-provider
+      - fix/same-origin-api-routes
   workflow_dispatch:
 
 permissions:
@@ -17,7 +18,7 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider'
+    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider' || github.ref == 'refs/heads/fix/same-origin-api-routes'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -161,6 +162,42 @@ jobs:
             exit 1
           fi
           echo "Preview static page, D1 schema, session and public API routes verified: $PREVIEW_URL"
+
+      - name: Verify catalog, playback proxy and Creator Live route dispatch
+        run: |
+          set -euo pipefail
+          CATALOG_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/video-catalog")"
+          printf '%s' "$CATALOG_RESPONSE" | jq -e '.items | type == "array"' >/dev/null
+          SOURCE_ID="$(printf '%s' "$CATALOG_RESPONSE" | jq -r '.items[0].id // empty')"
+          if [[ -z "$SOURCE_ID" ]]; then
+            echo "The catalog proxy returned no source IDs; playback cannot be smoke-tested."
+            exit 1
+          fi
+          PLAYBACK_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
+          printf '%s' "$PLAYBACK_RESPONSE" | jq -e 'type == "object"' >/dev/null
+          echo "Catalog and playback proxy returned valid JSON."
+
+          check_status() {
+            local expected="$1" method="$2" path="$3" body="\${4:-}"
+            local actual
+            if [[ -n "$body" ]]; then
+              actual="$(curl --silent --show-error --output /tmp/creator-route-body.txt --write-out '%{http_code}' --request "$method" --header "Origin: $PREVIEW_URL" --header "Content-Type: application/json" --data "$body" "$PREVIEW_URL$path")"
+            else
+              actual="$(curl --silent --show-error --output /tmp/creator-route-body.txt --write-out '%{http_code}' --request "$method" --header "Origin: $PREVIEW_URL" "$PREVIEW_URL$path")"
+            fi
+            if [[ "$actual" != "$expected" ]]; then
+              echo "$method $path expected HTTP $expected, got HTTP $actual"
+              cat /tmp/creator-route-body.txt
+              exit 1
+            fi
+          }
+          check_status 401 GET /api/creator/me
+          check_status 401 POST /api/creator/live/start '{}'
+          check_status 401 POST /api/creator/live/end '{}'
+          check_status 405 POST /api/creator/me '{}'
+          check_status 405 GET /api/creator/live/start
+          check_status 405 GET /api/creator/live/end
+          echo "Creator Live routes are dispatched and enforce authentication/method checks."
 
       - name: Report optional Stream verification status
         if: always() && steps.stream_api_check.outcome == 'failure'
