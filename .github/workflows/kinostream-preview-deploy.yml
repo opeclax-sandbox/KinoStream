@@ -183,15 +183,15 @@ jobs:
       - name: Verify Worker catalog and playback proxy
         run: |
           set -euo pipefail
-          CATALOG_STATUS="$(curl --silent --show-error --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog")"
+          CATALOG_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-catalog-headers.txt --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog")"
           echo "Worker catalog HTTP status: $CATALOG_STATUS"
-          if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/worker-catalog.json; exit 1; fi
+          if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/worker-catalog-headers.txt; cat /tmp/worker-catalog.json; exit 1; fi
           jq -e '.items | type == "array"' /tmp/worker-catalog.json >/dev/null
           SOURCE_ID="$(jq -r '.items[0].id // empty' /tmp/worker-catalog.json)"
           if [[ -z "$SOURCE_ID" ]]; then echo "Worker catalog contains no source IDs."; exit 1; fi
-          PLAYBACK_STATUS="$(curl --silent --show-error --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
+          PLAYBACK_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-playback-headers.txt --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
           echo "Worker playback HTTP status: $PLAYBACK_STATUS"
-          if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback.json; exit 1; fi
+          if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback-headers.txt; cat /tmp/worker-playback.json; exit 1; fi
           jq -e 'type == "object" and (.stream_url | type == "string")' /tmp/worker-playback.json >/dev/null
           echo "Worker catalog and playback proxy verified."
 
