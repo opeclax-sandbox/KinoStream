@@ -41,6 +41,7 @@ jobs:
 
     - name: Skip Datadog Synthetic tests when credentials are absent
       if: ${{ env.DD_API_KEY == '' || env.DD_APP_KEY == '' }}
-      run: echo 'Datadog Synthetic tests skipped: DD_API_KEY and/or DD_APP_KEY are not configured.'
+      run: |
+        echo 'Datadog Synthetic tests skipped: DD_API_KEY and/or DD_APP_KEY are not configured.'
 
 
