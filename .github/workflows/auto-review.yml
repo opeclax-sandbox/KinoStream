@@ -9,7 +9,10 @@ permissions:
   pull-requests: write
 
 jobs:
+  # Disabled: the configured coderabbitai/ai-pr-reviewer action cannot be resolved.
+  # The repository's CodeRabbit GitHub App remains the active PR review integration.
   ai-review:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
