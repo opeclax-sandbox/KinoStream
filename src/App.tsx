@@ -125,7 +125,10 @@ export default function App() {
   const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
   const [telegramVodItems, setTelegramVodItems] = useState<MediaItem[]>([]);
   const [telegramLiveItems, setTelegramLiveItems] = useState<MediaItem[]>([]);
-  const apiBase = (import.meta.env?.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
+  // Same-origin by default: the Preview Worker proxies /api/video-catalog and
+  // /api/video-sources/:id/playback upstream, so no workers.dev hostname ships
+  // in the bundle. Override only for a standalone build against another API.
+  const apiBase = (import.meta.env?.VITE_HGXXX_API_BASE || '').replace(/\/$/, '');
   const [jsonNotice, setJsonNotice] = useState<{
     type: 'success' | 'error';
     message: string;
