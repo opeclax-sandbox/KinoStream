@@ -377,7 +377,7 @@ export default {
   if(url.pathname==="/api/session/logout")return request.method==="POST"?adminLogout(context):methodNotAllowed();
   if(url.pathname==="/api/admin/video-sources"||url.pathname.startsWith("/api/admin/video-sources/"))return proxyAdminSources(context);
   if(url.pathname==="/api/admin/videos")return request.method==="GET"?listAdminVideos(context):methodNotAllowed();
-  const streamStatusMatch=url.pathname.match(/^\\/api\\/admin\\/stream\\/([^/]+)\\/status$/);
+  const streamStatusMatch=url.pathname.match(new RegExp("^/api/admin/stream/([^/]+)/status$"));
   if(streamStatusMatch){
     if(request.method!=="GET")return methodNotAllowed();
     let uid:string;
