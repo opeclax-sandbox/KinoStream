@@ -1,4 +1,5 @@
 import {proxyAdminSources} from "./functions/_lib/adminSourcesProxy";
+import {onRequestPost as createStreamDirectUpload} from "./functions/api/admin/stream/direct-upload";
 import type {Env} from "./functions/_lib/session";
 import {onRequestGet as getSession} from "./functions/api/session";
 import {onRequestPost as adminLogin} from "./functions/api/session/login";
@@ -375,6 +376,7 @@ export default {
   if(url.pathname==="/api/session/logout")return request.method==="POST"?adminLogout(context):methodNotAllowed();
   if(url.pathname==="/api/admin/video-sources"||url.pathname.startsWith("/api/admin/video-sources/"))return proxyAdminSources(context);
   if(url.pathname==="/api/admin/videos")return request.method==="GET"?listAdminVideos(context):methodNotAllowed();
+  if(url.pathname==="/api/admin/stream/direct-upload")return request.method==="POST"?createStreamDirectUpload(context):methodNotAllowed();
   const statusMatch=url.pathname.match(/^\/api\/admin\/videos\/([^/]+)\/status$/);
   if(statusMatch){if(request.method!=="PATCH")return methodNotAllowed();let id:string;try{id=decodeURIComponent(statusMatch[1]);}catch{return json({error:"invalid_id"},400);}return updateAdminVideoStatus({...context,params:{id}});}
   if(url.pathname==="/api/platform/status")return request.method==="GET"?platformStatus(env):methodNotAllowed();
