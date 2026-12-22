@@ -97,6 +97,10 @@ export default function AdminApp() {
     return [];
   });
 
+  const [vodFile, setVodFile] = useState<File | null>(null);
+  const [vodTitle, setVodTitle] = useState('');
+  const [vodUploading, setVodUploading] = useState(false);
+  const [vodProgress, setVodProgress] = useState(0);
   const [directUrl, setDirectUrl] = useState('');
   const [directTitle, setDirectTitle] = useState('');
   const [directCategory, setDirectCategory] = useState<Exclude<MediaCategory, 'all'>>('cinema');
@@ -199,6 +203,57 @@ export default function AdminApp() {
         .includes(q);
     });
   }, [sources, filterTab, searchQuery]);
+
+  const handleUploadVodFile = async () => {
+    if (!vodFile || !isApiConnected || vodUploading) return;
+    if (!/^video\/(mp4|quicktime|webm|x-matroska)$/.test(vodFile.type) && !/\.(mp4|mov|webm|mkv)$/i.test(vodFile.name)) {
+      setNotice({type:'error',message:'Chỉ chấp nhận MP4, MOV, WebM hoặc MKV.'}); return;
+    }
+    if (vodFile.size > 2 * 1024 * 1024 * 1024) {
+      setNotice({type:'error',message:'Tệp vượt giới hạn 2 GB.'}); return;
+    }
+    setVodUploading(true); setVodProgress(0);
+    try {
+      const title = vodTitle.trim() || vodFile.name.replace(/\.[^.]+$/,'');
+      const session = await apiRequest('/api/admin/stream/direct-upload', {
+        method:'POST', body:JSON.stringify({filename:vodFile.name,fileSize:vodFile.size,fileType:vodFile.type}),
+      });
+      const endpoint = String(session.uploadURL || '');
+      if (!/^https:\/\//i.test(endpoint)) throw new Error('Cloudflare không trả về URL tải hợp lệ.');
+      const metadata = 'name ' + btoa(unescape(encodeURIComponent(title))) + ',filetype ' + btoa(vodFile.type || 'video/mp4');
+      const created = await fetch(endpoint, {method:'POST',headers:{
+        'Tus-Resumable':'1.0.0','Upload-Length':String(vodFile.size),'Upload-Metadata':metadata,
+      }});
+      if (!created.ok) throw new Error('Không tạo được phiên TUS ('+created.status+').');
+      const location = created.headers.get('Location');
+      if (!location) throw new Error('Cloudflare không trả về địa chỉ TUS.');
+      const uploadUrl = new URL(location, endpoint).toString();
+      let offset = 0;
+      const chunkSize = 8 * 1024 * 1024;
+      while (offset < vodFile.size) {
+        const chunk = vodFile.slice(offset, Math.min(offset + chunkSize, vodFile.size));
+        const response = await fetch(uploadUrl,{method:'PATCH',headers:{
+          'Tus-Resumable':'1.0.0','Upload-Offset':String(offset),'Content-Type':'application/offset+octet-stream',
+        },body:chunk});
+        if (!response.ok) throw new Error('Tải video lỗi tại '+Math.round(offset/vodFile.size*100)+'% (HTTP '+response.status+').');
+        const next = Number(response.headers.get('Upload-Offset'));
+        if (!Number.isSafeInteger(next) || next <= offset) throw new Error('Cloudflare trả offset TUS không hợp lệ.');
+        offset = next; setVodProgress(Math.min(100,Math.round(offset/vodFile.size*100)));
+      }
+      const uid = String(session.uid || '');
+      if (!uid) throw new Error('Thiếu Cloudflare Stream UID sau khi tải.');
+      const streamUrl = 'https://videodelivery.net/' + encodeURIComponent(uid) + '/manifest/video.m3u8';
+      const imported = await apiRequest('/api/admin/video-sources/import',{method:'POST',body:JSON.stringify({
+        provider:'cloudflare_stream',records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'hidden',rights_status:'pending_review'}}],
+      })});
+      if (!imported.source_ids?.[0]) throw new Error('Video đã tải lên Stream nhưng HGXXX không trả ID catalog; giữ trạng thái chưa xuất bản.');
+      await reloadSources();
+      setVodFile(null); setVodTitle('');
+      setNotice({type:'success',message:'Đã tải video lên Cloudflare Stream và thêm vào hàng chờ duyệt. UID: '+uid+'. Video chưa công khai.'});
+    } catch(error) {
+      setNotice({type:'error',message:error instanceof Error?error.message:'Không thể tải video lên Cloudflare Stream.'});
+    } finally { setVodUploading(false); }
+  };
 
   const handleAddDirectSource = async (targetStatus: AdminSourceStatus) => {
     const created = createDirectStreamSource({
@@ -528,6 +583,19 @@ export default function AdminApp() {
               </button>
             </div>
           )}
+
+          <section aria-label="Tải video lên Cloudflare Stream" className="vercel-gloss rounded-none border border-white/[0.15] p-4 space-y-3">
+            <div>
+              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2"><Upload className="h-4 w-4"/>Tải video MP4 lên Cloudflare Stream</h2>
+              <p className="mt-1 text-[11px] text-zinc-400">Tải theo từng phần TUS trực tiếp từ trình duyệt. Video mới sẽ ở trạng thái chờ duyệt, chưa công khai.</p>
+            </div>
+            <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mkv" disabled={!isApiConnected||vodUploading} onChange={e=>setVodFile(e.target.files?.[0]||null)} className="block w-full text-xs text-zinc-300 file:mr-3 file:min-h-10 file:border file:border-white/20 file:bg-black file:px-3 file:text-xs file:text-white"/>
+            {vodFile && <p className="text-[11px] text-zinc-400">{vodFile.name} · {(vodFile.size/1024/1024).toFixed(1)} MB</p>}
+            <input value={vodTitle} onChange={e=>setVodTitle(e.target.value)} placeholder="Tiêu đề video (không bắt buộc)" className="min-h-[42px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-sm text-white"/>
+            {vodUploading && <div className="h-1.5 w-full bg-zinc-800"><div className="h-full bg-white transition-all" style={{width:vodProgress+'%'}}/></div>}
+            {vodUploading && <p className="text-[11px] text-zinc-400">Đang tải: {vodProgress}%</p>}
+            <button type="button" disabled={!isApiConnected||!vodFile||vodUploading} onClick={()=>void handleUploadVodFile()} className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-white bg-white px-4 text-xs font-semibold text-black disabled:opacity-40"><Upload className="h-4 w-4"/>{vodUploading?'Đang tải video…':'Tải video lên và đưa vào hàng chờ'}</button>
+          </section>
 
           {/* Direct Stream URL Player & Publisher */}
           <section
