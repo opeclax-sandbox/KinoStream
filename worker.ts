@@ -349,7 +349,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
     const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{
       method:"GET",
       redirect:"error",
-      headers:{accept:"application/json"},
+      headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
     });
     if(!upstream.ok)return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},upstream.status===404?404:502);
     return new Response(upstream.body,{
