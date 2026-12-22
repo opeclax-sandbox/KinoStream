@@ -351,7 +351,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       redirect:"error",
       headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
     });
-    if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},upstream.status===404?404:502);}
+    if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return new Response(JSON.stringify({error:isCatalog?"catalog_unavailable":"playback_unavailable"}),{status:upstream.status===404?404:502,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-kino-upstream-status":String(upstream.status)}});}
     return new Response(upstream.body,{
       status:200,
       headers:{
@@ -361,8 +361,8 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       },
     });
   }catch(error){
-    console.error("KinoStream upstream API request failed",{errorName:error instanceof Error?error.name:"UnknownError",errorMessage:error instanceof Error?error.message:String(error),path:upstreamPath});
-    return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},502);
+    console.error("KinoStream upstream API request failed",error);
+    return new Response(JSON.stringify({error:isCatalog?"catalog_unavailable":"playback_unavailable"}),{status:502,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-kino-proxy-failure":"fetch_exception"}});
   }
 }
 export default {
