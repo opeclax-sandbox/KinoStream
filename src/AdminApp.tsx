@@ -251,6 +251,7 @@ export default function AdminApp() {
       if (!imported.source_ids?.[0]) throw new Error('Video đã tải lên Stream nhưng HGXXX không trả ID catalog; giữ trạng thái chưa xuất bản.');
       await reloadSources();
       setVodProcessingStatus('Đã tải lên. Đang chờ Cloudflare Stream mã hóa…');
+      let processingNoticeType: 'success' | 'error' = 'success';
       let processingMessage = 'Video đã tải lên và đang chờ xử lý trên Cloudflare Stream. Video vẫn ở trạng thái ẩn / chờ duyệt.';
       try {
         for (let attempt = 0; attempt < 60; attempt += 1) {
@@ -263,6 +264,7 @@ export default function AdminApp() {
               : 'Cloudflare Stream đang xử lý: ' + state + (percent === null ? '' : ' · ' + Math.round(percent) + '%'),
           );
           if (state === 'error') {
+            processingNoticeType = 'error';
             processingMessage = 'Cloudflare Stream không xử lý được video (' + (status.errorReasonCode || 'processing_error') + '). Video vẫn ẩn, chưa được xuất bản.';
             break;
           }
@@ -282,7 +284,7 @@ export default function AdminApp() {
       }
       await reloadSources();
       setVodFile(null); setVodTitle('');
-      setNotice({type:'success',message:processingMessage+' UID: '+uid+'.'});
+      setNotice({type:processingNoticeType,message:processingMessage+' UID: '+uid+'.'});
     } catch(error) {
       setNotice({type:'error',message:error instanceof Error?error.message:'Không thể tải video lên Cloudflare Stream.'});
     } finally { setVodUploading(false); setVodProcessingStatus(''); }
