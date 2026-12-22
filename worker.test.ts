@@ -501,6 +501,41 @@ function fixtures(t: TestContext): Parameters<typeof worker.fetch>[1] & {DB: Ret
   return {...config, DB: database(t)};
 }
 
+test('public catalog and playback proxy upstream without shipping a hostname or token', async (t) => {
+  const env = fixtures(t);
+  const upstream = t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
+    assert.equal(url.origin, env.AI_BOT_API_BASE);
+    assert.equal(options.method, 'GET');
+    assert.equal(options.redirect, 'error');
+    assert.equal(new Headers(options.headers).get('authorization'), null);
+    return Response.json({items: [], path: url.pathname});
+  });
+  const request = (path: string, options?: RequestInit) => worker.fetch(new Request(origin + path, options), env);
+
+  const catalog = await request('/api/video-catalog');
+  assert.equal(catalog.status, 200);
+  assert.equal(catalog.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await catalog.json(), {items: [], path: '/api/video-catalog'});
+
+  const playback = await request('/api/video-sources/source-1/playback');
+  assert.equal(playback.status, 200);
+  assert.deepEqual(await playback.json(), {items: [], path: '/api/video-sources/source-1/playback'});
+  assert.equal(upstream.mock.callCount(), 2);
+
+  assert.equal((await request('/api/video-sources/%2E%2E%2Fsecret/playback')).status, 400);
+  assert.equal((await request('/api/video-catalog', {method: 'POST'})).status, 405);
+  assert.equal(upstream.mock.callCount(), 2);
+});
+
+test('public catalog proxy degrades to 503 when the upstream base is not configured', async (t) => {
+  const env = {...fixtures(t), AI_BOT_API_BASE: ''};
+  const upstream = t.mock.method(globalThis, 'fetch', async () => assert.fail('upstream must not be called'));
+  const response = await worker.fetch(new Request(origin + '/api/video-catalog'), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {error: 'catalog_upstream_not_configured'});
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
 const adminPath = '/api/admin/video-sources';
 const config = {
   KINOSTREAM_ADMIN_PASSWORD: 'fixture-only-password',
