@@ -362,7 +362,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
     });
   }catch(error){
     const errorName=error instanceof Error?error.name:"UnknownError";
-    const errorMessage=(error instanceof Error?error.message:"Unknown error").replace(/https?:\\/\\/[^\\s]+/g,"<upstream-url>").replace(/[\\r\\n]/g," ").slice(0,160);
+    const errorMessage=(error instanceof Error?error.message:"Unknown error").replace(new RegExp("https?://[^ ]+","g"),"<upstream-url>").split(String.fromCharCode(10)).join(" ").split(String.fromCharCode(13)).join(" ").slice(0,160);
     console.error("KinoStream upstream API request failed",{errorName,errorMessage,path:upstreamPath});
     return new Response(JSON.stringify({error:isCatalog?"catalog_unavailable":"playback_unavailable"}),{status:502,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-kino-proxy-failure":"fetch_exception","x-kino-proxy-error":errorName+":"+errorMessage}});
   }
