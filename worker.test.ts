@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {database} from './worker.test-fixtures';
 import test, {type TestContext} from 'node:test';
 import worker from './worker';
+import {issueSession} from './functions/_lib/session';
 
 const origin = 'https://preview.example.test';
 const email = 'member@example.test';
@@ -535,6 +536,23 @@ test('public catalog proxy degrades to 503 when the upstream base is not configu
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), {error: 'catalog_upstream_not_configured'});
   assert.equal(upstream.mock.callCount(), 0);
+});
+
+test('admin Stream status endpoint validates UID and requires Stream configuration', async (t) => {
+  const env = fixtures(t);
+  const token = await issueSession(env);
+  const cookie = '__Host-kinostream_admin=' + token;
+  const malformed = await worker.fetch(new Request(origin + '/api/admin/stream/not-a-uid/status', {
+    headers: {Cookie: cookie},
+  }), env);
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), {error: 'invalid_stream_uid'});
+
+  const missingConfig = await worker.fetch(new Request(origin + '/api/admin/stream/abcdef0123456789abcdef0123456789/status', {
+    headers: {Cookie: cookie},
+  }), env);
+  assert.equal(missingConfig.status, 503);
+  assert.deepEqual(await missingConfig.json(), {error: 'stream_provider_not_configured'});
 });
 
 const adminPath = '/api/admin/video-sources';
