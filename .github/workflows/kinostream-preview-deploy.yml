@@ -140,7 +140,7 @@ jobs:
             jq -r '.errors[]?.message // empty' "$RESPONSE_FILE" | head -n 3
             exit 1
           fi
-          LIVE_INPUT_COUNT="$(jq '.result.liveInputs | length' "$RESPONSE_FILE")"
+          LIVE_INPUT_COUNT="$(jq '.result | length' "$RESPONSE_FILE")"
           echo "Cloudflare Stream read-only API check passed; visible live inputs: $LIVE_INPUT_COUNT"
 
       - name: Verify Preview API routes
@@ -163,22 +163,43 @@ jobs:
           fi
           echo "Preview static page, D1 schema, session and public API routes verified: $PREVIEW_URL"
 
-      - name: Verify catalog, playback proxy and Creator Live route dispatch
+      - name: Verify upstream catalog and playback API
+        env:
+          AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
         run: |
           set -euo pipefail
-          CATALOG_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/video-catalog")"
-          printf '%s' "$CATALOG_RESPONSE" | jq -e '.items | type == "array"' >/dev/null
-          SOURCE_ID="$(printf '%s' "$CATALOG_RESPONSE" | jq -r '.items[0].id // empty')"
-          if [[ -z "$SOURCE_ID" ]]; then
-            echo "The catalog proxy returned no source IDs; playback cannot be smoke-tested."
-            exit 1
-          fi
-          PLAYBACK_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
-          printf '%s' "$PLAYBACK_RESPONSE" | jq -e 'type == "object"' >/dev/null
-          echo "Catalog and playback proxy returned valid JSON."
+          API_BASE="${AI_BOT_API_BASE%/}"
+          CATALOG_STATUS="$(curl --silent --show-error --output /tmp/upstream-catalog.json --write-out '%{http_code}' "$API_BASE/api/video-catalog")"
+          echo "Upstream catalog HTTP status: $CATALOG_STATUS"
+          if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/upstream-catalog.json; exit 1; fi
+          SOURCE_ID="$(jq -r '.items[0].id // empty' /tmp/upstream-catalog.json)"
+          if [[ -z "$SOURCE_ID" ]]; then echo "Upstream catalog contains no playable source IDs."; exit 1; fi
+          PLAYBACK_STATUS="$(curl --silent --show-error --output /tmp/upstream-playback.json --write-out '%{http_code}' "$API_BASE/api/video-sources/$SOURCE_ID/playback")"
+          echo "Upstream playback HTTP status: $PLAYBACK_STATUS"
+          if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/upstream-playback.json; exit 1; fi
+          jq -e 'type == "object" and (.stream_url | type == "string")' /tmp/upstream-playback.json >/dev/null
+          echo "Upstream catalog and playback contract verified."
 
+      - name: Verify Worker catalog and playback proxy
+        run: |
+          set -euo pipefail
+          CATALOG_STATUS="$(curl --silent --show-error --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog")"
+          echo "Worker catalog HTTP status: $CATALOG_STATUS"
+          if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/worker-catalog.json; exit 1; fi
+          jq -e '.items | type == "array"' /tmp/worker-catalog.json >/dev/null
+          SOURCE_ID="$(jq -r '.items[0].id // empty' /tmp/worker-catalog.json)"
+          if [[ -z "$SOURCE_ID" ]]; then echo "Worker catalog contains no source IDs."; exit 1; fi
+          PLAYBACK_STATUS="$(curl --silent --show-error --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
+          echo "Worker playback HTTP status: $PLAYBACK_STATUS"
+          if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback.json; exit 1; fi
+          jq -e 'type == "object" and (.stream_url | type == "string")' /tmp/worker-playback.json >/dev/null
+          echo "Worker catalog and playback proxy verified."
+
+      - name: Verify Creator Live route dispatch and guards
+        run: |
+          set -euo pipefail
           check_status() {
-            local expected="$1" method="$2" path="$3" body="\${4:-}"
+            local expected="$1" method="$2" path="$3" body="${4:-}"
             local actual
             if [[ -n "$body" ]]; then
               actual="$(curl --silent --show-error --output /tmp/creator-route-body.txt --write-out '%{http_code}' --request "$method" --header "Origin: $PREVIEW_URL" --header "Content-Type: application/json" --data "$body" "$PREVIEW_URL$path")"
@@ -197,7 +218,7 @@ jobs:
           check_status 405 POST /api/creator/me '{}'
           check_status 405 GET /api/creator/live/start
           check_status 405 GET /api/creator/live/end
-          echo "Creator Live routes are dispatched and enforce authentication/method checks."
+          echo "Creator Live route dispatch and authentication/method guards verified."
 
       - name: Report optional Stream verification status
         if: always() && steps.stream_api_check.outcome == 'failure'
