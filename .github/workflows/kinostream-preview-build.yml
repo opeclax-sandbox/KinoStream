@@ -81,19 +81,19 @@ jobs:
             fail=1
           fi
 
-          WORKER_CATALOG_STATUS="$(curl --silent --show-error --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog" || true)"
+          WORKER_CATALOG_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-catalog-headers.txt --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog" || true)"
           echo "Worker catalog HTTP: $WORKER_CATALOG_STATUS"
           WORKER_ID=""
           if [[ "$WORKER_CATALOG_STATUS" == "200" ]]; then
             WORKER_ID="$(jq -r '.items[0].id // empty' /tmp/worker-catalog.json)"
           else
-            cat /tmp/worker-catalog.json || true
+            cat /tmp/worker-catalog-headers.txt || true; cat /tmp/worker-catalog.json || true
             fail=1
           fi
           if [[ -n "$WORKER_ID" ]]; then
-            WORKER_PLAYBACK_STATUS="$(curl --silent --show-error --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$WORKER_ID/playback" || true)"
+            WORKER_PLAYBACK_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-playback-headers.txt --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$WORKER_ID/playback" || true)"
             echo "Worker playback HTTP: $WORKER_PLAYBACK_STATUS"
-            if [[ "$WORKER_PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback.json || true; fail=1; fi
+            if [[ "$WORKER_PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback-headers.txt || true; cat /tmp/worker-playback.json || true; fail=1; fi
           else
             echo "Worker catalog returned no source ID."
             fail=1
