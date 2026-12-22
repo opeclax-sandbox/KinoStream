@@ -102,6 +102,7 @@ export default function AdminApp() {
   const [vodTitle, setVodTitle] = useState('');
   const [vodUploading, setVodUploading] = useState(false);
   const [vodProgress, setVodProgress] = useState(0);
+  const [vodProcessingStatus, setVodProcessingStatus] = useState('');
   const [directUrl, setDirectUrl] = useState('');
   const [directTitle, setDirectTitle] = useState('');
   const [directCategory, setDirectCategory] = useState<Exclude<MediaCategory, 'all'>>('cinema');
@@ -249,11 +250,42 @@ export default function AdminApp() {
       })});
       if (!imported.source_ids?.[0]) throw new Error('Video đã tải lên Stream nhưng HGXXX không trả ID catalog; giữ trạng thái chưa xuất bản.');
       await reloadSources();
+      setVodProcessingStatus('Đã tải lên. Đang chờ Cloudflare Stream mã hóa…');
+      let processingMessage = 'Video đã tải lên và đang chờ xử lý trên Cloudflare Stream. Video vẫn ở trạng thái ẩn / chờ duyệt.';
+      try {
+        for (let attempt = 0; attempt < 60; attempt += 1) {
+          const status = await apiRequest('/api/admin/stream/' + encodeURIComponent(uid) + '/status');
+          const percent = typeof status.pctComplete === 'number' ? status.pctComplete : null;
+          const state = typeof status.state === 'string' ? status.state : 'unknown';
+          setVodProcessingStatus(
+            state === 'ready'
+              ? 'Cloudflare Stream đã mã hóa xong.'
+              : 'Cloudflare Stream đang xử lý: ' + state + (percent === null ? '' : ' · ' + Math.round(percent) + '%'),
+          );
+          if (state === 'error') {
+            processingMessage = 'Cloudflare Stream không xử lý được video (' + (status.errorReasonCode || 'processing_error') + '). Video vẫn ẩn, chưa được xuất bản.';
+            break;
+          }
+          if (status.readyForPublication === true) {
+            processingMessage = 'Video đã tải và mã hóa hoàn tất. Video đang ở hàng chờ duyệt; cần xác minh quyền phân phối, độ tuổi và sự đồng ý trước khi công khai.';
+            break;
+          }
+          if (attempt === 59) {
+            processingMessage = 'Video đã tải lên và được thêm vào hàng chờ, nhưng Cloudflare vẫn đang xử lý. Video chưa công khai; kiểm tra lại trạng thái trước khi duyệt.';
+          } else {
+            await new Promise(resolve => window.setTimeout(resolve, 5000));
+          }
+        }
+      } catch (statusError) {
+        processingMessage = 'Video đã tải lên và được thêm vào hàng chờ nhưng chưa xác minh được trạng thái xử lý. Video vẫn ẩn, chưa công khai. ' +
+          (statusError instanceof Error ? statusError.message : '');
+      }
+      await reloadSources();
       setVodFile(null); setVodTitle('');
-      setNotice({type:'success',message:'Đã tải video lên Cloudflare Stream và thêm vào hàng chờ duyệt. UID: '+uid+'. Video chưa công khai.'});
+      setNotice({type:'success',message:processingMessage+' UID: '+uid+'.'});
     } catch(error) {
       setNotice({type:'error',message:error instanceof Error?error.message:'Không thể tải video lên Cloudflare Stream.'});
-    } finally { setVodUploading(false); }
+    } finally { setVodUploading(false); setVodProcessingStatus(''); }
   };
 
   const handleAddDirectSource = async (targetStatus: AdminSourceStatus) => {
@@ -594,8 +626,8 @@ export default function AdminApp() {
             {vodFile && <p className="text-[11px] text-zinc-400">{vodFile.name} · {(vodFile.size/1024/1024).toFixed(1)} MB</p>}
             <input value={vodTitle} onChange={e=>setVodTitle(e.target.value)} placeholder="Tiêu đề video (không bắt buộc)" className="min-h-[42px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-sm text-white"/>
             {vodUploading && <div className="h-1.5 w-full bg-zinc-800"><div className="h-full bg-white transition-all" style={{width:vodProgress+'%'}}/></div>}
-            {vodUploading && <p className="text-[11px] text-zinc-400">Đang tải: {vodProgress}%</p>}
-            <button type="button" disabled={!isApiConnected||!vodFile||vodUploading} onClick={()=>void handleUploadVodFile()} className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-white bg-white px-4 text-xs font-semibold text-black disabled:opacity-40"><Upload className="h-4 w-4"/>{vodUploading?'Đang tải video…':'Tải video lên và đưa vào hàng chờ'}</button>
+            {vodUploading && <p className="text-[11px] text-zinc-400">{vodProcessingStatus || ('Đang tải lên: ' + vodProgress + '%')}</p>}
+            <button type="button" disabled={!isApiConnected||!vodFile||vodUploading} onClick={()=>void handleUploadVodFile()} className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-white bg-white px-4 text-xs font-semibold text-black disabled:opacity-40"><Upload className="h-4 w-4"/>{vodUploading?(vodProcessingStatus?'Đang xử lý video…':'Đang tải video…'):'Tải video trực tiếp lên Stream'}</button>
           </section>
 
           {/* Direct Stream URL Player & Publisher */}
