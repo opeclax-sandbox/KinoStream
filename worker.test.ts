@@ -507,6 +507,7 @@ test('public catalog and playback proxy upstream without shipping a hostname or 
     assert.equal(url.origin, env.AI_BOT_API_BASE);
     assert.equal(options.method, 'GET');
     assert.equal(options.redirect, 'error');
+    assert.equal(new Headers(options.headers).get('user-agent'), 'KinoStream-Worker/1.0');
     assert.equal(new Headers(options.headers).get('authorization'), null);
     return Response.json({items: [], path: url.pathname});
   });
