@@ -51,6 +51,74 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run Worker unit and Preview tests
         run: npm run test:worker
+
+      - name: Smoke-test deployed Worker Preview APIs
+        env:
+          AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          PREVIEW_URL: https://kinostream-preview.sexxx.workers.dev
+        run: |
+          set -euo pipefail
+          fail=0
+          API_BASE="${AI_BOT_API_BASE%/}"
+
+          UPSTREAM_CATALOG_STATUS="$(curl --silent --show-error --output /tmp/upstream-catalog.json --write-out '%{http_code}' "$API_BASE/api/video-catalog" || true)"
+          echo "Upstream catalog HTTP: $UPSTREAM_CATALOG_STATUS"
+          UPSTREAM_ID=""
+          if [[ "$UPSTREAM_CATALOG_STATUS" == "200" ]]; then
+            UPSTREAM_ID="$(jq -r '.items[0].id // empty' /tmp/upstream-catalog.json)"
+          else
+            cat /tmp/upstream-catalog.json || true
+            fail=1
+          fi
+          if [[ -n "$UPSTREAM_ID" ]]; then
+            UPSTREAM_PLAYBACK_STATUS="$(curl --silent --show-error --output /tmp/upstream-playback.json --write-out '%{http_code}' "$API_BASE/api/video-sources/$UPSTREAM_ID/playback" || true)"
+            echo "Upstream playback HTTP: $UPSTREAM_PLAYBACK_STATUS"
+            if [[ "$UPSTREAM_PLAYBACK_STATUS" != "200" ]]; then cat /tmp/upstream-playback.json || true; fail=1; fi
+          else
+            echo "Upstream catalog returned no source ID."
+            fail=1
+          fi
+
+          WORKER_CATALOG_STATUS="$(curl --silent --show-error --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog" || true)"
+          echo "Worker catalog HTTP: $WORKER_CATALOG_STATUS"
+          WORKER_ID=""
+          if [[ "$WORKER_CATALOG_STATUS" == "200" ]]; then
+            WORKER_ID="$(jq -r '.items[0].id // empty' /tmp/worker-catalog.json)"
+          else
+            cat /tmp/worker-catalog.json || true
+            fail=1
+          fi
+          if [[ -n "$WORKER_ID" ]]; then
+            WORKER_PLAYBACK_STATUS="$(curl --silent --show-error --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$WORKER_ID/playback" || true)"
+            echo "Worker playback HTTP: $WORKER_PLAYBACK_STATUS"
+            if [[ "$WORKER_PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback.json || true; fail=1; fi
+          else
+            echo "Worker catalog returned no source ID."
+            fail=1
+          fi
+
+          check_status() {
+            local expected="$1" method="$2" path="$3" body="${4:-}"
+            local actual
+            if [[ -n "$body" ]]; then
+              actual="$(curl --silent --show-error --output /tmp/creator-route-body.txt --write-out '%{http_code}' --request "$method" --header "Origin: $PREVIEW_URL" --header "Content-Type: application/json" --data "$body" "$PREVIEW_URL$path" || true)"
+            else
+              actual="$(curl --silent --show-error --output /tmp/creator-route-body.txt --write-out '%{http_code}' --request "$method" --header "Origin: $PREVIEW_URL" "$PREVIEW_URL$path" || true)"
+            fi
+            echo "$method $path HTTP: $actual"
+            if [[ "$actual" != "$expected" ]]; then
+              cat /tmp/creator-route-body.txt || true
+              fail=1
+            fi
+          }
+          check_status 401 GET /api/creator/me
+          check_status 401 POST /api/creator/live/start '{}'
+          check_status 401 POST /api/creator/live/end '{}'
+          check_status 405 POST /api/creator/me '{}'
+          check_status 405 GET /api/creator/live/start
+          check_status 405 GET /api/creator/live/end
+
+          exit "$fail"
       - name: Type-check
         run: npm run lint
       - name: Build Vite app
