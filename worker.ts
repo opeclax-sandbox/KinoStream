@@ -337,31 +337,38 @@ async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>
 async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Response>{
   const path=new URL(request.url).pathname;
   const isCatalog=path==="/api/video-catalog";
-  const playbackMatch=path.match(/^\/api\/video-sources\/([^/]+)\/playback$/);
+  const playbackMatch=path.match(/^\\/api\\/video-sources\\/([^/]+)\\/playback$/);
   if(!isCatalog&&!playbackMatch)return json({error:"not_found"},404);
-  if(!env.AI_BOT_API_BASE||!/^https:\/\//i.test(env.AI_BOT_API_BASE))return json({error:"catalog_upstream_not_configured"},503);
+  if(!env.AI_BOT_API_BASE||!/^https:\\/\\//i.test(env.AI_BOT_API_BASE))return json({error:"catalog_upstream_not_configured"},503);
   let upstreamPath="/api/video-catalog";
-  if(playbackMatch){
+  const headers:Record<string,string>={accept:"application/json","user-agent":"KinoStream-Worker/1.0"};
+  if(isCatalog){
+    if(!env.ADMIN_TOKEN)return json({error:"catalog_upstream_not_configured"},503);
+    upstreamPath="/api/admin/video-sources";
+    headers.authorization="Bearer "+env.ADMIN_TOKEN;
+  }else if(playbackMatch){
     let id:string;
     try{id=decodeURIComponent(playbackMatch[1]);}catch{return json({error:"invalid_id"},400);}
-    if(!id||id.length>256||/[/\\]/.test(id)||id==="."||id==="..")return json({error:"invalid_id"},400);
+    if(!id||id.length>256||/[/\\\\]/.test(id)||id==="."||id==="..")return json({error:"invalid_id"},400);
     upstreamPath="/api/video-sources/"+encodeURIComponent(id)+"/playback";
   }
   try{
-    const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{
-      method:"GET",
-      redirect:"error",
-      headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
-    });
+    const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{method:"GET",redirect:"error",headers});
     if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},upstream.status===404?404:502);}
-    return new Response(upstream.body,{
-      status:200,
-      headers:{
-        "content-type":"application/json; charset=utf-8",
-        "cache-control":"no-store",
-        "x-content-type-options":"nosniff",
-      },
-    });
+    if(!isCatalog)return new Response(upstream.body,{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+    const payload=await upstream.json() as {items?:Array<Record<string,unknown>>};
+    const items=Array.isArray(payload.items)?payload.items.flatMap((item)=>{
+      const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
+      if(status==="rejected"||status==="blocked"||status==="removed")return [];
+      const approved=status==="approved";
+      const pending=status==="pending"||status==="pending_review"||status==="processing"||status==="review";
+      if(!approved&&!pending)return [];
+      const id=typeof item.id==="string"?item.id:"";
+      const title=typeof item.title==="string"?item.title.trim():"";
+      if(!id||!title)return [];
+      return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider:typeof item.provider==="string"?item.provider:"video",stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:typeof item.thumbnail_url==="string"?item.thumbnail_url:null,status:approved?"approved":"pending",created_at:typeof item.created_at==="string"?item.created_at:null}];
+    }):[];
+    return json({items,total:items.length});
   }catch(error){
     const errorName=error instanceof Error?error.name:"UnknownError";
     const errorMessage=(error instanceof Error?error.message:"Unknown error").replace(new RegExp("https?://[^ ]+","g"),"<upstream-url>").split(String.fromCharCode(10)).join(" ").split(String.fromCharCode(13)).join(" ").slice(0,160);
