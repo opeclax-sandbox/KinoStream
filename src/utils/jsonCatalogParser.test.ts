@@ -84,3 +84,23 @@ test('parseCompliantJsonCatalog rejects missing approval, evidence and unknown c
   assert.equal(result.items.length, 0);
   assert.equal(result.skippedUnapproved, 3);
 });
+
+test('parseCompliantJsonCatalog blocks child sexual-safety signals before public catalog output', () => {
+  const result = parseCompliantJsonCatalog(JSON.stringify({items: [{
+    id: 'child-safety-review',
+    title: 'Documentary metadata',
+    description: 'Minor sexual exploitation allegation requiring urgent human review',
+    category: 'documentary',
+    rights_status: 'approved',
+    publication_status: 'published',
+    distribution_rights_verified: true,
+    age_verified: true,
+    consent_verified: true,
+    distribution_evidence_ref: 'test:license',
+    age_evidence_ref: 'test:age',
+    consent_evidence_ref: 'test:consent',
+    valid_until: '2099-12-31T23:59:59.000Z',
+  }]}));
+  assert.equal(result.items.length, 0);
+  assert.equal(result.skippedUnsafe, 1);
+});
