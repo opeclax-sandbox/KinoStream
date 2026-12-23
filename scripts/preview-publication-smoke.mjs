@@ -33,7 +33,7 @@ try {
   assert.ok(navCount > 0, 'Storefront should render its public navigation');
   const navigation = await page.locator('nav').first().innerText();
   assert.doesNotMatch(navigation, /Trực tiếp|Live/i, 'Public navigation must not expose the Live section');
-  assert.doesNotMatch(bodyText, /Telegram Live|Creator đang phát/, 'Public storefront must not render Live tiles');
+  assert.doesNotMatch(bodyText, /Live Premium|Telegram Live|Creator đang phát|Luồng video trực tiếp|Trực tiếp/i, 'Public storefront must not render Live labels or placeholders');
 
   const catalogResponse = await page.request.get(new URL('/api/video-catalog', baseUrl).toString());
   assert.equal(catalogResponse.status(), 200, 'Public catalog API should return HTTP 200');
