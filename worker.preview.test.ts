@@ -62,6 +62,54 @@ function preview(t: TestContext, options: {migrate?: boolean; stream?: boolean} 
   return {db, request, mutate, seedCreator};
 }
 
+test('public catalog and playback expose only explicitly approved sources', async (t) => {
+  const {request} = preview(t);
+  const upstreamCalls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    upstreamCalls.push(url.pathname);
+    if (url.pathname === '/api/video-catalog') {
+      return Response.json({items: [
+        {id: 'approved-1', title: 'Approved title', status: 'approved', thumbnail_url: 'https://cdn.example.test/approved.jpg'},
+        {id: 'pending-1', title: 'Pending title', status: 'pending_review', thumbnail_url: 'https://cdn.example.test/pending.jpg'},
+        {id: 'blocked-1', title: 'Blocked title', moderation_status: 'blocked', thumbnail_url: 'https://cdn.example.test/blocked.jpg'},
+        {id: 'unknown-1', title: 'Unknown status', thumbnail_url: 'https://cdn.example.test/unknown.jpg'},
+      ], total: 4});
+    }
+    if (url.pathname === '/api/video-sources/approved-1/playback') {
+      return Response.json({stream_url: 'https://playback.example.test/approved.m3u8'});
+    }
+    return Response.json({error: 'unexpected_source'}, {status: 404});
+  });
+
+  const catalog = await request('/api/video-catalog');
+  assert.equal(catalog.status, 200);
+  assert.equal(catalog.headers.get('cache-control'), 'no-store');
+  const data = await catalog.json();
+  assert.deepEqual(data.items.map((item: {id: string}) => item.id), ['approved-1']);
+  assert.equal(JSON.stringify(data).includes('pending.jpg'), false);
+  assert.equal(JSON.stringify(data).includes('Pending title'), false);
+  assert.equal(data.total, 4);
+
+  const pendingPlayback = await request('/api/video-sources/pending-1/playback');
+  await expectError(pendingPlayback, 404, 'source_not_approved');
+  assert.deepEqual(upstreamCalls, ['/api/video-catalog', '/api/video-catalog']);
+
+  const approvedPlayback = await request('/api/video-sources/approved-1/playback');
+  assert.equal(approvedPlayback.status, 200);
+  assert.equal((await approvedPlayback.json()).stream_url, 'https://playback.example.test/approved.m3u8');
+  assert.deepEqual(upstreamCalls, [
+    '/api/video-catalog', '/api/video-catalog',
+    '/api/video-catalog', '/api/video-sources/approved-1/playback',
+  ]);
+});
+
+test('public catalog fails closed when the upstream payload has no items array', async (t) => {
+  const {request} = preview(t);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({items: null}));
+  await expectError(await request('/api/video-catalog'), 502, 'catalog_unavailable');
+});
+
 async function expectError(response: Response, status: number, error: string) {
   assert.equal(response.status, status);
   assert.equal((await response.json()).error, error);
