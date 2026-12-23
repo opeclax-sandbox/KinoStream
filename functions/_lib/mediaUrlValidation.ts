@@ -24,6 +24,30 @@ function isPublicHttpUrl(value: string): URL | null {
   return url;
 }
 
+async function readPrefix(response: Response, maxBytes: number): Promise<Uint8Array> {
+  if (!response.body) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const part = await reader.read();
+      if (part.done) break;
+      const remaining = maxBytes - total;
+      const chunk = part.value.slice(0, remaining);
+      chunks.push(chunk);
+      total += chunk.length;
+      if (chunk.length < part.value.length) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length; }
+  return result;
+}
+
 function classify(url: URL): "hls" | "mp4" | "webm" | null {
   const path = url.pathname.toLowerCase();
   if (path.endsWith(".m3u8")) return "hls";
@@ -57,7 +81,8 @@ export async function validateMediaUrl(rawUrl: unknown): Promise<MediaProbeResul
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get("location");
       if (!location || hop === MAX_REDIRECTS) return {valid: false, error: "URL chuyển hướng quá nhiều lần hoặc thiếu đích chuyển hướng."};
-      const next = isPublicHttpUrl(new URL(location, current).toString());
+      let next: URL | null = null;
+      try { next = isPublicHttpUrl(new URL(location, current).toString()); } catch { /* Invalid redirect target. */ }
       if (!next) return {valid: false, error: "Đích chuyển hướng không phải URL HTTP(S) công khai hợp lệ."};
       current = next;
       continue;
@@ -87,7 +112,7 @@ export async function validateMediaUrl(rawUrl: unknown): Promise<MediaProbeResul
       if (!accepted.includes(contentType)) {
         return {valid: false, error: "Nguồn " + kind.toUpperCase() + " trả về MIME type không hợp lệ: " + (contentType || "không có MIME type") + "."};
       }
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const bytes = await readPrefix(response, 32);
       if (kind === "mp4") {
         const signature = new TextDecoder().decode(bytes.slice(4, 8));
         if (bytes.length < 12 || signature !== "ftyp") return {valid: false, error: "Nội dung phản hồi không có chữ ký tệp MP4 hợp lệ."};
