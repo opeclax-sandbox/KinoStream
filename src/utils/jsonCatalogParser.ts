@@ -26,6 +26,16 @@ const CATEGORY_LABELS: Record<Exclude<MediaCategory, 'all'>, string> = {
 const BLOCKED_TERMS_PATTERN =
   /(\bporn\b|\bxxx\b|\bnsfw\b|\bhentai\b|\bincest\b|\brape\b|迷奸|强奸|乱伦|色情|成人片|无码|偷拍|中出)/i;
 
+const MINOR_CONTEXT_PATTERN = /\b(minor|underage|child|children|teen|teenager|adolescent)\b|trẻ\s*em|thiếu\s*niên|vị\s*thành\s*niên|chưa\s*đủ\s*tuổi/i;
+const SEXUAL_CONTEXT_PATTERN = /\b(sexual|sex|nude|nudity|porn|erotic|explicit|exploitation|abuse)\b|khiêu\s*dâm|tình\s*dục|khỏa\s*thân|gợi\s*dục|xâm\s*hại|bóc\s*lột/i;
+
+function hasChildSexualSafetySignal(entry: Record<string, unknown>, text: string): boolean {
+  const moderation = String(entry.moderation_status ?? entry.safety_classification ?? '').toUpperCase();
+  if (moderation === 'BLOCKED_18+' || moderation === 'CHILD_SEXUAL_EXPLOITATION') return true;
+  if (entry.minor_involved === true && (entry.sexual_content === true || entry.explicit_content === true)) return true;
+  return MINOR_CONTEXT_PATTERN.test(text) && SEXUAL_CONTEXT_PATTERN.test(text);
+}
+
 function normalizeCategory(raw: unknown): Exclude<MediaCategory, 'all'> {
   if (typeof raw === 'string') {
     const lower = raw.trim().toLowerCase();
