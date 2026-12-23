@@ -145,6 +145,8 @@ export default function App() {
 
   const [liveChannels, setLiveChannels] = useState<M3uChannel[]>([]);
   const [publicCreators, setPublicCreators] = useState<PublicCreator[]>([]);
+  const [creatorQuery, setCreatorQuery] = useState('');
+  const [creatorQuery, setCreatorQuery] = useState('');
   const [publicLiveRooms, setPublicLiveRooms] = useState<PublicLiveRoom[]>([]);
   const [creatorConsole, setCreatorConsole] = useState<CreatorConsole | null>(null);
   const [creatorTitle, setCreatorTitle] = useState('Buổi phát trực tiếp');
