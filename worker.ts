@@ -375,17 +375,19 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
   const playbackMatch=path.match(/^\/api\/video-sources\/([^/]+)\/playback$/);
   if(!isCatalog&&!playbackMatch)return json({error:"not_found"},404);
   if(!env.AI_BOT_API_BASE||!/^https:\/\//i.test(env.AI_BOT_API_BASE))return json({error:"catalog_upstream_not_configured"},503);
+  let id:string|undefined;
+  if(playbackMatch){
+    try{id=decodeURIComponent(playbackMatch[1]);}catch{return json({error:"invalid_id"},400);}
+    if(!id||id.length>256||/[/\\]/.test(id)||id==="."||id==="..")return json({error:"invalid_id"},400);
+  }
   try{
     const catalog=await loadApprovedCatalog(env);
     if(!catalog)return json({error:"catalog_upstream_not_configured"},503);
     if(isCatalog){
       return json({...catalog.payload,items:catalog.items,...(typeof catalog.payload.total==="number"?{total:catalog.items.length}:{})},200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
     }
-    let id:string;
-    try{id=decodeURIComponent(playbackMatch![1]);}catch{return json({error:"invalid_id"},400);}
-    if(!id||id.length>256||/[/\\]/.test(id)||id==="."||id==="..")return json({error:"invalid_id"},400);
     if(!catalog.items.some(item=>item.id===id))return json({error:"source_not_approved"},404);
-    const upstream=await fetch(new URL("/api/video-sources/"+encodeURIComponent(id)+"/playback",env.AI_BOT_API_BASE),{
+    const upstream=await fetch(new URL("/api/video-sources/"+encodeURIComponent(id!)+"/playback",env.AI_BOT_API_BASE),{
       method:"GET",redirect:"error",headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
     });
     if(!upstream.ok){console.error("KinoStream approved playback upstream returned non-OK response",{status:upstream.status});return json({error:"playback_unavailable"},upstream.status===404?404:502);}
