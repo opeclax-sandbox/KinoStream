@@ -70,11 +70,16 @@ test('public catalog and playback expose only explicitly approved sources', asyn
     upstreamCalls.push(url.pathname);
     if (url.pathname === '/api/video-catalog') {
       return Response.json({items: [
-        {id: 'approved-1', title: 'Approved title', status: 'approved', thumbnail_url: 'https://cdn.example.test/approved.jpg'},
-        {id: 'pending-1', title: 'Pending title', status: 'pending_review', thumbnail_url: 'https://cdn.example.test/pending.jpg'},
-        {id: 'blocked-1', title: 'Blocked title', moderation_status: 'blocked', thumbnail_url: 'https://cdn.example.test/blocked.jpg'},
+        {id: 'approved-1', title: 'Approved title', thumbnail_url: 'https://cdn.example.test/approved.jpg'},
+        {id: 'pending-1', title: 'Pending title', thumbnail_url: 'https://cdn.example.test/pending.jpg'},
+        {id: 'blocked-1', title: 'Blocked title', thumbnail_url: 'https://cdn.example.test/blocked.jpg'},
         {id: 'unknown-1', title: 'Unknown status', thumbnail_url: 'https://cdn.example.test/unknown.jpg'},
       ], total: 4});
+    }
+    if (url.pathname === '/api/admin/video-sources') {
+      assert.equal(url.searchParams.get('status'), 'approved');
+      const init = t.mock.calls;
+      return Response.json({items: [{id: 'approved-1', status: 'approved'}]});
     }
     if (url.pathname === '/api/video-sources/approved-1/playback') {
       return Response.json({stream_url: 'https://playback.example.test/approved.m3u8'});
@@ -93,14 +98,15 @@ test('public catalog and playback expose only explicitly approved sources', asyn
 
   const pendingPlayback = await request('/api/video-sources/pending-1/playback');
   await expectError(pendingPlayback, 404, 'source_not_approved');
-  assert.deepEqual(upstreamCalls, ['/api/video-catalog', '/api/video-catalog']);
+  assert.deepEqual(upstreamCalls, ['/api/video-catalog', '/api/admin/video-sources', '/api/video-catalog', '/api/admin/video-sources']);
 
   const approvedPlayback = await request('/api/video-sources/approved-1/playback');
   assert.equal(approvedPlayback.status, 200);
   assert.equal((await approvedPlayback.json()).stream_url, 'https://playback.example.test/approved.m3u8');
   assert.deepEqual(upstreamCalls, [
-    '/api/video-catalog', '/api/video-catalog',
-    '/api/video-catalog', '/api/video-sources/approved-1/playback',
+    '/api/video-catalog', '/api/admin/video-sources',
+    '/api/video-catalog', '/api/admin/video-sources',
+    '/api/video-catalog', '/api/admin/video-sources', '/api/video-sources/approved-1/playback',
   ]);
 });
 
