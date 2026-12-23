@@ -24,8 +24,8 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
     );
   }
 
-  // Retain real approved records even when their thumbnail is missing or fails.
-  const availableItems = items.filter((item) => !item.thumbnail?.trim() || !failedImages[item.id]);
+  // Keep every real approved record; failed images use the neutral thumbnail fallback.
+  const availableItems = items;
 
   const safeIndex = activeIndex % availableItems.length;
   const activeItem = availableItems[safeIndex];
