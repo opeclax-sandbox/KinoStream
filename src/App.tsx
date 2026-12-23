@@ -1224,6 +1224,15 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => handleSelectNavTab('creators')}
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'creators' ? 'text-white' : 'text-zinc-500'}`}
+            >
+              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'creators' ? 'scale-x-100' : 'scale-x-0'}`} />
+              <FolderOpen className="h-4 w-4" />
+              <span className="text-[10px] font-medium whitespace-nowrap">Creator</span>
+            </button>
+            <button
+              type="button"
               onClick={() => handleSelectNavTab('saved')}
               className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
                 activeTab === 'saved' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
