@@ -394,9 +394,15 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       let metadata:Record<string,unknown>={};
       if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata=item.metadata as Record<string,unknown>;
       else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{/* Ignore malformed optional metadata. */}}
+      const provider=typeof item.provider==="string"?item.provider:"video";
+      const streamUrl=typeof item.stream_url==="string"?item.stream_url:"";
       const imageValues=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image];
-      const thumbnail=imageValues.find((value)=>typeof value==="string"&&value.trim().length>0);
-      return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider:typeof item.provider==="string"?item.provider:"video",stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:typeof thumbnail==="string"?thumbnail.trim():null,status:approved?"approved":"pending",created_at:typeof item.created_at==="string"?item.created_at:null}];
+      const directThumbnail=imageValues.find((value)=>typeof value==="string"&&value.trim().length>0);
+      const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
+      const streamMatch=/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl);
+      const cloudflareUid=/^[a-zA-Z0-9_-]{8,128}$/.test(streamUid)?streamUid:streamMatch?.[1]||"";
+      const thumbnail=typeof directThumbnail==="string"?directThumbnail.trim():cloudflareUid?"https://videodelivery.net/"+encodeURIComponent(cloudflareUid)+"/thumbnails/thumbnail.jpg?time=1s":null;
+      return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider,stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:thumbnail,status:approved?"approved":"pending",created_at:typeof item.created_at==="string"?item.created_at:null}];
     });
     return json({items,total:items.length});
   }catch(error){
