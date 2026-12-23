@@ -23,8 +23,8 @@ import {HeroCarousel} from './components/HeroCarousel';
 import {LiveChannelCard} from './components/LiveChannelCard';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
+import {DiscoveryCategoryHub} from './components/DiscoveryCategoryHub';
 import {
-  CATEGORY_OPTIONS,
   MediaCategory,
   MediaItem,
   SortMode,
@@ -42,7 +42,7 @@ import {resolveAppUrl} from './utils/assetUrl';
 type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved' | 'creators' | 'profile';
 
 type PublicCreator = {id:string;handle:string;display_name:string;bio:string;avatar_url:string|null;verified_at:string|null;is_live:number};
-type PublicLiveRoom = {id:string;title:string;description:string;aspect_ratio:string;started_at:string|null;playback_url:string;creator_handle:string;creator_name:string};
+type PublicLiveRoom = {id:string;title:string;description:string;aspect_ratio:string;started_at:string|null;playback_url:string;creator_handle:string;creator_name:string;avatar_url:string|null};
 type CreatorConsole = {creator:{id:string;handle:string;verificationStatus:string};room:{id:string;title:string;description:string;status:string;playback_url:string|null;started_at:string|null}|null;providerConfigured:boolean};
 type Member = {email:string;displayName:string|null};
 type LiveIngest = {roomId:string;provider:string;playbackUrl:string;ingest:{url:string;streamKey:string};providerStatus:string|null};
@@ -50,6 +50,15 @@ type LiveIngest = {roomId:string;provider:string;playbackUrl:string;ingest:{url:
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
 const PLAYLIST_ASSET_URL = resolveAppUrl('/assets/aistudio/playlist_cd52d4d2.m3u');
+
+function isValidHttpsPlaybackUrl(value: string | null | undefined): value is string {
+  try {
+    const url = new URL(value || '');
+    return url.protocol === 'https:' && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}
 
 function channelToMediaItem(ch: M3uChannel): MediaItem {
   return {
@@ -393,6 +402,11 @@ export default function App() {
     [fullVodCatalog, category, query, sort, activeTab, savedIds]
   );
 
+  const visiblePublicLiveRooms = useMemo(
+    () => publicLiveRooms.filter((room) => isValidHttpsPlaybackUrl(room.playback_url)),
+    [publicLiveRooms]
+  );
+
   const liveGroups = useMemo(() => extractM3uGroups(liveChannels), [liveChannels]);
 
   const visibleLiveChannels = useMemo(
@@ -623,8 +637,63 @@ export default function App() {
                 )}
                 {/* Live IPTV M3U Workspace */}
                 <section aria-label="Creator đang phát trực tiếp" className="space-y-3">
-                  <div className="flex items-center justify-between"><h2 className="font-display text-base font-semibold text-white">Creator đang phát</h2><span className="font-mono text-[11px] text-zinc-400">{publicLiveRooms.length} phòng</span></div>
-                  {publicLiveRooms.length===0 ? <p className="border border-white/15 p-3 text-xs text-zinc-400">Chưa có phòng Live được kết nối nguồn phát. Khi Creator có playback URL hợp lệ, phòng sẽ xuất hiện tại đây.</p> : <div className="grid grid-cols-2 gap-3">{publicLiveRooms.map((room)=>{const item:MediaItem={id:`room-${room.id}`,title:room.title,subtitle:`@ ${room.creator_handle}`,description:room.description,category:'documentary',categoryLabel:room.creator_name,durationSec:0,views:0,year:2026,resolution:'1080p',hlsTag:'HLS Live',director:room.creator_handle,thumbnail:null,accentGradient:'from-rose-950 via-black to-black',isLive:true,streamUrl:room.playback_url,groupTitle:room.creator_name};return <article key={room.id} className="border border-white/15 p-3"><p className="mb-2 border border-rose-400/40 px-2 py-1 text-[10px] text-rose-200">LIVE · @{room.creator_handle}</p><h3 className="line-clamp-2 text-sm font-semibold text-white">{room.title}</h3><p className="mt-1 line-clamp-2 text-xs text-zinc-400">{room.description}</p><button type="button" onClick={()=>openPlayer(item)} className="mt-3 min-h-[40px] w-full border border-white bg-white text-xs font-semibold text-black">Xem trực tiếp</button></article>;})}</div>}
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-display text-base font-semibold text-white">Creator đang phát</h2>
+                    <span className="font-mono text-[11px] text-zinc-400">{visiblePublicLiveRooms.length} phòng</span>
+                  </div>
+                  {visiblePublicLiveRooms.length === 0 ? (
+                    <p className="border border-white/15 p-3 text-xs text-zinc-400">
+                      Chưa có phòng Live có URL HTTPS hợp lệ. Phòng thiếu nguồn phát sẽ không được hiển thị như đang trực tiếp.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3">
+                      {visiblePublicLiveRooms.map((room) => {
+                        const item: MediaItem = {
+                          id: `room-${room.id}`,
+                          title: room.title,
+                          subtitle: `@ ${room.creator_handle}`,
+                          description: room.description,
+                          category: 'documentary',
+                          categoryLabel: room.creator_name,
+                          durationSec: 0,
+                          views: 0,
+                          year: 2026,
+                          resolution: '1080p',
+                          hlsTag: 'HLS Live',
+                          director: room.creator_handle,
+                          thumbnail: room.avatar_url,
+                          accentGradient: 'from-rose-950 via-black to-black',
+                          isLive: true,
+                          streamUrl: room.playback_url,
+                          groupTitle: room.creator_name,
+                        };
+                        return (
+                          <article key={room.id} className="overflow-hidden border border-white/15">
+                            <button type="button" onClick={() => openPlayer(item)} className="relative block aspect-[6/9] w-full overflow-hidden bg-gradient-to-br from-zinc-800 via-zinc-950 to-black text-left">
+                              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-3 text-center">
+                                <span className="flex h-16 w-16 items-center justify-center border border-white/25 bg-white/10 text-2xl font-semibold text-white">
+                                  {room.creator_name.slice(0, 1).toUpperCase()}
+                                </span>
+                                <span className="line-clamp-2 text-sm font-semibold text-white">{room.creator_name}</span>
+                              </div>
+                              {room.avatar_url && (
+                                <img src={room.avatar_url} alt={room.creator_name} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} className="absolute inset-0 h-full w-full object-cover" />
+                              )}
+                              <span className="absolute left-2 top-2 border border-rose-300/40 bg-black/85 px-2 py-1 text-[10px] font-semibold text-rose-200">LIVE · @{room.creator_handle}</span>
+                              <span className="absolute inset-0 flex items-center justify-center">
+                                <span className="flex h-10 w-10 items-center justify-center bg-white text-black"><Play className="h-4 w-4 fill-current" /></span>
+                              </span>
+                            </button>
+                            <div className="space-y-2 border-t border-white/10 p-3">
+                              <h3 className="line-clamp-2 text-sm font-semibold text-white">{room.title}</h3>
+                              <p className="line-clamp-2 text-xs text-zinc-400">{room.description}</p>
+                              <button type="button" onClick={() => openPlayer(item)} className="min-h-[40px] w-full border border-white bg-white text-xs font-semibold text-black">Xem trực tiếp</button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
                 </section>
                 {/* Existing licensed M3U live channel workspace */}
                 <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
@@ -1005,31 +1074,13 @@ export default function App() {
                     </div>
                   )}
 
-                  <div
-                    role="tablist"
-                    aria-label="Lọc theo danh mục"
-                    className="flex items-center gap-1.5 overflow-x-auto pb-1"
-                  >
-                    {CATEGORY_OPTIONS.map((opt) => {
-                      const active = category === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => setCategory(opt.id)}
-                          className={`min-h-[38px] rounded-none border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                            active
-                              ? 'border-white bg-white text-black'
-                              : 'border-white/[0.14] bg-[#080808] text-zinc-300 hover:border-white/35 hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <DiscoveryCategoryHub
+                    onSelect={(term) => {
+                      setCategory('all');
+                      setQuery(term);
+                      setActiveTab('discover');
+                    }}
+                  />
                 </section>
 
                 {/* 2-Column 6:9 Portrait Grid */}
