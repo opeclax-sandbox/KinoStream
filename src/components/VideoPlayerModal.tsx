@@ -57,7 +57,11 @@ export function VideoPlayerModal({
   onOpenShare,
   embedded = false,
 }: VideoPlayerModalProps) {
-  const isStreamable = Boolean(item.streamUrl);
+  const streamSources = item.streamSources?.length ? item.streamSources : item.streamUrl ? [{url: item.streamUrl, label: 'Nguồn chính'}] : [];
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const activeSource = streamSources[Math.min(sourceIndex, Math.max(0, streamSources.length - 1))];
+  const activeStreamUrl = activeSource?.url || item.streamUrl;
+  const isStreamable = Boolean(activeStreamUrl);
   
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -100,6 +104,7 @@ export function VideoPlayerModal({
   }, []);
 
   useEffect(() => {
+    setSourceIndex(0);
     setCurrentSec(0);
     setIsPlaying(isStreamable);
     setQuality(isStreamable ? 'auto' : item.resolution);
@@ -124,7 +129,17 @@ export function VideoPlayerModal({
     let hls: Hls | null = null;
     let connectTimeout: number | null = null;
     let cancelled = false;
-    const streamUrl = item.streamUrl;
+    const streamUrl = activeStreamUrl;
+    const advanceSource = () => {
+      if (sourceIndex + 1 < streamSources.length) {
+        setSourceIndex((current) => Math.min(current + 1, streamSources.length - 1));
+        setPlaybackStatus('connecting');
+        setPlaybackErrorMessage('Nguồn hiện tại không phát được. Đang chuyển sang nguồn dự phòng đã xác minh…');
+      } else {
+        setPlaybackStatus('error');
+        setPlaybackErrorMessage('Tất cả nguồn phát đã xác minh hiện không phản hồi.');
+      }
+    };
     const lowerUrl = streamUrl.toLowerCase();
 
     const handlePlaying = () => {
@@ -142,10 +157,7 @@ export function VideoPlayerModal({
         if (connectTimeout !== null) {
           window.clearTimeout(connectTimeout);
         }
-        setPlaybackStatus('error');
-        setPlaybackErrorMessage(
-          'Không thể phát video này trong trình duyệt (có thể do CORS, giao thức HTTP hoặc định dạng TS). Bạn có thể sao chép URL luồng để mở bằng VLC/IINA.'
-        );
+        advanceSource();
       }
     };
 
@@ -154,10 +166,7 @@ export function VideoPlayerModal({
     videoEl.addEventListener('error', handleVideoError);
 
     if (lowerUrl.includes('.ts') && !lowerUrl.includes('.m3u8')) {
-      setPlaybackStatus('error');
-      setPlaybackErrorMessage(
-        'Luồng phát dạng MPEG-TS (.ts) không được trình duyệt hỗ trợ trực tiếp. Hãy sao chép URL luồng để mở bằng trình phát video ngoài.'
-      );
+      advanceSource();
       return () => {
         cancelled = true;
         videoEl.removeEventListener('playing', handlePlaying);
@@ -195,8 +204,7 @@ export function VideoPlayerModal({
           const {default: HlsModule} = await import('hls.js');
           if (cancelled) return;
           if (!HlsModule.isSupported()) {
-            setPlaybackStatus('error');
-            setPlaybackErrorMessage('Trình duyệt hiện tại không hỗ trợ giải mã luồng HLS.');
+            advanceSource();
             return;
           }
 
@@ -216,10 +224,8 @@ export function VideoPlayerModal({
               hls?.destroy();
               setPlaybackStatus((prev) => {
                 if (prev === 'connecting') {
-                  setPlaybackErrorMessage(
-                    'Luồng phát từ máy chủ nguồn phản hồi chậm hoặc bị chặn trên trình duyệt. Bạn có thể sao chép URL để mở bằng VLC/IINA.'
-                  );
-                  return 'error';
+                  advanceSource();
+                  return 'connecting';
                 }
                 return prev;
               });
@@ -260,10 +266,7 @@ export function VideoPlayerModal({
             if (data.fatal && !cancelled) {
               if (connectTimeout !== null) window.clearTimeout(connectTimeout);
               hls?.destroy();
-              setPlaybackStatus('error');
-              setPlaybackErrorMessage(
-                'Luồng phát từ máy chủ nguồn hiện không phản hồi hoặc bị chặn CORS trên trình duyệt.'
-              );
+              advanceSource();
             }
           });
 
@@ -271,8 +274,7 @@ export function VideoPlayerModal({
           hls.attachMedia(videoEl);
         } catch {
           if (!cancelled) {
-            setPlaybackStatus('error');
-            setPlaybackErrorMessage('Không thể tải bộ giải mã HLS cho luồng phát này.');
+            advanceSource();
           }
         }
       };
@@ -294,7 +296,7 @@ export function VideoPlayerModal({
       videoEl.removeAttribute('src');
       videoEl.load();
     };
-  }, [isStreamable, item.streamUrl, retryToken]);
+  }, [isStreamable, activeStreamUrl, sourceIndex, retryToken]);
 
   useEffect(() => {
     if (!isStreamable || !videoRef.current) return;
@@ -313,7 +315,7 @@ export function VideoPlayerModal({
       videoEl.removeEventListener('durationchange', updateDuration);
       videoEl.removeEventListener('loadedmetadata', updateDuration);
     };
-  }, [isStreamable, item.streamUrl, retryToken]);
+  }, [isStreamable, activeStreamUrl, retryToken]);
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.playbackRate = speed;
@@ -590,7 +592,7 @@ export function VideoPlayerModal({
                       <div className="flex flex-wrap items-center justify-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setRetryToken((prev) => prev + 1)}
+                          onClick={() => { setSourceIndex(0); setRetryToken((prev) => prev + 1); }}
                           className="inline-flex min-h-[44px] items-center gap-1.5 rounded-none bg-white px-3.5 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
