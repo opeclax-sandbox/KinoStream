@@ -159,7 +159,7 @@ test('the player is an inline region on the storefront and a dialog in Admin', a
 });
 
 
-test('media cards and hero banners never render without a real source thumbnail', async () => {
+test('approved media cards remain visible when a real source thumbnail is unavailable', async () => {
   const {MediaCard} = await import('./components/MediaCard');
   const {HeroCarousel} = await import('./components/HeroCarousel');
   const {MEDIA_CATALOG} = await import('./utils/mediaCatalog');
