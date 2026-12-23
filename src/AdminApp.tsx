@@ -286,7 +286,7 @@ export default function AdminApp() {
           provider:'cloudflare_stream',
           records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream; pending rights, age and consent review.',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'pending',rights_status:'pending_review',publication_status:'pending_review',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'pending_review',rights_status:'pending_review'}}],
         })});
-        if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi công khai.');
+        if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi chờ kiểm duyệt.');
         processingMessage = 'Video đã tải lên và mã hóa hoàn tất; bản ghi được đưa vào hàng chờ kiểm duyệt, chưa công khai.';
         await reloadSources();
       }
