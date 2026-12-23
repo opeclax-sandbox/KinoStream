@@ -3,12 +3,17 @@
   "name": "kinostream-preview",
   "main": "./worker.ts",
   "compatibility_date": "2026-12-18",
-  "compatibility_flags": ["global_fetch_strictly_public", "fetch_redirect_error"],
+  "compatibility_flags": [
+    "global_fetch_strictly_public",
+    "fetch_redirect_error"
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": [
+      "/api/*"
+    ]
   },
   "d1_databases": [
     {
@@ -26,7 +31,7 @@
     "d1_databases": [
       {
         "binding": "DB",
-        "database_id": "beee93d8-0e98-4934-b4e6-9f91b0514675"
+        "database_id": "219ead61-ffb8-47a5-a423-ddb7de229099"
       }
     ]
   }
