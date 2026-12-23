@@ -101,6 +101,7 @@ test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pendi
   const parsed = parseAdminCandidateImport(JSON.stringify({items: [{
     id: 'manifest-only',
     title: 'Concert rehearsal',
+    category: 'music',
     manifest_url: 'https://example.com/rehearsal.m3u8',
   }]}), 'partner.json');
 
