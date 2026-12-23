@@ -121,7 +121,7 @@ jobs:
           AUTH_EMAIL_FROM: ${{ secrets.KINOSTREAM_AUTH_EMAIL_FROM }}
         run: |
           set -euo pipefail
-          put_secret() { printf '%s' "$2" | npx --yes wrangler@4 secret put "$1" --name kinostream --config wrangler.production.jsonc; }
+          put_secret() { printf '%s' "$2" | npx --yes wrangler@4 --config wrangler.production.jsonc secret put "$1"; }
           put_secret KINOSTREAM_ADMIN_PASSWORD "$KINOSTREAM_ADMIN_PASSWORD"
           put_secret KINOSTREAM_SESSION_SECRET "$KINOSTREAM_SESSION_SECRET"
           put_secret AI_BOT_API_BASE "$AI_BOT_API_BASE"
@@ -134,11 +134,20 @@ jobs:
             if [[ -n "$value" ]]; then put_secret "$key" "$value"; fi
           done
 
+      - name: Reapply the Production Worker configuration after secret updates
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+        run: npx --yes wrangler@4 deploy --config wrangler.production.jsonc
+
       - name: Verify Production Worker and D1 schema
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           WORKER_URL: ${{ steps.deploy.outputs.worker_url }}
         run: |
           set -euo pipefail
+          SETTINGS="$(curl --fail --silent --show-error -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/ee993067bd4da71941f80f7bee8b9793/workers/scripts/kinostream/settings")"
+          printf '%s' "$SETTINGS" | jq -e '.result.bindings | any(.name == "DB" and .type == "d1" and .database_id == "8811c00b-99c5-433e-9ee6-d662be7f445c")' >/dev/null
           ROOT_STATUS="$(curl --silent --show-error --output /tmp/production-root.txt --write-out '%{http_code}' "$WORKER_URL/")"
           [[ "$ROOT_STATUS" == "200" ]] || { cat /tmp/production-root.txt; exit 1; }
           PLATFORM="$(curl --fail --silent --show-error "$WORKER_URL/api/platform/status")"
