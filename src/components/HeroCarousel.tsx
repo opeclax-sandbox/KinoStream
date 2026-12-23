@@ -25,7 +25,6 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
   const safeIndex = activeIndex % availableItems.length;
   const activeItem = availableItems[safeIndex];
   const isSaved = savedIds.includes(activeItem.id);
-  const showImage = Boolean(activeItem.thumbnail?.trim());
 
   const handlePrev = () => {
     setActiveIndex((prev) => (prev - 1 + availableItems.length) % availableItems.length);
@@ -41,24 +40,17 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
       className="vercel-gloss relative overflow-hidden rounded-none border border-white/[0.15]"
     >
       <div className="relative aspect-[6/9] max-h-[460px] w-full overflow-hidden flex flex-col justify-end">
-        {showImage ? (
-          <img
-            key={activeItem.id}
-            src={resolveAppUrl(activeItem.thumbnail!)}
-            alt={activeItem.title}
-            loading="eager"
-            decoding="async"
-            fetchPriority="high"
-            sizes="(max-width: 420px) 100vw, 420px"
-            onError={() => setFailedImages((prev) => ({...prev, [activeItem.id]: true}))}
-            className="animate-modal-backdrop-in absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out"
-          />
-        ) : (
-          <div
-            key={activeItem.id}
-            className="animate-modal-backdrop-in absolute inset-0 h-full w-full bg-gradient-to-b from-white/[0.06] via-[#09090b] to-black"
-          />
-        )}
+        <img
+          key={activeItem.id}
+          src={resolveAppUrl(activeItem.thumbnail!)}
+          alt={activeItem.title}
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
+          sizes="(max-width: 420px) 100vw, 420px"
+          onError={() => setFailedImages((prev) => ({...prev, [activeItem.id]: true}))}
+          className="animate-modal-backdrop-in absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out"
+        />
 
         <div
           aria-hidden="true"
