@@ -46,7 +46,7 @@ jobs:
           [[ -n "$EVIDENCE_VERIFIER_URL" ]] || missing+=(KINOSTREAM_EVIDENCE_VERIFIER_URL)
           [[ -n "$EVIDENCE_VERIFIER_TOKEN" ]] || missing+=(KINOSTREAM_EVIDENCE_VERIFIER_TOKEN)
           if (( ${#missing[@]} )); then
-            printf 'Missing GitHub Actions secrets: %s\\n' "${missing[*]}"
+            printf 'Missing GitHub Actions secrets: %s\n' "${missing[*]}"
             exit 1
           fi
           (( ${#SESSION_SECRET} >= 32 )) || { echo "KINOSTREAM_SESSION_SECRET must be at least 32 characters."; exit 1; }
@@ -94,7 +94,7 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 deploy --config wrangler.production.jsonc 2>&1 | tee deploy.log
-          WORKER_URL="$(grep -Eo 'https://[^[:space:]]+workers\\.dev' deploy.log | head -n 1 || true)"
+          WORKER_URL="$(grep -Eo 'https://[^[:space:]]+workers\.dev' deploy.log | head -n 1 || true)"
           if [[ -z "$WORKER_URL" ]]; then
             echo "Wrangler did not report a workers.dev URL; refusing to claim Production verification."
             exit 1
