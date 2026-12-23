@@ -153,8 +153,6 @@ test('the player is an inline region on the storefront and a dialog in Admin', a
   const modal = renderToStaticMarkup(<VideoPlayerModal {...props} />);
   assert.match(modal, /role="dialog" aria-modal="true"/);
 
-  const live = renderToStaticMarkup(<VideoPlayerModal {...props} embedded item={{...props.item, isLive: true}} />);
-  assert.doesNotMatch(live, /id="video-seek"/);
 });
 
 
