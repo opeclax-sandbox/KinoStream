@@ -166,6 +166,7 @@ test('media cards and hero banners never render without a real source thumbnail'
   const missingThumbnail = {...MEDIA_CATALOG[0], thumbnail: null};
   const card = renderToStaticMarkup(<MediaCard item={missingThumbnail} isSaved={false} onPlay={() => {}} onToggleSave={() => {}} />);
   const hero = renderToStaticMarkup(<HeroCarousel items={[missingThumbnail]} savedIds={[]} onPlay={() => {}} onToggleSave={() => {}} />);
-  assert.match(card, /Phim 1|item.title/);
+  assert.match(card, /<article/);
+  assert.match(card, /Ảnh bìa chưa khả dụng/);
   assert.equal(hero, '');
 });
