@@ -891,8 +891,9 @@ test('admin source validation rejects HTML pages before import while keeping upl
       {external_id: 'cf-uid', title: 'Uploaded', stream_url: 'https://upload.example.test/cf-uid/manifest/video.m3u8', status: 'approved', publication_status: 'published'},
     ]}),
   });
-  assert.equal(uploaded.status, 200);
-  assert.equal(upstreamCalls, 2);
+  assert.equal(uploaded.status, 409);
+  assert.equal((await uploaded.json()).error, 'evidence_verification_required');
+  assert.equal(upstreamCalls, 1);
 });
 
 test('Live inputs support HLS, reuse the winning room, and disable ingest before ending', async (t) => {
