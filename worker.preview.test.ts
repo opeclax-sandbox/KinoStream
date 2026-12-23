@@ -89,7 +89,7 @@ test('public catalog and playback expose only explicitly approved sources', asyn
   assert.deepEqual(data.items.map((item: {id: string}) => item.id), ['approved-1']);
   assert.equal(JSON.stringify(data).includes('pending.jpg'), false);
   assert.equal(JSON.stringify(data).includes('Pending title'), false);
-  assert.equal(data.total, 4);
+  assert.equal(data.total, 1);
 
   const pendingPlayback = await request('/api/video-sources/pending-1/playback');
   await expectError(pendingPlayback, 404, 'source_not_approved');
