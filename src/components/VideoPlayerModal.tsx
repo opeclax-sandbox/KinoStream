@@ -134,10 +134,10 @@ export function VideoPlayerModal({
       if (sourceIndex + 1 < streamSources.length) {
         setSourceIndex((current) => Math.min(current + 1, streamSources.length - 1));
         setPlaybackStatus('connecting');
-        setPlaybackErrorMessage('Nguồn hiện tại không phát được. Đang chuyển sang nguồn dự phòng đã xác minh…');
+        setPlaybackErrorMessage('Nguồn hiện tại không phát được. Đang thử nguồn dự phòng tiếp theo…');
       } else {
         setPlaybackStatus('error');
-        setPlaybackErrorMessage('Tất cả nguồn phát đã xác minh hiện không phản hồi.');
+        setPlaybackErrorMessage('Không có nguồn phát nào trong danh sách có thể phát video này.');
       }
     };
     const lowerUrl = streamUrl.toLowerCase();
@@ -164,6 +164,11 @@ export function VideoPlayerModal({
     videoEl.addEventListener('playing', handlePlaying);
     videoEl.addEventListener('canplay', handlePlaying);
     videoEl.addEventListener('error', handleVideoError);
+    // Direct MP4/WebM and native HLS can stall without firing an error event.
+    // Treat a source as unavailable if it never becomes playable.
+    connectTimeout = window.setTimeout(() => {
+      if (!cancelled) advanceSource();
+    }, 15000);
 
     if (lowerUrl.includes('.ts') && !lowerUrl.includes('.m3u8')) {
       advanceSource();
@@ -218,13 +223,6 @@ export function VideoPlayerModal({
             fragLoadingTimeOut: 4000,
             fragLoadingMaxRetry: 1,
           });
-
-          connectTimeout = window.setTimeout(() => {
-            if (!cancelled) {
-              hls?.destroy();
-              advanceSource();
-            }
-          }, 5000);
 
           hlsRef.current = hls;
           hls.on(HlsModule.Events.MANIFEST_PARSED, () => {
