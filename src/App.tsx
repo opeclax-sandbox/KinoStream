@@ -41,7 +41,6 @@ function toMediaItem(item: CatalogRecord): MediaItem | null {
     director: String(item.provider || item.director || ''),
     thumbnail: poster || null,
     accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]',
-    approvalStatus: 'approved',
     approvalStatus: item.status === 'approved' ? 'approved' : 'pending',
   };
 }
