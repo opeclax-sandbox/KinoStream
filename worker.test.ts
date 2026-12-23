@@ -505,6 +505,9 @@ function fixtures(t: TestContext): Parameters<typeof worker.fetch>[1] & {DB: Ret
 test('public catalog and playback proxy upstream without shipping a hostname or token', async (t) => {
   const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
+    if (url.hostname === 'media.example.test') {
+      return new Response('#EXTM3U\\n#EXT-X-VERSION:3\\n', {status: 206, headers: {'content-type': 'application/vnd.apple.mpegurl'}});
+    }
     assert.equal(url.origin, env.AI_BOT_API_BASE);
     assert.equal(options.method, 'GET');
     assert.equal(options.redirect, 'error');
@@ -593,7 +596,7 @@ test('admin session gates the original source operations and keeps the upstream 
   assert.equal(upstream.mock.callCount(), 0);
   for (const [suffix, method, body] of [
     ['', 'GET', undefined],
-    ['/import', 'POST', '{"records":[]}'],
+    ['/import', 'POST', '{"records":[{"external_id":"test-source","stream_url":"https://media.example.test/test.m3u8","source_url":"https://media.example.test/test.m3u8"}]}'],
     ['/source-1/rights', 'PATCH', '{"distribution_rights_verified":true}'],
     ['/source-1/review', 'PATCH', '{"action":"approve"}'],
   ] as const) {
