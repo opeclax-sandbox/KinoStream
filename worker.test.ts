@@ -449,6 +449,9 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
         {id: 'nested-live-1', title: 'Nested live flag', status: 'approved', ...verifiedCatalogEvidence, metadata_json: JSON.stringify({is_live: true})},
         {id: 'nested-live-2', title: 'Nested room type', status: 'approved', ...verifiedCatalogEvidence, metadata: {room_type: 'live_stream'}},
         {id: 'nested-live-3', title: 'Nested streaming type', status: 'approved', ...verifiedCatalogEvidence, metadata: {type: 'streaming'}},
+        {id: 'nested-poster-1', title: 'Nested poster asset', status: 'approved', ...verifiedCatalogEvidence, metadata_json: JSON.stringify({artwork_url: 'https://img.example.test/nested-artwork.jpg'})},
+        {id: 'nested-poster-2', title: 'Camel case poster asset', status: 'approved', ...verifiedCatalogEvidence, metadata: {posterUrl: 'https://img.example.test/camel-poster.jpg'}},
+        {id: 'invalid-poster-1', title: 'Invalid poster URL', status: 'approved', ...verifiedCatalogEvidence, metadata: {poster_url: 'javascript:alert(1)'}},
       ]});
     }
     assert.equal(url.pathname, '/api/video-sources/approved-1/playback');
@@ -463,8 +466,11 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
   assert.deepEqual(await catalog.json(), {
     items: [
       {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
+      {id: 'nested-poster-1', title: 'Nested poster asset', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/nested-artwork.jpg', status: 'approved', created_at: null},
+      {id: 'nested-poster-2', title: 'Camel case poster asset', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/camel-poster.jpg', status: 'approved', created_at: null},
+      {id: 'invalid-poster-1', title: 'Invalid poster URL', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: null, status: 'approved', created_at: null},
     ],
-    total: 1,
+    total: 4,
   });
 
   const playback = await request('/api/video-sources/approved-1/playback');
