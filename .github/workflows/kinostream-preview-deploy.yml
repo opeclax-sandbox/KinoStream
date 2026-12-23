@@ -71,6 +71,12 @@ jobs:
       - name: Type-check
         run: npm run lint
 
+      - name: Run Worker and Preview tests
+        run: npm run test:worker
+
+      - name: Run storefront and component regression tests
+        run: npm run test:ui
+
       - name: Build application
         run: npm run build
 
