@@ -54,8 +54,11 @@ try {
   assert.equal(await videoButton.count(), 1, 'Public navigation should contain one Video button');
   await videoButton.click({force: true});
   await page.waitForTimeout(1000);
+  const displayTitle = item => item.title?.trim() === 'Luồng video trực tiếp'
+    ? `Video ${item.category === 'cinema' ? 'điện ảnh' : item.category === 'documentary' ? 'tài liệu' : item.category === 'music' ? 'âm nhạc' : item.category === 'sports' ? 'thể thao' : item.category === 'culture' ? 'văn hóa' : 'theo yêu cầu'}`
+    : item.title;
   for (const item of catalog.items) {
-    assert.equal(await page.getByText(item.title, {exact: true}).count() > 0, true, `Approved item should appear in the public Video view: ${item.id}`);
+    assert.equal(await page.getByText(displayTitle(item), {exact: true}).count() > 0, true, `Approved item should appear in the public Video view: ${item.id}`);
   }
 
   const blockedPlayback = await page.request.get(new URL('/api/video-sources/__unapproved_preview_probe__/playback', baseUrl).toString());
