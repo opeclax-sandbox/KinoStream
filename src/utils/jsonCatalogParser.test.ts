@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SAMPLE_COMPLIANT_JSON_CATALOG,
+  SAMPLE_PENDING_REVIEW_JSON_CATALOG,
   parseCompliantJsonCatalog,
 } from './jsonCatalogParser';
 
@@ -65,7 +65,7 @@ test('parseCompliantJsonCatalog imports approved SFW items and skips unapproved 
 });
 
 test('parseCompliantJsonCatalog keeps the sample catalog pending until real evidence is verified', () => {
-  const result = parseCompliantJsonCatalog(JSON.stringify(SAMPLE_COMPLIANT_JSON_CATALOG));
+  const result = parseCompliantJsonCatalog(JSON.stringify(SAMPLE_PENDING_REVIEW_JSON_CATALOG));
   assert.equal(result.items.length, 0);
   assert.equal(result.skippedUnapproved, 2);
   assert.equal(result.skippedUnsafe, 0);
