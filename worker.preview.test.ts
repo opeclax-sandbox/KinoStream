@@ -92,6 +92,7 @@ test('public catalog and playback expose only explicitly approved sources', asyn
   assert.equal(catalog.headers.get('cache-control'), 'no-store');
   const data = await catalog.json();
   assert.deepEqual(data.items.map((item: {id: string}) => item.id), ['approved-1']);
+  assert.ok(data.items.every((item: {moderation_status: string}) => item.moderation_status === 'approved'));
   assert.equal(JSON.stringify(data).includes('pending.jpg'), false);
   assert.equal(JSON.stringify(data).includes('Pending title'), false);
   assert.equal(data.total, 1);
