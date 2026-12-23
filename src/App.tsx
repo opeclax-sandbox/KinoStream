@@ -379,8 +379,8 @@ export default function App() {
   };
 
   const fullVodCatalog = useMemo(
-    () => [...telegramLiveItems, ...telegramVodItems, ...(catalogLoaded ? customVodItems : MEDIA_CATALOG)],
-    [telegramLiveItems, telegramVodItems, customVodItems, catalogLoaded]
+    () => [...telegramVodItems, ...(catalogLoaded ? customVodItems : MEDIA_CATALOG)],
+    [telegramVodItems, customVodItems, catalogLoaded]
   );
 
   const featuredItems = useMemo(
@@ -432,14 +432,11 @@ export default function App() {
     for (const item of fullVodCatalog) {
       map.set(item.id, item);
     }
-    for (const ch of liveChannels) {
-      map.set(ch.id, channelToMediaItem(ch));
-    }
     return recentIds
       .map((id) => map.get(id))
       .filter((item): item is MediaItem => Boolean(item))
       .slice(0, 6);
-  }, [recentIds, fullVodCatalog, liveChannels]);
+  }, [recentIds, fullVodCatalog]);
 
   const upNextItems = useMemo(() => {
     if (!activeVideo) {
@@ -543,7 +540,7 @@ export default function App() {
       <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-20">
         {/* Compact Sticky Top Bar (48px) */}
         <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
-          <div className="flex h-12 items-center justify-between gap-3 px-4">
+          <div className="flex h-14 items-center justify-between gap-3 px-4">
             <a
               href="#main-content"
               onClick={(e) => {
@@ -579,7 +576,7 @@ export default function App() {
           </div>
         </header>
 
-        <main id="main-content" className="px-4 pt-4">
+        <main id="main-content" className="px-4 pt-5">
           <div
             key={activeTab === 'discover' ? `discover-${category}` : activeTab}
             className={activeTab === 'player' ? 'space-y-4' : 'space-y-4 animate-tab-enter'}
@@ -793,7 +790,7 @@ export default function App() {
 
                 <section aria-label="Danh sách kênh truyền hình trực tiếp">
                   {liveLoading ? (
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-2 gap-3">
                       {Array.from({length: 6}).map((_, idx) => (
                         <div
                           key={idx}
@@ -971,7 +968,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  {(jsonNotice || customVodItems.length > 0) && (
+                  {jsonNotice && (
                     <div
                       role="status"
                       className={`vercel-gloss flex items-center justify-between gap-2 rounded-none border px-3 py-2.5 text-xs ${
@@ -983,8 +980,7 @@ export default function App() {
                       <div className="flex items-center gap-2 min-w-0">
                         <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
                         <span className="line-clamp-2">
-                          {jsonNotice?.message ??
-                            `Đang hiển thị ${customVodItems.length} video đã duyệt từ HGXXX.`}
+                          {jsonNotice?.message}
                         </span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -1113,7 +1109,7 @@ export default function App() {
           aria-label="Thanh điều hướng di động"
           className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
         >
-          <div className="grid h-14 grid-cols-6 items-center">
+          <div className="grid h-14 grid-cols-4 items-center">
             <button
               type="button"
               ref={homeButtonRef}
@@ -1134,46 +1130,12 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => handleSelectNavTab('live')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'live' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'live' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <Radio className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Trực tiếp</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => handleSelectNavTab('player')}
               className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'player' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
             >
               <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-white transition-transform duration-200 ${activeTab === 'player' ? 'scale-x-100' : 'scale-x-0'}`} />
               <Play className="h-4 w-4" />
               <span className="text-[11px] font-medium whitespace-nowrap">Phát</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('creators')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'creators' ? 'text-violet-200' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'creators' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <FolderOpen className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Creator</span>
             </button>
 
             <button
