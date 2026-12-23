@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Bookmark, ChevronLeft, ChevronRight, Play} from 'lucide-react';
 import {MediaItem, formatDuration} from '../utils/mediaCatalog';
 import {resolveAppUrl} from '../utils/assetUrl';
@@ -13,6 +13,20 @@ interface HeroCarouselProps {
 export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarouselProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setActiveIndex(0);
+    setFailedImages({});
+    if (items.length < 2) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((current) => {
+        const currentIndex = current % items.length;
+        const randomOffset = 1 + Math.floor(Math.random() * (items.length - 1));
+        return (currentIndex + randomOffset) % items.length;
+      });
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [items]);
 
   if (items.length === 0) {
     return null;
@@ -33,7 +47,7 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
 
   return (
     <section
-      aria-label="Tiêu điểm nổi bật"
+      aria-label="Video nổi bật · tự động đổi ngẫu nhiên mỗi 5 giây"
       className="vercel-gloss relative overflow-hidden rounded-none border border-white/[0.15]"
     >
       <div className="relative aspect-[6/9] max-h-[460px] w-full overflow-hidden flex flex-col justify-end">
@@ -108,7 +122,7 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
 
           <div className="flex items-center justify-between gap-4 border-t border-white/[0.1] pt-3">
             <div className="flex items-center gap-1.5" role="tablist" aria-label="Chọn tiêu điểm">
-              {items.map((item, idx) => {
+              {items.length <= 12 ? items.map((item, idx) => {
                 const active = idx === safeIndex;
                 return (
                   <button
@@ -127,7 +141,7 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
                     />
                   </button>
                 );
-              })}
+              }) : <span className="font-mono text-[10px] text-zinc-500 tabular-nums">{safeIndex + 1}/{items.length}</span>}
             </div>
 
             <div className="flex items-center gap-1.5">
