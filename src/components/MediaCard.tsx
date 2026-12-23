@@ -12,7 +12,8 @@ interface MediaCardProps {
 
 export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const showImage = Boolean(item.thumbnail) && !imgFailed;
+  const showImage = Boolean(item.thumbnail?.trim()) && !imgFailed;
+
 
   return (
     <article className="group vercel-card flex flex-col overflow-hidden rounded-none border border-white/[0.12] transition-colors duration-200 hover:border-white/35">
@@ -28,18 +29,22 @@ export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps)
               src={resolveAppUrl(item.thumbnail!)}
               alt={item.title}
               referrerPolicy="strict-origin-when-cross-origin"
+              alt={`Ảnh bìa: ${item.title}`}
+              loading="lazy"
+              decoding="async"
+              fetchPriority="low"
+              sizes="(max-width: 420px) 50vw, 210px"
               onError={() => setImgFailed(true)}
               className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
             />
           ) : (
-            <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-white/[0.06] via-[#09090b] to-black p-3">
-              <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
-                <span>{item.categoryLabel}</span>
-                <Film className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
-              </div>
-              <p className="font-display text-sm font-semibold leading-snug text-white line-clamp-3">
-                {item.title}
-              </p>
+            <div aria-label="Ảnh thumbnail chưa có" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-zinc-800/80 via-zinc-950 to-black p-3 text-center">
+              <Film className="h-7 w-7 text-zinc-500" />
+              <span className="text-[10px] font-medium text-zinc-400">Đang cập nhật ảnh</span>
+            <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-b from-zinc-900 to-black p-3 text-center">
+              <span className="border border-white/20 px-2 py-1 font-mono text-[9px] tracking-[0.18em] text-zinc-400">{item.categoryLabel}</span>
+              <span className="line-clamp-4 text-sm font-semibold leading-snug text-white">{item.title}</span>
+              <span className="text-[9px] text-zinc-500">Ảnh bìa nguồn chưa khả dụng</span>
             </div>
           )}
 

@@ -1,5 +1,4 @@
 import {MediaCategory, MediaItem, StreamQuality} from './mediaCatalog';
-import {parseM3uPlaylist} from './m3uParser';
 
 export type AdminSourceStatus = 'pending' | 'approved' | 'rejected';
 
@@ -291,39 +290,12 @@ export function parseAdminCandidateImport(
   blockedCount: number;
   invalidCount: number;
 } {
-  const lowerName = fileName.toLowerCase();
-  if (lowerName.endsWith('.m3u') || lowerName.endsWith('.m3u8') || rawText.trim().startsWith('#EXTM3U')) {
-    const channels = parseM3uPlaylist(rawText);
-    const records: AdminSourceRecord[] = [];
-    let blockedCount = 0;
-    for (const ch of channels) {
-      if (BLOCKED_TERMS_PATTERN.test(`${ch.name} ${ch.group} ${ch.streamUrl}`)) {
-        blockedCount += 1;
-        continue;
-      }
-      records.push({
-        id: `admin-m3u-${ch.id}`,
-        title: ch.name,
-        subtitle: `${ch.groupLabel} · ${ch.protocol}`,
-        description: `Nguồn nhập từ danh sách M3U (${fileName}) chờ phê duyệt.`,
-        category: 'sports',
-        categoryLabel: ch.groupLabel,
-        streamUrl: ch.streamUrl,
-        resolution: '1080p',
-        durationSec: 600,
-        origin: fileName,
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-      });
-    }
-    return {records, blockedCount, invalidCount: 0};
-  }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
   } catch {
-    throw new Error('Tệp nguồn không đúng định dạng JSON hoặc #EXTM3U.');
+    throw new Error('Tệp nguồn không đúng định dạng JSON.');
   }
 
   const rawList = Array.isArray(parsed)
@@ -367,6 +339,13 @@ export function parseAdminCandidateImport(
       return;
     }
 
+    const rawCategory = typeof obj.category === 'string' ? obj.category.trim().toLowerCase() : '';
+    const knownCategory = ['cinema', 'documentary', 'music', 'sports', 'culture'].includes(rawCategory) ||
+      ['doc', 'tài liệu', 'music', 'âm nhạc', 'sport', 'thể thao', 'culture', 'văn hóa'].some((term) => rawCategory.includes(term));
+    if (!knownCategory) {
+      invalidCount += 1;
+      return;
+    }
     const category = normalizeCategory(obj.category);
     const idRaw = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `import-${Date.now()}-${idx}`;
     const resolution: StreamQuality =

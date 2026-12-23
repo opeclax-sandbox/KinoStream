@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import {
   AlertCircle,
   Bookmark,
@@ -45,7 +45,7 @@ function qualityLabel(height: number): string {
   return `${height}p`;
 }
 
-type LiveStatus = 'connecting' | 'playing' | 'error';
+type PlaybackStatus = 'connecting' | 'playing' | 'error';
 
 export function VideoPlayerModal({
   item,
@@ -58,7 +58,7 @@ export function VideoPlayerModal({
   embedded = false,
 }: VideoPlayerModalProps) {
   const isStreamable = Boolean(item.streamUrl);
-  const isLiveStream = Boolean(item.isLive && item.streamUrl);
+  
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -72,8 +72,8 @@ export function VideoPlayerModal({
   const [streamDuration, setStreamDuration] = useState(0);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [imgFailed, setImgFailed] = useState(false);
-  const [liveStatus, setLiveStatus] = useState<LiveStatus>('connecting');
-  const [liveErrorMessage, setLiveErrorMessage] = useState('');
+  const [playbackStatus, setPlaybackStatus] = useState<PlaybackStatus>('connecting');
+  const [playbackErrorMessage, setPlaybackErrorMessage] = useState('');
   const [retryToken, setRetryToken] = useState(0);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -107,8 +107,8 @@ export function VideoPlayerModal({
     setCurrentQuality('Auto');
     setStreamDuration(0);
     setImgFailed(false);
-    setLiveStatus('connecting');
-    setLiveErrorMessage('');
+    setPlaybackStatus('connecting');
+    setPlaybackErrorMessage('');
     setCopiedUrl(false);
   }, [item.id, item.resolution, item.streamUrl, retryToken]);
 
@@ -132,7 +132,7 @@ export function VideoPlayerModal({
         if (connectTimeout !== null) {
           window.clearTimeout(connectTimeout);
         }
-        setLiveStatus('playing');
+        setPlaybackStatus('playing');
         setIsPlaying(true);
       }
     };
@@ -142,9 +142,9 @@ export function VideoPlayerModal({
         if (connectTimeout !== null) {
           window.clearTimeout(connectTimeout);
         }
-        setLiveStatus('error');
-        setLiveErrorMessage(
-          'Không thể phát trực tiếp luồng này trong trình duyệt (có thể do CORS, giao thức HTTP hoặc định dạng TS). Bạn có thể sao chép URL luồng để mở bằng VLC/IINA.'
+        setPlaybackStatus('error');
+        setPlaybackErrorMessage(
+          'Không thể phát video này trong trình duyệt (có thể do CORS, giao thức HTTP hoặc định dạng TS). Bạn có thể sao chép URL luồng để mở bằng VLC/IINA.'
         );
       }
     };
@@ -154,9 +154,9 @@ export function VideoPlayerModal({
     videoEl.addEventListener('error', handleVideoError);
 
     if (lowerUrl.includes('.ts') && !lowerUrl.includes('.m3u8')) {
-      setLiveStatus('error');
-      setLiveErrorMessage(
-        'Luồng phát dạng MPEG-TS (.ts) không được trình duyệt hỗ trợ trực tiếp. Hãy sao chép URL luồng để mở bằng trình phát IPTV ngoài.'
+      setPlaybackStatus('error');
+      setPlaybackErrorMessage(
+        'Luồng phát dạng MPEG-TS (.ts) không được trình duyệt hỗ trợ trực tiếp. Hãy sao chép URL luồng để mở bằng trình phát video ngoài.'
       );
       return () => {
         cancelled = true;
@@ -180,83 +180,8 @@ export function VideoPlayerModal({
           setIsPlaying(false);
         }
       });
-    } else if (Hls.isSupported()) {
-      hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        manifestLoadingTimeOut: 4000,
-        manifestLoadingMaxRetry: 1,
-        levelLoadingTimeOut: 4000,
-        levelLoadingMaxRetry: 1,
-        fragLoadingTimeOut: 4000,
-        fragLoadingMaxRetry: 1,
-      });
-
-      connectTimeout = window.setTimeout(() => {
-        if (!cancelled) {
-          hls?.destroy();
-          setLiveStatus((prev) => {
-            if (prev === 'connecting') {
-              setLiveErrorMessage(
-                'Luồng phát từ máy chủ nguồn phản hồi chậm hoặc bị chặn trên trình duyệt. Bạn có thể sao chép URL để mở bằng VLC/IINA.'
-              );
-              return 'error';
-            }
-            return prev;
-          });
-        }
-      }, 5000);
-
-      hlsRef.current = hls;
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (cancelled) {
-          return;
-        }
-        const byLabel = new Map<string, {label: string; level: number}>();
-        hls?.levels.forEach((level, index) => {
-          if (level.height > 0) {
-            const label = qualityLabel(level.height);
-            const existing = byLabel.get(label);
-            if (!existing || hls!.levels[existing.level].height < level.height) {
-              byLabel.set(label, {label, level: index});
-            }
-          }
-        });
-        const choices = Array.from(byLabel.values()).sort((a, b) => hls!.levels[a.level].height - hls!.levels[b.level].height);
-        setAvailableQualities([{label: 'Auto', level: -1}, ...choices]);
-        setCurrentQuality('Auto');
-        videoEl.muted = isMuted;
-        const playPromise = videoEl.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {
-            if (!cancelled) {
-              setIsPlaying(false);
-            }
-          });
-        }
-      });
-
-      hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
-        const level = hls?.levels[data.level];
-        if (level?.height) setCurrentQuality(qualityLabel(level.height));
-      });
-
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal && !cancelled) {
-          if (connectTimeout !== null) {
-            window.clearTimeout(connectTimeout);
-          }
-          hls?.destroy();
-          setLiveStatus('error');
-          setLiveErrorMessage(
-            'Luồng phát từ máy chủ nguồn hiện không phản hồi hoặc bị chặn CORS trên trình duyệt.'
-          );
-        }
-      });
-
-      hls.loadSource(streamUrl);
-      hls.attachMedia(videoEl);
     } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+      // Prefer native HLS where available (notably Safari) without loading hls.js.
       videoEl.src = streamUrl;
       videoEl.play().catch(() => {
         if (!cancelled) {
@@ -264,8 +189,94 @@ export function VideoPlayerModal({
         }
       });
     } else {
-      setLiveStatus('error');
-      setLiveErrorMessage('Trình duyệt hiện tại không hỗ trợ giải mã luồng HLS.');
+      // hls.js is large; load it only after a user opens an HLS stream.
+      const startHlsPlayback = async () => {
+        try {
+          const {default: HlsModule} = await import('hls.js');
+          if (cancelled) return;
+          if (!HlsModule.isSupported()) {
+            setPlaybackStatus('error');
+            setPlaybackErrorMessage('Trình duyệt hiện tại không hỗ trợ giải mã luồng HLS.');
+            return;
+          }
+
+          hls = new HlsModule({
+            enableWorker: true,
+            lowLatencyMode: true,
+            manifestLoadingTimeOut: 4000,
+            manifestLoadingMaxRetry: 1,
+            levelLoadingTimeOut: 4000,
+            levelLoadingMaxRetry: 1,
+            fragLoadingTimeOut: 4000,
+            fragLoadingMaxRetry: 1,
+          });
+
+          connectTimeout = window.setTimeout(() => {
+            if (!cancelled) {
+              hls?.destroy();
+              setPlaybackStatus((prev) => {
+                if (prev === 'connecting') {
+                  setPlaybackErrorMessage(
+                    'Luồng phát từ máy chủ nguồn phản hồi chậm hoặc bị chặn trên trình duyệt. Bạn có thể sao chép URL để mở bằng VLC/IINA.'
+                  );
+                  return 'error';
+                }
+                return prev;
+              });
+            }
+          }, 5000);
+
+          hlsRef.current = hls;
+          hls.on(HlsModule.Events.MANIFEST_PARSED, () => {
+            if (cancelled) return;
+            const byLabel = new Map<string, {label: string; level: number}>();
+            hls?.levels.forEach((level, index) => {
+              if (level.height > 0) {
+                const label = qualityLabel(level.height);
+                const existing = byLabel.get(label);
+                if (!existing || hls!.levels[existing.level].height < level.height) {
+                  byLabel.set(label, {label, level: index});
+                }
+              }
+            });
+            const choices = Array.from(byLabel.values()).sort((a, b) => hls!.levels[a.level].height - hls!.levels[b.level].height);
+            setAvailableQualities([{label: 'Auto', level: -1}, ...choices]);
+            setCurrentQuality('Auto');
+            videoEl.muted = isMuted;
+            const playPromise = videoEl.play();
+            if (playPromise && typeof playPromise.catch === 'function') {
+              playPromise.catch(() => {
+                if (!cancelled) setIsPlaying(false);
+              });
+            }
+          });
+
+          hls.on(HlsModule.Events.LEVEL_SWITCHED, (_event, data) => {
+            const level = hls?.levels[data.level];
+            if (level?.height) setCurrentQuality(qualityLabel(level.height));
+          });
+
+          hls.on(HlsModule.Events.ERROR, (_event, data) => {
+            if (data.fatal && !cancelled) {
+              if (connectTimeout !== null) window.clearTimeout(connectTimeout);
+              hls?.destroy();
+              setPlaybackStatus('error');
+              setPlaybackErrorMessage(
+                'Luồng phát từ máy chủ nguồn hiện không phản hồi hoặc bị chặn CORS trên trình duyệt.'
+              );
+            }
+          });
+
+          hls.loadSource(streamUrl);
+          hls.attachMedia(videoEl);
+        } catch {
+          if (!cancelled) {
+            setPlaybackStatus('error');
+            setPlaybackErrorMessage('Không thể tải bộ giải mã HLS cho luồng phát này.');
+          }
+        }
+      };
+      void startHlsPlayback();
     }
 
     return () => {
@@ -430,7 +441,7 @@ export function VideoPlayerModal({
   const handleSeek = (nextTime: number) => {
     const limit = isStreamable ? streamDuration : item.durationSec;
     const next = Math.max(0, Math.min(limit || 0, nextTime));
-    if (isStreamable && videoRef.current && !isLiveStream) videoRef.current.currentTime = next;
+    if (isStreamable && videoRef.current && true) videoRef.current.currentTime = next;
     setCurrentSec(next);
   };
 
@@ -494,9 +505,7 @@ export function VideoPlayerModal({
               {item.title}
             </h2>
             <p className="font-mono text-[11px] text-zinc-400 truncate">
-              {isLiveStream
-                ? `${item.groupTitle ?? item.categoryLabel} · ${item.hlsTag}`
-                : `${item.categoryLabel} · ${formatCompactViews(item.views)}`}
+              {`${item.categoryLabel} · ${formatCompactViews(item.views)}`}
             </p>
           </div>
           <button
@@ -553,12 +562,12 @@ export function VideoPlayerModal({
                     playsInline
                     muted={isMuted}
                     className="h-full w-full min-w-0 bg-black object-contain"
-                    onWaiting={() => setLiveStatus('connecting')}
+                    onWaiting={() => setPlaybackStatus('connecting')}
                     onPause={() => setIsPlaying(false)}
                     onEnded={() => setIsPlaying(false)}
                   />
 
-                  {liveStatus === 'connecting' && (
+                  {playbackStatus === 'connecting' && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/90 px-4 text-center">
                       <RefreshCw className="h-6 w-6 animate-spin text-white" aria-hidden="true" />
                       <p className="font-mono text-xs text-zinc-300">
@@ -567,7 +576,7 @@ export function VideoPlayerModal({
                     </div>
                   )}
 
-                  {liveStatus === 'error' && (
+                  {playbackStatus === 'error' && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/95 px-4 text-center">
                       <AlertCircle className="h-6 w-6 text-amber-400" aria-hidden="true" />
                       <div className="space-y-1">
@@ -575,7 +584,7 @@ export function VideoPlayerModal({
                           Luồng phát bị hạn chế trên trình duyệt
                         </p>
                         <p className="text-xs leading-relaxed text-zinc-400 line-clamp-3">
-                          {liveErrorMessage}
+                          {playbackErrorMessage}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2">
@@ -627,17 +636,13 @@ export function VideoPlayerModal({
               )}
 
               <div className="pointer-events-none absolute left-2.5 top-2.5 rounded-none border border-white/[0.14] bg-black/85 px-2 py-0.5 font-mono text-[10px] text-zinc-200">
-                {isLiveStream
-                  ? `LIVE · ${currentQuality}`
-                  : isStreamable
-                    ? `VOD · ${currentQuality}`
-                    : 'PREVIEW · STILL IMAGE'}
+                {isStreamable ? `VOD · ${currentQuality}` : 'PREVIEW · STILL IMAGE'}
               </div>
             </div>
 
             {/* Player Controls */}
             <div className={`space-y-3 border-t border-white/[0.1] bg-[#060606] px-3 py-3 ${isFullscreen ? 'shrink-0 pb-[calc(env(safe-area-inset-bottom)+12px)]' : ''}`}>
-              {!isLiveStream && (
+              {!false && (
                 <div className="flex items-center gap-3">
                   <label htmlFor="video-seek" className="sr-only">
                     Tiến độ phát video
@@ -656,7 +661,7 @@ export function VideoPlayerModal({
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  {!isLiveStream && (
+                  {!false && (
                     <button type="button" onClick={() => handleSeek(currentSec - 10)} aria-label="Lùi 10 giây" className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35">
                       <SkipBack className="h-4 w-4" />
                     </button>
@@ -670,7 +675,7 @@ export function VideoPlayerModal({
                     {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
                   </button>
 
-                  {!isLiveStream && (
+                  {!false && (
                     <button type="button" onClick={() => handleSeek(currentSec + 10)} aria-label="Tiến 10 giây" className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35">
                       <SkipForward className="h-4 w-4" />
                     </button>
@@ -684,12 +689,7 @@ export function VideoPlayerModal({
                     {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                   </button>
 
-                  {isLiveStream ? (
-                    <span className="ml-1 inline-flex items-center gap-1.5 font-mono text-[11px] text-white">
-                      <span className="h-2 w-2 rounded-none bg-rose-500" aria-hidden="true" />
-                      LIVE
-                    </span>
-                  ) : isStreamable ? (
+                  {isStreamable ? (
                     <span className="ml-1 font-mono text-[11px] text-zinc-300 tabular-nums">
                       {formatDuration(currentSec)} / {formatDuration(displayDuration)}
                     </span>
@@ -761,7 +761,7 @@ export function VideoPlayerModal({
                 </div>
               </div>
 
-              {!isLiveStream && (
+              {!false && (
                 <div className="h-[2px] w-full overflow-hidden rounded-none bg-white/10" aria-hidden="true">
                   <div
                     className="h-full bg-white transition-all duration-300"
@@ -777,9 +777,7 @@ export function VideoPlayerModal({
             <div className="space-y-1">
               <p className="text-sm leading-relaxed text-zinc-300">{item.description}</p>
               <p className="font-mono text-[11px] text-zinc-400">
-                {isLiveStream
-                  ? `${item.groupTitle ?? item.categoryLabel} · ${item.hlsTag}`
-                  : `${item.year} · ${item.hlsTag}`}
+                {`${item.year} · ${item.hlsTag}`}
               </p>
             </div>
 
@@ -790,7 +788,7 @@ export function VideoPlayerModal({
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-none border border-white/[0.16] bg-black px-3 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
               >
                 <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-white text-white' : 'text-zinc-300'}`} />
-                <span>{isSaved ? 'Đã lưu' : isLiveStream ? 'Lưu kênh' : 'Lưu video'}</span>
+                <span>{isSaved ? 'Đã lưu' : 'Lưu video'}</span>
               </button>
               <button
                 type="button"
@@ -807,7 +805,7 @@ export function VideoPlayerModal({
           {!isFullscreen && upNext.length > 0 && (
             <div className="space-y-3 border-t border-white/[0.1] pt-4">
               <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                {isLiveStream ? 'Kênh cùng nhóm' : 'Tiếp theo'}
+                Tiếp theo
               </h3>
               <div className="grid grid-cols-1 gap-2.5">
                 {upNext.map((nextItem) => (
@@ -821,9 +819,7 @@ export function VideoPlayerModal({
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-white truncate">{nextItem.title}</p>
                       <p className="mt-0.5 font-mono text-[11px] text-zinc-400 tabular-nums truncate">
-                        {nextItem.isLive
-                          ? `${nextItem.groupTitle ?? 'Trực tiếp'} · LIVE`
-                          : `${nextItem.categoryLabel} · ${formatDuration(nextItem.durationSec)}`}
+                        {`${nextItem.categoryLabel} · ${formatDuration(nextItem.durationSec)}`}
                       </p>
                       {nextItem.approvalStatus === 'pending' && (
                         <p className="mt-0.5 text-xs font-semibold text-amber-200">Chờ Admin duyệt</p>
@@ -851,7 +847,7 @@ function UpNextThumb({item}: {item: MediaItem}) {
           alt={item.title}
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
-          className={`h-full w-full ${item.isLive ? 'object-contain bg-[#90909A]/90 p-1' : 'object-cover'}`}
+          className="h-full w-full object-cover"
         />
       </div>
     );
@@ -860,7 +856,7 @@ function UpNextThumb({item}: {item: MediaItem}) {
   return (
     <div className="flex h-16 w-11 shrink-0 items-center justify-center overflow-hidden rounded-none border border-white/[0.1] bg-black">
       <span className="font-mono text-[10px] text-zinc-400">
-        {item.isLive ? 'LIVE' : 'VOD'}
+        VIDEO
       </span>
     </div>
   );

@@ -32,10 +32,14 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   const html = renderToStaticMarkup(<App />);
 
   assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
-  const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
-  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Đã lưu', 'Hồ sơ']) {
-    assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
-  }
+  assert.doesNotMatch(html, /Đêm Mưa Phố Đèn Lồng|Hải Trình Vịnh Băng Bắc Âu|Phiên Thu Âm Băng Từ Mộc/);
+  assert.doesNotMatch(html, /aria-label="Tiêu điểm nổi bật"/);
+  assert.doesNotMatch(html, /auth\.html|Đăng nhập \/ Đăng ký/);
+  assert.match(html, /aria-label="Mở menu điều hướng"/);
+  assert.match(html, /aria-controls="primary-navigation-menu"/);
+  assert.doesNotMatch(html, /Thanh điều hướng di động|fixed bottom-0/);
+  assert.match(html, /Video mới cập nhật/);
+  assert.doesNotMatch(html, /Trực tiếp|Creator Live Studio|Telegram Live|Truyền hình M3U|aria-label=\"Danh sách kênh truyền hình/);
   assert.equal(analytics.callCount(), 1);
 });
 
@@ -46,7 +50,10 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
   await t.test('renders exactly one Analytics instance without browser storage', () => {
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /HGXXX Admin/);
+    assert.match(html, /VITAMIN\.LIVE Admin/);
+    assert.match(html, /Phê duyệt video/);
+    assert.doesNotMatch(html, /Tải video MP4 lên Cloudflare Stream|Nhập URL phát video trực tiếp|Nạp tệp nguồn \(JSON \/ M3U\)/);
+    assert.doesNotMatch(html, /Xóa nguồn|Nhập URL trực tiếp ở trên/);
     assert.equal(analytics.callCount(), 1);
   });
 
@@ -146,6 +153,29 @@ test('the player is an inline region on the storefront and a dialog in Admin', a
   const modal = renderToStaticMarkup(<VideoPlayerModal {...props} />);
   assert.match(modal, /role="dialog" aria-modal="true"/);
 
-  const live = renderToStaticMarkup(<VideoPlayerModal {...props} embedded item={{...props.item, isLive: true}} />);
-  assert.doesNotMatch(live, /id="video-seek"/);
+});
+
+
+test('real video cards and featured slots remain visible when thumbnails are missing', async () => {
+test('all media cards stay visible while hero banners require a real source thumbnail', async () => {
+  const {MediaCard} = await import('./components/MediaCard');
+  const {HeroCarousel} = await import('./components/HeroCarousel');
+  const {MEDIA_CATALOG} = await import('./utils/mediaCatalog');
+  const missingThumbnail = {...MEDIA_CATALOG[0], thumbnail: null};
+  const card = renderToStaticMarkup(<MediaCard item={missingThumbnail} isSaved={false} onPlay={() => {}} onToggleSave={() => {}} />);
+  const hero = renderToStaticMarkup(<HeroCarousel items={[missingThumbnail]} savedIds={[]} onPlay={() => {}} onToggleSave={() => {}} />);
+  assert.match(card, /Đang cập nhật ảnh/);
+  assert.match(card, /aria-label="Phát/);
+  assert.match(hero, /Tiêu điểm nổi bật/);
+  assert.match(hero, /Đêm Mưa Phố Đèn Lồng/);
+});
+
+test('featured area keeps a visible empty video slot when no approved records exist', async () => {
+  const {HeroCarousel} = await import('./components/HeroCarousel');
+  const hero = renderToStaticMarkup(<HeroCarousel items={[]} savedIds={[]} onPlay={() => {}} onToggleSave={() => {}} />);
+  assert.match(hero, /Video nổi bật/);
+  assert.match(hero, /Video đã được duyệt sẽ hiển thị/);
+  assert.match(card, /Ảnh bìa nguồn chưa khả dụng/);
+  assert.match(card, /Đêm Mưa Phố Đèn Lồng/);
+  assert.equal(hero, '');
 });
