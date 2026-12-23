@@ -10,6 +10,20 @@ export type SortMode = 'featured' | 'views' | 'duration';
 
 export type StreamQuality = '1080p' | '720p' | '480p';
 
+export function isLiveMediaRecord(record: Record<string, unknown>): boolean {
+  const truthy = (value: unknown) => value === true || value === 1 || value === '1' || value === 'true';
+  if (['isLive', 'is_live', 'live', 'is_live_stream'].some((key) => truthy(record[key]))) return true;
+
+  const liveMarkers = new Set(['live', 'livestream', 'live_stream', 'live-stream', 'stream_live', 'telegram live']);
+  const fields = ['type', 'kind', 'media_type', 'content_type', 'stream_type', 'playback_type', 'status', 'category', 'categoryLabel', 'subtitle', 'director'];
+  return fields.some((key) => {
+    const value = record[key];
+    if (typeof value !== 'string') return false;
+    const normalized = value.trim().toLowerCase().replace(/[\\s-]+/g, '_');
+    return liveMarkers.has(normalized) || normalized.includes('telegram_live') || normalized === 'đang_live';
+  });
+}
+
 export interface MediaItem {
   id: string;
   title: string;
