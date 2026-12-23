@@ -7,6 +7,7 @@ import {
   Clock,
   Compass,
   House,
+  Menu,
   Clapperboard,
   FolderOpen,
   QrCode,
@@ -86,6 +87,7 @@ function channelToMediaItem(ch: M3uChannel): MediaItem {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [menuOpen, setMenuOpen] = useState(false);
   const [ageAllowed, setAgeAllowed] = useState(() => { try { return window.localStorage.getItem('vitamin_age_gate_v1') === 'accepted'; } catch { return false; } });
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const ageCheckboxRef = useRef<HTMLInputElement>(null);
@@ -389,13 +391,13 @@ export default function App() {
   );
 
   const featuredItems = useMemo(
-    () => fullVodCatalog.filter((item) => !item.isLive && Boolean(item.thumbnail?.trim())).slice(0, 5),
+    () => fullVodCatalog.filter((item) => !item.isLive).slice(0, 5),
     [fullVodCatalog]
   );
 
   const visibleVodItems = useMemo(
     () =>
-      filterAndSortMedia(fullVodCatalog.filter((item) => !item.isLive && Boolean(item.thumbnail?.trim())), {
+      filterAndSortMedia(fullVodCatalog.filter((item) => !item.isLive), {
         category,
         query,
         sort,
@@ -447,7 +449,7 @@ export default function App() {
     }
     return recentIds
       .map((id) => map.get(id))
-      .filter((item): item is MediaItem => Boolean(item && !item.isLive && item.thumbnail?.trim()))
+      .filter((item): item is MediaItem => Boolean(item && !item.isLive))
       .slice(0, 6);
   }, [recentIds, fullVodCatalog, liveChannels]);
 
@@ -537,6 +539,7 @@ export default function App() {
   const handleSelectNavTab = (tab: NavTab) => {
     cancelPlaybackRequest();
     setActiveTab(tab);
+    setMenuOpen(false);
     if (tab === 'home' || tab === 'videos' || tab === 'discover') {
       setCategory('all');
       setQuery('');
@@ -547,7 +550,7 @@ export default function App() {
     <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
       <div inert={!ageAllowed} className="contents">
       {/* Strictly Mobile-Portrait Shell (max-w-[420px], 16px rhythm, no PC layout) */}
-      <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-20">
+      <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-4">
         {/* Compact Sticky Top Bar (48px) */}
         <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
           <div className="flex h-12 items-center justify-between gap-3 px-4">
@@ -567,6 +570,9 @@ export default function App() {
             </a>
 
             <div className="flex items-center gap-2 shrink-0">
+              <button type="button" onClick={() => setMenuOpen((open) => !open)} aria-label={menuOpen ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'} aria-expanded={menuOpen} aria-controls="primary-navigation-menu" className="inline-flex min-h-[36px] min-w-[40px] items-center justify-center border border-white/[0.18] bg-black text-white hover:border-white/50">
+                {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+              </button>
               <a
                 href={resolveAppUrl('/admin.html')}
                 className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0"
@@ -585,6 +591,34 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        {menuOpen && (
+          <div className="fixed inset-0 z-40 mx-auto w-full max-w-[420px]" role="presentation">
+            <button type="button" aria-label="Đóng menu" onClick={() => setMenuOpen(false)} className="absolute inset-0 h-full w-full bg-black/75" />
+            <nav id="primary-navigation-menu" aria-label="Điều hướng chính" className="vercel-gloss absolute inset-x-0 top-12 border-b border-white/20 p-3 shadow-2xl">
+              <div className="mb-3 flex items-center justify-between border-b border-white/10 px-2 pb-3">
+                <div><p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">VITAMIN.LIVE</p><p className="mt-1 text-sm font-semibold text-white">Điều hướng</p></div>
+                <button type="button" onClick={() => setMenuOpen(false)} aria-label="Đóng menu điều hướng" className="flex h-9 w-9 items-center justify-center border border-white/15 text-zinc-300"><X className="h-4 w-4" /></button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  ['home', 'Trang chủ', House],
+                  ['videos', 'Video', Clapperboard],
+                  ['discover', 'Khám phá', Compass],
+                  ['live', 'Trực tiếp', Radio],
+                  ['creators', 'Creator', FolderOpen],
+                  ['saved', 'Đã lưu', Bookmark],
+                  ['profile', 'Hồ sơ', ShieldCheck],
+                ] as const).map(([tab, label, Icon]) => (
+                  <button key={tab} type="button" onClick={() => handleSelectNavTab(tab)} aria-current={activeTab === tab ? 'page' : undefined} className={`flex min-h-[48px] items-center gap-3 border px-3 text-left text-sm transition-colors ${activeTab === tab ? 'border-white bg-white text-black' : 'border-white/15 bg-black/60 text-zinc-200 hover:border-white/40'}`}>
+                    <Icon className="h-4 w-4 shrink-0" /><span>{label}</span>
+                  </button>
+                ))}
+              </div>
+              <a href={resolveAppUrl('/admin.html')} className="mt-3 flex min-h-[44px] items-center gap-3 border border-white/15 px-3 text-sm text-zinc-200"><ShieldCheck className="h-4 w-4" />Quản trị video</a>
+            </nav>
+          </div>
+        )}
 
         <main id="main-content" className="px-4 pt-4">
           <div
@@ -956,7 +990,15 @@ export default function App() {
                     <button type="button" onClick={() => handleSelectNavTab('videos')} className="min-h-[38px] border border-white/20 px-3 text-xs font-semibold text-white">Tất cả video</button>
                   </div>
                   {featuredItems.length === 0 ? (
-                    <div className="border border-white/15 p-5 text-sm text-zinc-400">Video đã được duyệt sẽ xuất hiện tại đây.</div>
+                    <div className="grid grid-cols-2 gap-3" aria-label="Các vị trí video đang trống">
+                      {Array.from({length: 4}).map((_, index) => (
+                        <div key={index} className="vercel-card flex aspect-[6/9] flex-col items-center justify-center gap-2 border border-white/15 bg-gradient-to-b from-white/[0.05] to-black p-3 text-center">
+                          <Clapperboard className="h-6 w-6 text-zinc-500" />
+                          <span className="text-xs font-semibold text-zinc-300">Ô video {index + 1}</span>
+                          <span className="text-[10px] leading-4 text-zinc-500">Chưa có video được duyệt</span>
+                        </div>
+                      ))}
+                    </div>
                   ) : (
                     <div className="grid grid-cols-2 gap-3">
                       {featuredItems.slice(0, 4).map((item) => <MediaCard key={item.id} item={item} isSaved={savedIds.includes(item.id)} onPlay={handleOpenMedia} onToggleSave={handleToggleSave} />)}
@@ -1132,6 +1174,7 @@ export default function App() {
                   </div>
 
                   {visibleVodItems.length === 0 && savedLiveChannels.length === 0 ? (
+                    activeTab === 'saved' ? (
                     <div className="vercel-gloss flex flex-col items-center justify-center rounded-none border border-white/[0.14] px-4 py-12 text-center">
                       <p className="font-display text-base font-semibold text-white">
                         {activeTab === 'saved'
@@ -1154,6 +1197,17 @@ export default function App() {
                         Xem tất cả nội dung
                       </button>
                     </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-3" aria-label="Các vị trí video đang trống">
+                        {Array.from({length: 4}).map((_, index) => (
+                          <div key={index} className="vercel-card flex aspect-[6/9] flex-col items-center justify-center gap-2 border border-white/15 bg-gradient-to-b from-white/[0.05] to-black p-3 text-center">
+                            <Clapperboard className="h-6 w-6 text-zinc-500" />
+                            <span className="text-xs font-semibold text-zinc-300">Ô video {index + 1}</span>
+                            <span className="text-[10px] leading-4 text-zinc-500">Chưa có video phù hợp</span>
+                          </div>
+                        ))}
+                      </div>
+                    )
                   ) : (
                     <div className="grid grid-cols-2 gap-4">
                       {visibleVodItems.map((item) => (
@@ -1182,88 +1236,10 @@ export default function App() {
           </div>
         </main>
 
-        {/* Persistent Bottom Mobile Tab Bar (Locked to 420px portrait shell across all screen widths) */}
-        <nav
-          aria-label="Thanh điều hướng di động"
-          className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
-        >
-          <div className="flex h-14 items-center justify-between overflow-x-auto">
-            <button
-              type="button"
-              ref={homeButtonRef}
-              onClick={() => handleSelectNavTab('home')}
-              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'home' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'home' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <House className="h-4 w-4" />
-              <span className="text-[10px] font-medium whitespace-nowrap">Trang chủ</span>
-            </button>
-            <button type="button" onClick={() => handleSelectNavTab('videos')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'videos' ? 'text-white' : 'text-zinc-500'}`}><span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'videos' ? 'scale-x-100' : 'scale-x-0'}`} /><Clapperboard className="h-4 w-4" /><span className="text-[10px] font-medium whitespace-nowrap">Video</span></button>
-            <button type="button" onClick={() => handleSelectNavTab('discover')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'discover' ? 'text-white' : 'text-zinc-500'}`}><span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'discover' ? 'scale-x-100' : 'scale-x-0'}`} /><Compass className="h-4 w-4" /><span className="text-[10px] font-medium whitespace-nowrap">Khám phá</span></button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('live')}
-              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'live' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'live' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <Radio className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Trực tiếp</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('creators')}
-              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'creators' ? 'text-violet-200' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'creators' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <FolderOpen className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Creator</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('saved')}
-              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'saved' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'saved' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <Bookmark className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Đã lưu</span>
-            </button>
-            <button type="button" onClick={() => handleSelectNavTab('profile')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'profile' ? 'text-violet-200' : 'text-zinc-500'}`}>
-              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-violet-300 ${activeTab === 'profile' ? 'scale-x-100' : 'scale-x-0'}`} />
-              <ShieldCheck className="h-4 w-4" /><span className="text-[11px] font-medium">Hồ sơ</span>
-            </button>
-          </div>
-        </nav>
       </div>
 
       {playbackError && (
-        <div className="fixed inset-x-4 bottom-16 z-40 mx-auto flex max-w-[388px] items-center gap-3 border border-amber-500/50 bg-zinc-950 p-3 text-xs text-amber-200">
+        <div className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-[388px] items-center gap-3 border border-amber-500/50 bg-zinc-950 p-3 text-xs text-amber-200">
           <p role="alert" className="flex-1">{playbackError}</p>
           <button type="button" onClick={() => setPlaybackError(null)} aria-label="Đóng thông báo phát video" className="flex min-h-[40px] min-w-[40px] items-center justify-center">
             <X className="h-4 w-4" />
