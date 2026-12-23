@@ -420,6 +420,7 @@ function fixtures(t: TestContext): Parameters<typeof worker.fetch>[1] & {DB: Ret
 const verifiedCatalogEvidence = {
   rights_status: 'approved',
   publication_status: 'published',
+  safety_classification: 'SAFE',
   distribution_rights_verified: true,
   age_verified: true,
   consent_verified: true,
@@ -447,9 +448,9 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
         {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
       ]});
     }
-    assert.equal(url.pathname, '/api/video-sources/source-1/playback');
+    assert.equal(url.pathname, '/api/video-sources/approved-1/playback');
     assert.equal(new Headers(options.headers).get('authorization'), null);
-    return Response.json({items: [], path: url.pathname});
+    return Response.json({stream_url: 'https://media.example.test/approved.m3u8'});
   });
   const request = (path: string, options?: RequestInit) => worker.fetch(new Request(origin + path, options), env);
 
@@ -458,19 +459,37 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
   assert.equal(catalog.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await catalog.json(), {
     items: [
+      {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
       {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
     ],
     total: 1,
   });
 
-  const playback = await request('/api/video-sources/source-1/playback');
+  const playback = await request('/api/video-sources/approved-1/playback');
   assert.equal(playback.status, 200);
-  assert.deepEqual(await playback.json(), {items: [], path: '/api/video-sources/source-1/playback'});
-  assert.equal(upstream.mock.callCount(), 2);
+  assert.deepEqual(await playback.json(), {stream_url: 'https://media.example.test/approved.m3u8'});
+  assert.equal(upstream.mock.callCount(), 3);
 
   assert.equal((await request('/api/video-sources/%2E%2E%2Fsecret/playback')).status, 400);
   assert.equal((await request('/api/video-catalog', {method: 'POST'})).status, 405);
-  assert.equal(upstream.mock.callCount(), 2);
+  assert.equal(upstream.mock.callCount(), 3);
+});
+
+test('playback refuses a source that is not in the verified public VOD catalog', async (t) => {
+  const env = fixtures(t);
+  let playbackCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/api/admin/video-sources') return Response.json({items: [
+      {id: 'pending-1', title: 'Pending video', status: 'pending_review'},
+    ]});
+    if (url.pathname.endsWith('/playback')) playbackCalls += 1;
+    return Response.json({stream_url: 'https://media.example.test/video.m3u8'});
+  });
+  const response = await worker.fetch(new Request(origin + '/api/video-sources/pending-1/playback'), env);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), {error: 'playback_not_authorized'});
+  assert.equal(playbackCalls, 0);
 });
 
 test('public catalog proxy paginates beyond the upstream 500-row cap without duplicating videos', async (t) => {

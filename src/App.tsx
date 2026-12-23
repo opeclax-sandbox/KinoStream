@@ -41,6 +41,7 @@ function toMediaItem(item: CatalogRecord): MediaItem | null {
     director: String(item.provider || item.director || ''),
     thumbnail: poster || null,
     accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]',
+    approvalStatus: 'approved',
     approvalStatus: item.status === 'approved' ? 'approved' : 'pending',
   };
 }
@@ -214,7 +215,7 @@ export default function App() {
                 <section aria-label="Trang chủ video" className="space-y-2">
                   <p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">VITAMIN.LIVE</p>
                   <h1 className="font-display text-2xl font-bold tracking-tight text-white">{activeTab === 'saved' ? 'Video đã lưu' : activeTab === 'videos' ? 'Tất cả video' : 'Trang chủ'}</h1>
-                  <p className="text-sm text-zinc-400">Video đã duyệt có thể phát; video đang chờ kiểm duyệt chỉ hiển thị thông tin và ảnh bìa.</p>
+                  <p className="text-sm text-zinc-400">Chỉ video đã duyệt, đủ bằng chứng quyền phân phối và xác minh an toàn mới xuất hiện.</p>
                 </section>
                 {recentItems.length > 0 && activeTab !== 'saved' && (
                   <section aria-label="Đã xem gần đây" className="space-y-2">
