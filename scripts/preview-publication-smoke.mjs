@@ -27,9 +27,12 @@ try {
   assert.equal(root?.status(), 200, 'Preview storefront should return HTTP 200');
   await page.waitForTimeout(2500);
 
-  const navigation = await page.locator('nav').innerText();
-  assert.doesNotMatch(navigation, /Trực tiếp|Live/i, 'Public navigation must not expose the Live section');
   const bodyText = await page.locator('body').innerText();
+  const navCount = await page.locator('nav').count();
+  console.log(JSON.stringify({url: page.url(), title: await page.title(), navCount, bodyPreview: bodyText.slice(0, 1200), pageErrors, htmlApiResponses, consoleErrors}));
+  assert.ok(navCount > 0, 'Storefront should render its public navigation');
+  const navigation = await page.locator('nav').first().innerText();
+  assert.doesNotMatch(navigation, /Trực tiếp|Live/i, 'Public navigation must not expose the Live section');
   assert.doesNotMatch(bodyText, /Telegram Live|Creator đang phát/, 'Public storefront must not render Live tiles');
 
   const catalogResponse = await page.request.get(new URL('/api/video-catalog', baseUrl).toString());
