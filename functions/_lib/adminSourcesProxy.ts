@@ -44,6 +44,36 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   if (method !== 'GET' && !sameOrigin(request)) return json({error: 'forbidden_origin'}, 403);
   if (!validConfig(env)) return json({error: 'admin_proxy_not_configured'}, 503);
 
+  let forwardedBody: string | undefined;
+  if (method === 'POST' && path === base + '/import') {
+    let payload: unknown;
+    try { payload = await request.json(); } catch { return json({error: 'invalid_json'}, 400); }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
+    const object = payload as Record<string, unknown>;
+    if (!Array.isArray(object.records) || object.records.length === 0 || object.records.length > 100) {
+      return json({error: 'invalid_records'}, 400);
+    }
+    const records: Record<string, unknown>[] = [];
+    const failures: Array<{index: number; error: string}> = [];
+    for (let index = 0; index < object.records.length; index += 1) {
+      const item = object.records[index];
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        failures.push({index, error: 'invalid_record'});
+        continue;
+      }
+      const record = item as Record<string, unknown>;
+      const candidate = typeof record.stream_url === 'string' ? record.stream_url : record.source_url;
+      const probe = await validateMediaUrl(candidate);
+      if (!probe.valid || !probe.finalUrl) {
+        failures.push({index, error: probe.error || 'invalid_media_source'});
+        continue;
+      }
+      records.push({...record, stream_url: probe.finalUrl, source_url: probe.finalUrl});
+    }
+    if (failures.length) return json({error: 'media_validation_failed', failures}, 422);
+    forwardedBody = JSON.stringify({...object, records});
+  }
+
   try {
     const upstream = await fetch(new URL(upstreamPath, env.AI_BOT_API_BASE), {
       method,
@@ -53,7 +83,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
         accept: 'application/json',
         ...(method === 'GET' ? {} : {'content-type': 'application/json'}),
       },
-      body: method === 'GET' ? undefined : await request.text(),
+      body: method === 'GET' ? undefined : forwardedBody ?? await request.text(),
     });
     // Keep authentication failure at the upstream distinct from a missing local session.
     if (upstream.status === 401) return json({error: 'admin_upstream_unauthorized'}, 502);
