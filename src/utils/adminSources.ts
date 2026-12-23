@@ -1,5 +1,4 @@
 import {MediaCategory, MediaItem, StreamQuality} from './mediaCatalog';
-import {parseM3uPlaylist} from './m3uParser';
 
 export type AdminSourceStatus = 'pending' | 'approved' | 'rejected';
 
@@ -65,8 +64,8 @@ export const DEFAULT_ADMIN_SOURCES: AdminSourceRecord[] = [
   {
     id: 'admin-src-bunny-mp4',
     title: 'Big Buck Bunny — Bản Phục Chế HD',
-    subtitle: 'Nguồn trực tiếp · MP4 Stream',
-    description: 'Phim hoạt hình mã nguồn mở dùng để kiểm tra phát trực tiếp trình duyệt.',
+    subtitle: 'Nguồn video · MP4 Stream',
+    description: 'Phim hoạt hình mã nguồn mở dùng để kiểm tra phát video theo yêu cầu trên trình duyệt.',
     category: 'cinema',
     categoryLabel: CATEGORY_LABELS.cinema,
     streamUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
@@ -215,7 +214,7 @@ export function createDirectStreamSource(input: {
     return {error: urlCheck.error};
   }
 
-  const cleanTitle = input.title.trim() || 'Luồng video trực tiếp';
+  const cleanTitle = input.title.trim() || 'Nguồn video theo yêu cầu';
   if (BLOCKED_TERMS_PATTERN.test(cleanTitle)) {
     return {error: 'Tiêu đề chứa nội dung không phù hợp chính sách phê duyệt.'};
   }
@@ -229,7 +228,7 @@ export function createDirectStreamSource(input: {
       id: `admin-direct-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: cleanTitle,
       subtitle: `${CATEGORY_LABELS[category]} · ${tag}`,
-      description: `Nguồn video phát trực tiếp được quản trị viên thêm (${tag}).`,
+      description: `Nguồn video theo yêu cầu được quản trị viên thêm (${tag}).`,
       category,
       categoryLabel: CATEGORY_LABELS[category],
       streamUrl: urlCheck.normalizedUrl,
@@ -292,38 +291,11 @@ export function parseAdminCandidateImport(
   invalidCount: number;
 } {
   const lowerName = fileName.toLowerCase();
-  if (lowerName.endsWith('.m3u') || lowerName.endsWith('.m3u8') || rawText.trim().startsWith('#EXTM3U')) {
-    const channels = parseM3uPlaylist(rawText);
-    const records: AdminSourceRecord[] = [];
-    let blockedCount = 0;
-    for (const ch of channels) {
-      if (BLOCKED_TERMS_PATTERN.test(`${ch.name} ${ch.group} ${ch.streamUrl}`)) {
-        blockedCount += 1;
-        continue;
-      }
-      records.push({
-        id: `admin-m3u-${ch.id}`,
-        title: ch.name,
-        subtitle: `${ch.groupLabel} · ${ch.protocol}`,
-        description: `Nguồn nhập từ danh sách M3U (${fileName}) chờ phê duyệt.`,
-        category: 'sports',
-        categoryLabel: ch.groupLabel,
-        streamUrl: ch.streamUrl,
-        resolution: '1080p',
-        durationSec: 600,
-        origin: fileName,
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-      });
-    }
-    return {records, blockedCount, invalidCount: 0};
-  }
-
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
   } catch {
-    throw new Error('Tệp nguồn không đúng định dạng JSON hoặc #EXTM3U.');
+    throw new Error('Tệp nguồn không đúng định dạng JSON.');
   }
 
   const rawList = Array.isArray(parsed)
