@@ -31,6 +31,12 @@ export function isLiveMediaRecord(record: Record<string, unknown>): boolean {
   }));
 }
 
+export interface PlaybackSource {
+  url: string;
+  type?: string;
+  label?: string;
+}
+
 export interface MediaItem {
   id: string;
   title: string;
@@ -48,6 +54,7 @@ export interface MediaItem {
   accentGradient: string;
   featured?: boolean;
   streamUrl?: string;
+  streamSources?: PlaybackSource[];
   groupTitle?: string;
   approvalStatus?: 'pending' | 'approved' | 'rejected';
 }
