@@ -1,4 +1,4 @@
-import {defineConfig, devices} from '@playwright/test';
+import {defineConfig} from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -17,9 +17,8 @@ export default defineConfig({
   projects: [{
     name: 'mobile-chromium',
     use: {
-      ...devices['iPhone 13'],
-      defaultBrowserType: 'chromium',
       browserName: 'chromium',
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
       viewport: {width: 390, height: 844},
       deviceScaleFactor: 1,
       isMobile: true,
