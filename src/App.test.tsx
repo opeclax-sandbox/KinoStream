@@ -39,6 +39,7 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   assert.match(html, /aria-controls="primary-navigation-menu"/);
   assert.doesNotMatch(html, /Thanh điều hướng di động|fixed bottom-0/);
   assert.match(html, /Video mới cập nhật/);
+  assert.doesNotMatch(html, /Trực tiếp|Creator Live Studio|Telegram Live|Truyền hình M3U|aria-label=\"Danh sách kênh truyền hình/);
   assert.equal(analytics.callCount(), 1);
 });
 
