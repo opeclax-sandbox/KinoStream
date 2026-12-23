@@ -301,9 +301,7 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
     verificationMethod==="server_evidence_verifier"&&
     typeof attestationId==="string"&&Boolean(attestationId.trim())&&
     Number.isFinite(validUntil)&&validUntil>Date.now()&&
-    ["SAFE","APPROVED","CLEARED","LOW_RISK"].includes(safetyStatus)&&
-    hasSafePublicPlayback(item,metadata)&&
-    hasSafePublicPoster(item,metadata);
+    ["SAFE","APPROVED","CLEARED","LOW_RISK"].includes(safetyStatus);
 }
 
 async function findVerifiedVodSource(id:string,env:WorkerEnv):Promise<Record<string,unknown>|null>{
@@ -395,6 +393,10 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
         try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;else return [];}catch{return [];}
       }
       if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata={...metadata,...item.metadata as Record<string,unknown>};
+      // Never put an approved metadata-only record on the public homepage.
+      // It must have both a safe playback URL and a real poster (or a verified
+      // Cloudflare Stream UID from which the official poster URL is derived).
+      if(!hasSafePublicPlayback(item,metadata)||!hasSafePublicPoster(item,metadata))return [];
       const provider=typeof item.provider==="string"?item.provider:"video";
       const streamUrl=typeof item.stream_url==="string"?item.stream_url:"";
       const imageValues=[
