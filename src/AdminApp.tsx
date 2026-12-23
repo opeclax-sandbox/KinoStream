@@ -402,14 +402,24 @@ export default function AdminApp() {
     if (!file) return;
     try {
       const parsed = parseAdminCandidateImport(await file.text(), file.name);
-      if (!parsed.records.length) {
-        setNotice({type: 'error', message: 'Không có nguồn hợp lệ; đã chặn ' + parsed.blockedCount + ' mục.'});
+      const verifiedRecords: AdminSourceRecord[] = [];
+      const probeErrors: string[] = [];
+      for (const record of parsed.records) {
+        try {
+          const finalUrl = await validateRemoteMedia(record.streamUrl);
+          verifiedRecords.push({...record, streamUrl: finalUrl});
+        } catch (error) {
+          probeErrors.push(record.title + ': ' + (error instanceof Error ? error.message : 'URL không hợp lệ'));
+        }
+      }
+      if (!verifiedRecords.length) {
+        setNotice({type: 'error', message: 'Không có nguồn media vượt qua kiểm tra. ' + probeErrors.slice(0, 3).join(' · ')});
       } else {
         await apiRequest('/api/admin/video-sources/import', {
           method: 'POST',
           body: JSON.stringify({
             provider: 'kinostream',
-            records: parsed.records.map((record) => ({
+            records: verifiedRecords.map((record) => ({
               external_id: record.id, title: record.title, description: record.description,
               category: record.category, source_url: record.streamUrl, stream_url: record.streamUrl,
               stream_type: inferStreamTag(record.streamUrl),
@@ -426,7 +436,7 @@ export default function AdminApp() {
         });
         await reloadSources();
         if (signal.aborted) return;
-        setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' nguồn vào hàng chờ HGXXX. Trạng thái hidden / pending_review được giữ nguyên; xem thử chỉ dành cho quản trị.'});
+        setNotice({type: 'success', message: 'Đã nhập ' + verifiedRecords.length + ' nguồn đã xác minh; loại ' + probeErrors.length + ' nguồn lỗi. ' + probeErrors.slice(0, 2).join(' · ')});
       }
     } catch (error) {
       if (signal.aborted) return;
