@@ -36,9 +36,10 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   assert.doesNotMatch(html, /aria-label="Tiêu điểm nổi bật"/);
   assert.doesNotMatch(html, /auth\.html|Đăng nhập \/ Đăng ký/);
   const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
-  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Đã lưu', 'Hồ sơ']) {
+  for (const label of ['Trang chủ', 'Video', 'Khám phá', 'Trực tiếp', 'Creator', 'Đã lưu', 'Hồ sơ']) {
     assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
   }
+  assert.match(html, /Video mới cập nhật/);
   assert.equal(analytics.callCount(), 1);
 });
 
