@@ -10,7 +10,6 @@ import {
   Clapperboard,
   FolderOpen,
   QrCode,
-  Radio,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -395,7 +394,7 @@ export default function App() {
 
   const visibleVodItems = useMemo(
     () =>
-      filterAndSortMedia(fullVodCatalog.filter((item) => !item.isLive && Boolean(item.thumbnail?.trim())), {
+      filterAndSortMedia(fullVodCatalog.filter((item) => !item.isLive), {
         category,
         query,
         sort,
