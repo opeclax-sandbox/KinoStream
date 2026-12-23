@@ -22,6 +22,8 @@ test('parseCompliantJsonCatalog imports approved SFW items and skips unapproved 
         age_evidence_ref: 'test:age',
         consent_evidence_ref: 'test:consent',
         valid_until: '2099-12-31T23:59:59.000Z',
+        verification_method: 'server_evidence_verifier',
+        verification_attestation_id: 'test-attestation:approved',
         playback_url: 'https://example.com/stream.m3u8',
       },
       {
@@ -43,6 +45,8 @@ test('parseCompliantJsonCatalog imports approved SFW items and skips unapproved 
         age_evidence_ref: 'test:age',
         consent_evidence_ref: 'test:consent',
         valid_until: '2099-12-31T23:59:59.000Z',
+        verification_method: 'server_evidence_verifier',
+        verification_attestation_id: 'test-attestation:approved',
       },
       {
         id: 'invalid-1',
@@ -100,6 +104,8 @@ test('parseCompliantJsonCatalog blocks child sexual-safety signals before public
     age_evidence_ref: 'test:age',
     consent_evidence_ref: 'test:consent',
     valid_until: '2099-12-31T23:59:59.000Z',
+        verification_method: 'server_evidence_verifier',
+        verification_attestation_id: 'test-attestation:approved',
   }]}));
   assert.equal(result.items.length, 0);
   assert.equal(result.skippedUnsafe, 1);
