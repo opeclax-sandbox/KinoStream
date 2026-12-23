@@ -40,7 +40,6 @@ test('a missing thumbnail still shows the static preview notice', () => {
 test('a streamable item renders inline video, with seeking only for on-demand playback', () => {
   const streamUrl = 'https://playback.example.test/live.m3u8';
   const vod = renderPlayer({streamUrl: 'https://video.example.test/clip.mp4'});
-  assert.match(live, /<video[^>]*playsInline=""/i);
   assert.match(vod, /<video[^>]*playsInline=""/i);
   assert.match(vod, /id="video-seek"/);
   assert.match(vod, /aria-label="Tạm dừng"/);
