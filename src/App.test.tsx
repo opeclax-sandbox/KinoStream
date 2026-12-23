@@ -167,7 +167,7 @@ test('real video cards and featured slots remain visible when thumbnails are mis
   assert.match(card, /Đang cập nhật ảnh/);
   assert.match(card, /aria-label="Phát/);
   assert.match(hero, /Tiêu điểm nổi bật/);
-  assert.match(hero, /missing-thumbnail/);
+  assert.match(hero, /Đêm Mưa Phố Đèn Lồng/);
 });
 
 test('featured area keeps a visible empty video slot when no approved records exist', async () => {
