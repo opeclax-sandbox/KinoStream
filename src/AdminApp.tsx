@@ -364,14 +364,17 @@ export default function AdminApp() {
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/rights', {
           method: 'PATCH',
           body: JSON.stringify({
-            distribution_rights_verified: true, age_verified: true, consent_verified: true,
             distribution_evidence_ref: evidence.distribution, age_evidence_ref: evidence.age,
-            consent_evidence_ref: evidence.consent, valid_until: evidence.validUntil,
+            consent_evidence_ref: evidence.consent,
           }),
         });
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/review', {
           method: 'PATCH',
-          body: JSON.stringify({action: 'approve', reason: 'Rights evidence references supplied by admin during source creation.'}),
+          body: JSON.stringify({
+            action: 'approve', reason: 'Evidence verification requested by admin.',
+            distribution_evidence_ref: evidence.distribution, age_evidence_ref: evidence.age,
+            consent_evidence_ref: evidence.consent,
+          }),
         });
       }
 
@@ -455,14 +458,17 @@ export default function AdminApp() {
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
         method: 'PATCH',
         body: JSON.stringify({
-          distribution_rights_verified: true, age_verified: true, consent_verified: true,
           distribution_evidence_ref: distribution, age_evidence_ref: age,
-          consent_evidence_ref: consent, valid_until: validUntil,
+          consent_evidence_ref: consent,
         }),
       });
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
         method: 'PATCH',
-        body: JSON.stringify({action: 'approve', reason: 'Evidence references submitted by reviewer.'}),
+        body: JSON.stringify({
+          action: 'approve', reason: 'Evidence verification requested by reviewer.',
+          distribution_evidence_ref: distribution, age_evidence_ref: age,
+          consent_evidence_ref: consent,
+        }),
       });
       await reloadSources();
       if (signal.aborted) return;
