@@ -420,6 +420,7 @@ function fixtures(t: TestContext): Parameters<typeof worker.fetch>[1] & {DB: Ret
 const verifiedCatalogEvidence = {
   rights_status: 'approved',
   publication_status: 'published',
+  safety_classification: 'SAFE',
   distribution_rights_verified: true,
   age_verified: true,
   consent_verified: true,
