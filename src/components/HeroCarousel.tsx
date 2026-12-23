@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {Bookmark, ChevronLeft, ChevronRight, Play} from 'lucide-react';
+import {Bookmark, ChevronLeft, ChevronRight, Pause, Play} from 'lucide-react';
 import {MediaItem, formatDuration} from '../utils/mediaCatalog';
 import {resolveAppUrl} from '../utils/assetUrl';
 
@@ -14,10 +14,16 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
   const [activeIndex, setActiveIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
+  const [isPaused, setIsPaused] = useState(false);
+  const [hasFocus, setHasFocus] = useState(false);
+
   useEffect(() => {
     setActiveIndex(0);
     setFailedImages({});
-    if (items.length < 2) return;
+  }, [items]);
+
+  useEffect(() => {
+    if (items.length < 2 || isPaused || hasFocus) return;
     const timer = window.setInterval(() => {
       setActiveIndex((current) => {
         const currentIndex = current % items.length;
@@ -26,7 +32,7 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
       });
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [items]);
+  }, [items.length, isPaused, hasFocus]);
 
   if (items.length === 0) {
     return null;
@@ -47,9 +53,23 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
 
   return (
     <section
-      aria-label="Video nổi bật · tự động đổi ngẫu nhiên mỗi 5 giây"
+      aria-label="Video nổi bật"
+      onFocus={() => setHasFocus(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setHasFocus(false);
+      }}
       className="vercel-gloss relative overflow-hidden rounded-none border border-white/[0.15]"
     >
+      {items.length > 1 && (
+        <button
+          type="button"
+          onClick={() => setIsPaused((paused) => !paused)}
+          aria-label={isPaused ? 'Tiếp tục tự động chuyển slide' : 'Tạm dừng tự động chuyển slide'}
+          className="absolute right-3 top-3 z-20 flex min-h-[44px] min-w-[44px] items-center justify-center border border-white/[0.2] bg-black/80 text-white focus-visible:outline-2 focus-visible:outline-white"
+        >
+          {isPaused ? <Play aria-hidden="true" className="h-4 w-4" /> : <Pause aria-hidden="true" className="h-4 w-4" />}
+        </button>
+      )}
       <div className="relative aspect-[6/9] max-h-[460px] w-full overflow-hidden flex flex-col justify-end">
         {showImage ? (
           <img
@@ -88,6 +108,11 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
                 /
               </span>
               <span className="tabular-nums">{formatDuration(activeItem.durationSec)}</span>
+              {activeItem.approvalStatus === 'pending' && (
+                <span className="border border-amber-400/50 bg-black/90 px-2 py-1 font-semibold text-amber-200">
+                  Chờ Admin duyệt
+                </span>
+              )}
             </div>
 
             <h1 className="font-display text-2xl font-bold leading-tight tracking-tight text-white text-balance">

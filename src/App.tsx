@@ -454,6 +454,7 @@ export default function App() {
   };
 
   const handleOpenMedia = async (item: MediaItem) => {
+    cancelPlaybackRequest();
     if (item.approvalStatus === 'pending') {
       setPlaybackError('Video đang trong quá trình chờ Admin duyệt.');
       return;
@@ -469,7 +470,6 @@ export default function App() {
       setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
       return;
     }
-    cancelPlaybackRequest();
     const channel = liveChannels.find((entry) => entry.id === item.id);
     if (item.isLive && channel) {
       openPlayer(channelToMediaItem(channel));

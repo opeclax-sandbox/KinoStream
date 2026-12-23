@@ -11,17 +11,21 @@ const catalog = Array.from({length: 36}, (_, index) => ({
   stream_type: 'HLS',
 }));
 
-async function openFeed(page: import('@playwright/test').Page) {
+async function openFeed(page: import('@playwright/test').Page, items = catalog) {
   await page.route('**/api/video-catalog', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({items: catalog}),
+    body: JSON.stringify({items}),
   }));
   await page.route('**/api/public/creators', route => route.fulfill({json: {items: []}}));
   await page.route('**/api/public/live-rooms', route => route.fulfill({json: {items: []}}));
   await page.route('**/api/public/telegram/media', route => route.fulfill({json: {items: []}}));
   await page.route('**/api/public/telegram/live', route => route.fulfill({json: {items: []}}));
   await page.goto('/');
+  const ageGate = page.getByRole('dialog', {name: 'Chỉ dành cho người trưởng thành'});
+  await ageGate.getByRole('checkbox').check();
+  await ageGate.getByRole('button', {name: 'XÁC NHẬN VÀ TIẾP TỤC'}).click();
+  await expect(ageGate).toBeHidden();
   await expect(page.getByRole('heading', {name: 'Tuyển chọn'})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Phát Video kiểm thử dọc số 01'})).toBeVisible();
 }
@@ -99,8 +103,53 @@ test('scroll settles after a smooth programmatic scroll and reports frame timing
       p95FrameMs: sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : 0,
     };
   });
-  expect(result.finalY).toBeGreaterThan(0);
+  expect(result.target).toBeGreaterThan(0);
+  expect(Math.abs(result.finalY - result.target)).toBeLessThanOrEqual(2);
   expect(result.samples).toBeGreaterThan(0);
   // Diagnostic threshold only; hardware-specific smoothness must be measured on devices.
   expect(result.p95FrameMs).toBeLessThan(100);
+});
+
+test('hero rotation preserves focus and can be paused until explicitly resumed', async ({page}) => {
+  await page.clock.install();
+  await openFeed(page);
+  const hero = page.getByRole('region', {name: 'Video nổi bật'});
+  const title = hero.getByRole('heading');
+  const firstTitle = await title.textContent();
+  const play = hero.getByRole('button', {name: 'Phát ngay'});
+  await play.focus();
+  await page.clock.fastForward(6000);
+  await expect(play).toBeFocused();
+  await expect(title).toHaveText(firstTitle!);
+
+  await hero.getByRole('button', {name: 'Tạm dừng tự động chuyển slide'}).press('Enter');
+  await hero.getByRole('button', {name: 'Tiếp tục tự động chuyển slide'}).blur();
+  await page.clock.fastForward(6000);
+  await expect(title).toHaveText(firstTitle!);
+
+  const resume = hero.getByRole('button', {name: 'Tiếp tục tự động chuyển slide'});
+  await resume.press('Enter');
+  await hero.getByRole('button', {name: 'Tạm dừng tự động chuyển slide'}).blur();
+  await page.clock.fastForward(6000);
+  await expect(title).not.toHaveText(firstTitle!);
+});
+
+test('choosing a pending video cancels the previous playback request', async ({page}) => {
+  const playbackUrl = '**/api/video-sources/e2e-video-1/playback';
+  await page.route(playbackUrl, () => {
+    // Keep the approved request in flight until the next selection cancels it.
+  });
+  await openFeed(page, [catalog[0], {...catalog[1], status: 'pending'}]);
+
+  const requested = page.waitForRequest(playbackUrl);
+  await page.getByRole('button', {name: 'Phát Video kiểm thử dọc số 01'}).click();
+  const playback = await requested;
+  const cancelled = page.waitForEvent('requestfailed', {predicate: request => request === playback});
+
+  const hero = page.getByRole('region', {name: 'Video nổi bật'});
+  await hero.getByRole('tab', {name: 'Xem tiêu điểm: Video kiểm thử dọc số 02'}).click();
+  await expect(hero.getByText('Chờ Admin duyệt')).toBeVisible();
+  await hero.getByRole('button', {name: 'Phát ngay'}).click();
+  await cancelled;
+  await expect(page.getByRole('alert')).toHaveText('Video đang trong quá trình chờ Admin duyệt.');
 });

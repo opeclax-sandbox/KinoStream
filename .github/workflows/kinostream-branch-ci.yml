@@ -34,9 +34,6 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --legacy-peer-deps
 
-      - name: Install Playwright test runner
-        run: npm install --no-save --package-lock=false @playwright/test
-
 
       - name: Run unit and Preview tests
         run: npm run test:worker

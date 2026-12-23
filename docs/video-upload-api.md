@@ -193,11 +193,17 @@ The upstream importer inserts the record with `pending_review` regardless of a c
 
 ## 7. Admin review endpoints
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:eb6d96e24d438cf79fd4c5c2264dc5eaed92b019009d71a8b53fb9aab4ae4a51 -->
+
 ### List source records
 
-`GET /api/admin/video-sources?status=pending|approved|rejected|all`
+`GET /api/admin/video-sources`
 
-Returns `{ ok, items, total }` through the authenticated Worker proxy. The current Pages compatibility endpoint maps upstream `pending_review` to `pending`; the Worker proxy may return the upstream status shape. Clients should normalize both values.
+Returns the upstream `{ ok, items, total }` through the authenticated Worker proxy. The proxy drops query parameters, so this route does not support server-side filtering or pagination. Filter the returned items locally; the response may cover only part of a large catalog. The Pages compatibility endpoint, `GET /api/admin/videos?status=approved`, supports status filtering and maps upstream `pending_review` to `pending`. Clients that use both endpoints should normalize these values.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Verify rights evidence
 
@@ -226,7 +232,13 @@ Allowed actions: `approve`, `reject`, `request_changes`, `block`. A reason is re
 
 `GET /api/video-sources/{id}/playback`
 
-The public Worker proxies this endpoint. Upstream playback is returned only for approved, safe records with current verified rights evidence. Pending/rejected/blocked records must not receive a playback URL. A locked item returns HTTP 423 `playback_locked`.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0f6aa1a7037d5061df1976c14843defd4b236834af2dd962c665a95b5fb2f0c3 -->
+
+The public Worker proxies this endpoint. Upstream playback is returned only for approved, safe records with current verified rights evidence. Pending/rejected/blocked records must not receive a playback URL. The upstream returns HTTP 423 `playback_locked` for a locked item. The Worker returns HTTP 502 `playback_unavailable` in that case, so clients cannot distinguish a lock from other upstream failures using this response.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## 9. R2 object-storage upload extension — proposed, not implemented
 
@@ -301,7 +313,13 @@ Only a server-side processing job can transition to `ready`. Catalog import and 
 
 ## 10. Idempotency and client retry rules
 
-For the R2 extension, require an `Idempotency-Key` on create and complete. Repeating a request with the same key and same body must return the original result; a different body must return 409. For the current Stream flow, use the Stream UID as the external ID so upstream uniqueness can suppress duplicate catalog imports. If import response is lost, query the Admin catalog by provider/external ID before creating another upload.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7cc11715df1b124b62f7d2ae8f54b9355c0c775419b6d0e34af550689bc2f809 -->
+
+For the R2 extension, require an `Idempotency-Key` on create and complete. Repeating a request with the same key and same body must return the original result; a different body must return 409. For the current Stream flow, use the Stream UID as the external ID so upstream uniqueness can suppress duplicate catalog imports. If the import response is lost, retry the same catalog import with the existing Stream UID and provider. Upstream uniqueness prevents a second record for the same pair. The Worker list endpoint cannot search by provider or external ID. If the retry reports only `duplicate_or_invalid`, that count alone does not confirm that the first import succeeded; ask an upstream catalog administrator to verify the provider and Stream UID before creating another upload.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## 11. Upload acceptance checklist
 

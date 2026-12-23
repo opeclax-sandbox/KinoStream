@@ -825,6 +825,9 @@ export function VideoPlayerModal({
                           ? `${nextItem.groupTitle ?? 'Trực tiếp'} · LIVE`
                           : `${nextItem.categoryLabel} · ${formatDuration(nextItem.durationSec)}`}
                       </p>
+                      {nextItem.approvalStatus === 'pending' && (
+                        <p className="mt-0.5 text-xs font-semibold text-amber-200">Chờ Admin duyệt</p>
+                      )}
                     </div>
                   </button>
                 ))}
