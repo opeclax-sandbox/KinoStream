@@ -35,10 +35,6 @@ async function publicMedia(context:Context):Promise<Response>{
   const rows=await context.env.DB.prepare("SELECT id,title,description,mime_type,duration_seconds,thumbnail_url,playback_url,playback_type,published_at FROM telegram_media_items WHERE moderation_status='approved' AND rights_status='authorized' AND ingest_status='ready' AND playback_url IS NOT NULL ORDER BY published_at DESC LIMIT 100").all();
   return json({items:rows.results});
 }
-async function publicLive(context:Context):Promise<Response>{
-  const rows=await context.env.DB.prepare("SELECT id,title,status,playback_url,playback_type,started_at FROM telegram_live_sessions WHERE status='live' AND moderation_status='approved' AND rights_status='authorized' AND playback_url IS NOT NULL ORDER BY started_at DESC LIMIT 50").all();
-  return json({items:rows.results});
-}
 async function verifyConnectorRequest(context:Context):Promise<boolean>{
   const secret=context.env.TELEGRAM_INGEST_WEBHOOK_SECRET;
   const timestamp=context.request.headers.get("x-ingest-timestamp")||"";
@@ -62,7 +58,6 @@ export async function onRequestGet(context:Context):Promise<Response>{
   }
   try{
     if(path==="/api/public/telegram/media")return publicMedia(context);
-    if(path==="/api/public/telegram/live")return publicLive(context);
     const denied=await admin(context);if(denied)return denied;
     if(path==="/api/telegram/sources"){
       const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode,enabled,status,last_seen_at,last_error_code,created_at,updated_at FROM telegram_sources ORDER BY created_at DESC").all();
@@ -70,10 +65,6 @@ export async function onRequestGet(context:Context):Promise<Response>{
     }
     if(path==="/api/telegram/media"){
       const rows=await context.env.DB.prepare("SELECT m.*,s.label AS source_label FROM telegram_media_items m JOIN telegram_sources s ON s.id=m.source_id ORDER BY m.created_at DESC LIMIT 250").all();
-      return json({items:rows.results});
-    }
-    if(path==="/api/telegram/live"){
-      const rows=await context.env.DB.prepare("SELECT l.*,s.label AS source_label FROM telegram_live_sessions l JOIN telegram_sources s ON s.id=l.source_id ORDER BY l.created_at DESC LIMIT 100").all();
       return json({items:rows.results});
     }
     if(path==="/api/telegram/outputs"){
@@ -101,7 +92,6 @@ export async function onRequestPost(context:Context):Promise<Response>{
   if(path==="/api/telegram/outputs"){
     const name=text(body.name,100),outputType=body.outputType as string,targetRef=text(body.targetRef,500);
     if(!name||!["external_hls","external_api"].includes(outputType))return json({error:"invalid_output"},400);
-    if(outputType==="rtmp"&&targetRef)return json({error:"rtmp_target_ref_must_be_set_by_stream_bridge",message:"Register the RTMP output without credentials; the streaming bridge supplies its opaque target reference."},400);
     if(targetRef&&(outputType==="external_hls"||outputType==="external_api")&&!SAFE_URL(targetRef))return json({error:"https_target_required"},400);
     try{
       const id=crypto.randomUUID();
@@ -126,14 +116,6 @@ export async function onRequestPatch(context:Context):Promise<Response>{
       const label=body.label===undefined?null:text(body.label,100);
       await context.env.DB.prepare("UPDATE telegram_sources SET label=COALESCE(?,label),enabled=COALESCE(?,enabled),status=CASE WHEN ?=0 THEN 'disabled' WHEN ?=1 AND status='disabled' THEN 'pending' ELSE status END,updated_at=datetime('now') WHERE id=?").bind(label,enabled,enabled,enabled,id).run();
       return json({ok:true});
-    }
-    const liveReviewMatch=path.match(/^\/api\/telegram\/live\/([^/]+)\/review$/);
-    if(liveReviewMatch){
-      const id=decodeURIComponent(liveReviewMatch[1]);
-      const moderation=body.moderationStatus,rights=body.rightsStatus;
-      if(!["approved","blocked","pending"].includes(String(moderation))||!["authorized","rejected","expired","pending"].includes(String(rights)))return json({error:"invalid_review_state"},400);
-      await context.env.DB.prepare("UPDATE telegram_live_sessions SET moderation_status=?,rights_status=?,updated_at=datetime('now') WHERE id=?").bind(moderation,rights,id).run();
-      return json({ok:true,publicPlayback:moderation==="approved"&&rights==="authorized"});
     }
     if(reviewMatch){
       const id=decodeURIComponent(reviewMatch[1]);
@@ -180,9 +162,6 @@ async function ingestWebhook(context:Context):Promise<Response>{
     if(!text(body.telegramMessageRef,180)||!text(body.title,240))return json({error:"invalid_media"},400);
     if(body.playbackType!==undefined&&!["hls","mp4","dash"].includes(String(body.playbackType)))return json({error:"invalid_playback_type"},400);
   }
-  if(eventType==="live.started"||eventType==="live.updated"||eventType==="live.ended"){
-    if(!text(body.sessionId,80))return json({error:"invalid_live_session"},400);
-  }
   const payloadHash=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))));
   try{
     await context.env.DB.prepare("INSERT INTO telegram_ingest_events(event_id,source_id,event_type,payload_hash) VALUES(?,?,?,?)").bind(eventId,sourceId,eventType,payloadHash).run();
@@ -201,16 +180,6 @@ async function ingestWebhook(context:Context):Promise<Response>{
     if(playbackType!==undefined&&!["hls","mp4","dash"].includes(String(playbackType)))return json({error:"invalid_playback_type"},400);
     const id=crypto.randomUUID();
     await context.env.DB.prepare("INSERT INTO telegram_media_items(id,source_id,telegram_message_ref,title,description,mime_type,duration_seconds,file_size_bytes,thumbnail_url,playback_url,playback_type,ingest_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source_id,telegram_message_ref) DO UPDATE SET title=excluded.title,description=excluded.description,mime_type=excluded.mime_type,duration_seconds=excluded.duration_seconds,file_size_bytes=excluded.file_size_bytes,thumbnail_url=excluded.thumbnail_url,playback_url=excluded.playback_url,playback_type=excluded.playback_type,ingest_status=excluded.ingest_status,updated_at=datetime('now')").bind(id,sourceId,messageRef,title,text(body.description,2000)||"",text(body.mimeType,100),Number.isInteger(body.durationSeconds)?body.durationSeconds:null,Number.isInteger(body.fileSizeBytes)?body.fileSizeBytes:null,SAFE_URL(body.thumbnailUrl),playback,playbackType||null,eventType==="media.ready"&&playback?"ready":"queued").run();
-    return json({ok:true});
-  }
-  if(eventType==="live.started"||eventType==="live.updated"||eventType==="live.ended"){
-    const sessionId=text(body.sessionId,80),title=text(body.title,240)||"Telegram Live",playback=SAFE_URL(body.playbackUrl);
-    if(!sessionId)return json({error:"invalid_live_session"},400);
-    if(eventType==="live.started"){
-      await context.env.DB.prepare("INSERT INTO telegram_live_sessions(id,source_id,title,status,ingest_ref,playback_url,playback_type,started_at) VALUES(?,?,?,'live',?,?,?,datetime('now')) ON CONFLICT(id) DO UPDATE SET status='live',playback_url=excluded.playback_url,playback_type=excluded.playback_type,updated_at=datetime('now')").bind(sessionId,sourceId,title,text(body.ingestRef,180),playback,body.playbackType==="dash"?"dash":"hls").run();
-    }else{
-      await context.env.DB.prepare("UPDATE telegram_live_sessions SET status=?,playback_url=COALESCE(?,playback_url),ended_at=CASE WHEN ?='ended' THEN datetime('now') ELSE ended_at END,updated_at=datetime('now') WHERE id=? AND source_id=?").bind(eventType==="live.ended"?"ended":"live",playback,eventType==="live.ended"?"ended":"live",sessionId,sourceId).run();
-    }
     return json({ok:true});
   }
   return json({error:"unsupported_event_type"},400);
