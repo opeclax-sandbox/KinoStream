@@ -1,0 +1,144 @@
+name: KinoStream Cloudflare Production Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kinostream-cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-production:
+    name: Migrate production D1, deploy Worker and verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Checkout production source
+        uses: actions/checkout@v4
+
+      - name: Validate required deployment secrets
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+          SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
+          API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+          EVIDENCE_VERIFIER_URL: ${{ secrets.KINOSTREAM_EVIDENCE_VERIFIER_URL }}
+          EVIDENCE_VERIFIER_TOKEN: ${{ secrets.KINOSTREAM_EVIDENCE_VERIFIER_TOKEN }}
+          AUTH_SESSION_SECRET: ${{ secrets.KINOSTREAM_AUTH_SESSION_SECRET }}
+          RESEND_API_KEY: ${{ secrets.KINOSTREAM_RESEND_API_KEY }}
+          AUTH_EMAIL_FROM: ${{ secrets.KINOSTREAM_AUTH_EMAIL_FROM }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$CF_API_TOKEN" ]] || missing+=(CLOUDFLARE_API_TOKEN)
+          [[ -n "$ADMIN_PASSWORD" ]] || missing+=(KINOSTREAM_ADMIN_PASSWORD)
+          [[ -n "$SESSION_SECRET" ]] || missing+=(KINOSTREAM_SESSION_SECRET)
+          [[ -n "$API_BASE" ]] || missing+=(KINOSTREAM_AI_BOT_API_BASE)
+          [[ -n "$ADMIN_TOKEN" ]] || missing+=(KINOSTREAM_ADMIN_TOKEN)
+          [[ -n "$EVIDENCE_VERIFIER_URL" ]] || missing+=(KINOSTREAM_EVIDENCE_VERIFIER_URL)
+          [[ -n "$EVIDENCE_VERIFIER_TOKEN" ]] || missing+=(KINOSTREAM_EVIDENCE_VERIFIER_TOKEN)
+          if (( ${#missing[@]} )); then
+            printf 'Missing GitHub Actions secrets: %s\\n' "${missing[*]}"
+            exit 1
+          fi
+          (( ${#SESSION_SECRET} >= 32 )) || { echo "KINOSTREAM_SESSION_SECRET must be at least 32 characters."; exit 1; }
+          case "$API_BASE" in https://*) ;; *) echo "KINOSTREAM_AI_BOT_API_BASE must use HTTPS."; exit 1 ;; esac
+          case "$EVIDENCE_VERIFIER_URL" in https://*) ;; *) echo "KINOSTREAM_EVIDENCE_VERIFIER_URL must use HTTPS."; exit 1 ;; esac
+          if [[ -n "$AUTH_SESSION_SECRET" || -n "$RESEND_API_KEY" || -n "$AUTH_EMAIL_FROM" ]]; then
+            [[ -n "$AUTH_SESSION_SECRET" && ${#AUTH_SESSION_SECRET} -ge 32 && -n "$RESEND_API_KEY" && -n "$AUTH_EMAIL_FROM" ]] || {
+              echo "Email OTP requires all three KINOSTREAM_AUTH_SESSION_SECRET, KINOSTREAM_RESEND_API_KEY and KINOSTREAM_AUTH_EMAIL_FROM secrets."
+              exit 1
+            }
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Run Worker and database tests
+        run: npm run test:worker
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Run storefront regression tests
+        run: npm run test:ui
+
+      - name: Build production assets
+        run: npm run build
+
+      - name: Apply migrations to the dedicated Production D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+        run: npx --yes wrangler@4 d1 migrations apply kinostream-db --remote --config wrangler.production.jsonc --force
+
+      - name: Deploy Production Worker
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 deploy --config wrangler.production.jsonc 2>&1 | tee deploy.log
+          WORKER_URL="$(grep -Eo 'https://[^[:space:]]+workers\\.dev' deploy.log | head -n 1 || true)"
+          if [[ -z "$WORKER_URL" ]]; then
+            echo "Wrangler did not report a workers.dev URL; refusing to claim Production verification."
+            exit 1
+          fi
+          echo "worker_url=$WORKER_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Configure Production runtime secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+          KINOSTREAM_ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+          KINOSTREAM_SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
+          AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+          EVIDENCE_VERIFIER_URL: ${{ secrets.KINOSTREAM_EVIDENCE_VERIFIER_URL }}
+          EVIDENCE_VERIFIER_TOKEN: ${{ secrets.KINOSTREAM_EVIDENCE_VERIFIER_TOKEN }}
+          STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
+          AUTH_SESSION_SECRET: ${{ secrets.KINOSTREAM_AUTH_SESSION_SECRET }}
+          RESEND_API_KEY: ${{ secrets.KINOSTREAM_RESEND_API_KEY }}
+          AUTH_EMAIL_FROM: ${{ secrets.KINOSTREAM_AUTH_EMAIL_FROM }}
+        run: |
+          set -euo pipefail
+          put_secret() { printf '%s' "$2" | npx --yes wrangler@4 secret put "$1" --name kinostream --config wrangler.production.jsonc; }
+          put_secret KINOSTREAM_ADMIN_PASSWORD "$KINOSTREAM_ADMIN_PASSWORD"
+          put_secret KINOSTREAM_SESSION_SECRET "$KINOSTREAM_SESSION_SECRET"
+          put_secret AI_BOT_API_BASE "$AI_BOT_API_BASE"
+          put_secret ADMIN_TOKEN "$ADMIN_TOKEN"
+          put_secret EVIDENCE_VERIFIER_URL "$EVIDENCE_VERIFIER_URL"
+          put_secret EVIDENCE_VERIFIER_TOKEN "$EVIDENCE_VERIFIER_TOKEN"
+          for pair in "STREAM_API_TOKEN:$STREAM_API_TOKEN" "AUTH_SESSION_SECRET:$AUTH_SESSION_SECRET" "RESEND_API_KEY:$RESEND_API_KEY" "AUTH_EMAIL_FROM:$AUTH_EMAIL_FROM"; do
+            key="${pair%%:*}"
+            value="${pair#*:}"
+            if [[ -n "$value" ]]; then put_secret "$key" "$value"; fi
+          done
+
+      - name: Verify Production Worker and D1 schema
+        env:
+          WORKER_URL: ${{ steps.deploy.outputs.worker_url }}
+        run: |
+          set -euo pipefail
+          ROOT_STATUS="$(curl --silent --show-error --output /tmp/production-root.txt --write-out '%{http_code}' "$WORKER_URL/")"
+          [[ "$ROOT_STATUS" == "200" ]] || { cat /tmp/production-root.txt; exit 1; }
+          PLATFORM="$(curl --fail --silent --show-error "$WORKER_URL/api/platform/status")"
+          printf '%s' "$PLATFORM" | grep -q '"database":"ready"'
+          SESSION="$(curl --fail --silent --show-error "$WORKER_URL/api/session")"
+          printf '%s' "$SESSION" | grep -q '"configured":true'
+          echo "Production Worker root, D1 schema and admin session verified: $WORKER_URL"
