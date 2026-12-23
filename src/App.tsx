@@ -1074,13 +1074,15 @@ export default function App() {
                     </div>
                   )}
 
-                  <DiscoveryCategoryHub
-                    onSelect={(term) => {
-                      setCategory('all');
-                      setQuery(term);
-                      setActiveTab('discover');
-                    }}
-                  />
+                  {(activeTab === 'discover' || activeTab === 'categories') && (
+                    <DiscoveryCategoryHub
+                      onSelect={(term) => {
+                        setCategory('all');
+                        setQuery(term);
+                        setActiveTab('discover');
+                      }}
+                    />
+                  )}
                 </section>
 
                 {/* 2-Column 6:9 Portrait Grid */}
