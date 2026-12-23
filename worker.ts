@@ -222,6 +222,25 @@ function isSafePlaybackUrl(value:unknown):value is string{
     return url.protocol==="https:"&&Boolean(url.hostname)&&!url.username&&!url.password;
   }catch{return false;}
 }
+function normalizeWorkerPlaybackSources(value:unknown):Array<Record<string,string>>{
+  if(!Array.isArray(value))return [];
+  const seen=new Set<string>();
+  const sources:Array<Record<string,string>>=[];
+  for(const candidate of value){
+    if(!candidate||typeof candidate!=="object"||Array.isArray(candidate))continue;
+    const source=candidate as Record<string,unknown>;
+    if(!isSafePlaybackUrl(source.url))continue;
+    const url=source.url.trim();
+    if(seen.has(url))continue;
+    seen.add(url);
+    sources.push({
+      url,
+      ...(typeof source.type==="string"?{type:source.type.slice(0,80)}:{}),
+      ...(typeof source.label==="string"?{label:source.label.slice(0,120)}:{}),
+    });
+  }
+  return sources;
+}
 function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
   if(status!=="approved")return false;
@@ -308,8 +327,12 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{method:"GET",redirect:"error",headers});
       if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return json({error:"playback_unavailable"},upstream.status===404?404:502);}
       const payload=await upstream.json() as Record<string,unknown>;
-      if(!isSafePlaybackUrl(payload.stream_url))return json({error:"playback_unavailable"},502);
-      payload.stream_url=payload.stream_url.trim();
+      const primary=isSafePlaybackUrl(payload.stream_url)?payload.stream_url.trim():null;
+      const sources=normalizeWorkerPlaybackSources(payload.sources);
+      if(!primary&&sources.length===0)return json({error:"playback_unavailable"},502);
+      if(primary)payload.stream_url=primary;
+      else delete payload.stream_url;
+      if(Array.isArray(payload.sources))payload.sources=sources;
       return json(payload,200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
     }
     const sourceRows:Array<Record<string,unknown>>=[];
