@@ -1067,3 +1067,27 @@ test('admin approval requires a positive server evidence attestation', async (t)
   assert.ok(calls.filter((call) => call.url === env.EVIDENCE_VERIFIER_URL)
     .every((call) => call.authorization === 'Bearer ' + env.EVIDENCE_VERIFIER_TOKEN));
 });
+
+test('admin import blocks child-safety signals before calling the catalog upstream', async (t) => {
+  const env = fixtures(t);
+  const token = await issueSession(env);
+  const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
+  let upstreamCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    upstreamCalls += 1;
+    return Response.json({source_ids: ['should-not-be-created']});
+  });
+  const response = await worker.fetch(new Request(origin + adminPath + '/import', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({provider: 'kinostream', records: [{
+      external_id: 'unsafe-candidate',
+      title: 'Minor sexual exploitation allegation',
+      category: 'documentary',
+      stream_url: 'https://media.example.test/item.m3u8',
+    }]}),
+  }), env);
+  assert.equal(response.status, 422);
+  assert.equal((await response.json()).moderation_status, 'BLOCKED_18+');
+  assert.equal(upstreamCalls, 0);
+});
