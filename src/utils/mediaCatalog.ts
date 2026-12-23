@@ -11,17 +11,24 @@ export type SortMode = 'featured' | 'views' | 'duration';
 export type StreamQuality = '1080p' | '720p' | '480p';
 
 export function isLiveMediaRecord(record: Record<string, unknown>): boolean {
+  const metadata: Record<string, unknown> = record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata)
+    ? record.metadata as Record<string, unknown>
+    : typeof record.metadata_json === 'string'
+      ? (() => { try { const value: unknown = JSON.parse(record.metadata_json as string); return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}; } catch { return {}; } })()
+      : {};
+  const sources = [record, metadata];
   const truthy = (value: unknown) => value === true || value === 1 || value === '1' || value === 'true';
-  if (['isLive', 'is_live', 'live', 'is_live_stream'].some((key) => truthy(record[key]))) return true;
+  const liveFlags = ['isLive', 'is_live', 'live', 'is_live_stream', 'isLiveStream', 'live_enabled'];
+  if (sources.some((source) => liveFlags.some((key) => truthy(source[key])))) return true;
 
-  const liveMarkers = new Set(['live', 'livestream', 'live_stream', 'live-stream', 'stream_live', 'telegram live']);
-  const fields = ['type', 'kind', 'media_type', 'content_type', 'stream_type', 'playback_type', 'status', 'category', 'categoryLabel', 'subtitle', 'director'];
-  return fields.some((key) => {
-    const value = record[key];
+  const liveMarkers = new Set(['live', 'livestream', 'live_stream', 'stream_live', 'telegram_live', 'đang_live', 'streaming', 'on_air']);
+  const fields = ['type', 'kind', 'media_type', 'content_type', 'stream_type', 'playback_type', 'status', 'category', 'categoryLabel', 'subtitle', 'director', 'room_type', 'live_status'];
+  return sources.some((source) => fields.some((key) => {
+    const value = source[key];
     if (typeof value !== 'string') return false;
     const normalized = value.trim().toLowerCase().replace(/[\s-]+/g, '_');
     return liveMarkers.has(normalized) || normalized.includes('telegram_live') || normalized === 'đang_live';
-  });
+  }));
 }
 
 export interface MediaItem {
