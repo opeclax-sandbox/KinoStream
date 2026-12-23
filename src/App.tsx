@@ -6,7 +6,7 @@ import {DragShareFloat} from './components/DragShareFloat';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {DiscoveryCategoryHub} from './components/DiscoveryCategoryHub';
-import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, isLiveMediaRecord, toggleSavedId} from './utils/mediaCatalog';
+import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, isLiveMediaRecord, normalizePlaybackSources, toggleSavedId} from './utils/mediaCatalog';
 
 type NavTab = 'home' | 'videos' | 'discover' | 'saved' | 'profile' | 'player';
 type Member = {email: string; displayName?: string | null};
@@ -156,12 +156,12 @@ export default function App() {
         headers: {accept: 'application/json'},
       });
       const payload = await response.json();
-      if (!response.ok || !isHttpsUrl(payload.stream_url)) throw new Error('playback_unavailable');
+      if (!response.ok) throw new Error('playback_unavailable');
       if (playbackController.current !== controller) return;
-      const backupSources = Array.isArray(payload.sources) ? payload.sources.flatMap((source: Record<string, unknown>) =>
-        isHttpsUrl(source.url) ? [{url: source.url, type: typeof source.type === 'string' ? source.type : undefined, label: typeof source.label === 'string' ? source.label : undefined}] : []) : [];
-      if (!backupSources.some((source) => source.url === payload.stream_url)) backupSources.unshift({url: payload.stream_url, label: 'Nguồn chính'});
-      setActiveVideo({...item, streamUrl: payload.stream_url, streamSources: backupSources});
+      const playbackSources = normalizePlaybackSources(payload.stream_url, payload.sources);
+      const primaryStreamUrl = playbackSources[0]?.url;
+      if (!primaryStreamUrl) throw new Error('playback_unavailable');
+      setActiveVideo({...item, streamUrl: primaryStreamUrl, streamSources: playbackSources});
       setActiveTab('player');
       setRecentIds((previous) => [item.id, ...previous.filter((id) => id !== item.id)].slice(0, 30));
     } catch {
