@@ -338,7 +338,6 @@ export default {
   if(url.pathname==="/api/auth/logout")return request.method==="POST"?logoutUser(request,env):methodNotAllowed();
   if(url.pathname==="/api/auth/profile")return request.method==="PATCH"?updateProfile(request,env):methodNotAllowed();
   if(url.pathname==="/api/me/membership")return request.method==="GET"?membershipStatus(request,env):methodNotAllowed();
-  if(url.pathname==="/api/public/telegram/live")return json({error:"not_found"},404);
    if(url.pathname.startsWith("/api/telegram/")||url.pathname.startsWith("/api/public/telegram/")){
    const telegramContext={request,env};
    if(request.method==="GET")return telegramGet(telegramContext);
