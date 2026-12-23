@@ -45,8 +45,8 @@ async function verifyEvidence(
   sourceId: string,
   references: EvidenceReferences,
 ): Promise<{attestation?: EvidenceAttestation; response?: Response}> {
-  const verifierUrl = (env as PagesContext['env'] & {EVIDENCE_VERIFIER_URL?: string}).EVIDENCE_VERIFIER_URL;
-  const verifierToken = (env as PagesContext['env'] & {EVIDENCE_VERIFIER_TOKEN?: string}).EVIDENCE_VERIFIER_TOKEN;
+  const verifierUrl = env.EVIDENCE_VERIFIER_URL;
+  const verifierToken = env.EVIDENCE_VERIFIER_TOKEN;
   let parsedVerifierUrl: URL | null = null;
   try { if (verifierUrl) parsedVerifierUrl = new URL(verifierUrl); } catch { /* invalid verifier URL */ }
   if (!parsedVerifierUrl || parsedVerifierUrl.protocol !== 'https:' || !verifierToken) {
@@ -59,6 +59,7 @@ async function verifyEvidence(
     const upstream = await fetch(verifierUrl, {
       method: 'POST',
       redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
       headers: {
         authorization: 'Bearer ' + verifierToken,
         'content-type': 'application/json',
