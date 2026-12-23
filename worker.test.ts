@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {database} from './worker.test-fixtures';
 import test, {type TestContext} from 'node:test';
 import worker from './worker';
+import {probeMediaUrl} from './functions/_lib/mediaProbe';
 import {issueSession} from './functions/_lib/session';
 
 const origin = 'https://preview.example.test';
@@ -675,6 +676,222 @@ test('concurrent OTP starts send one email, retire the previous code, and preser
   }
   assert.equal(mail.mock.callCount(), 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM auth_challenges WHERE email_normalized='limited@example.test' AND consumed_at IS NULL").get()?.count, 5);
+});
+
+test('media probe accepts valid HLS manifests, MP4, and WebM data', async () => {
+  const hls = await probeMediaUrl('https://streams.example.test/live/master.m3u8', {
+    fetchImpl: async () => new Response('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow.m3u8\n', {
+      status: 200, headers: {'content-type': 'application/vnd.apple.mpegurl'},
+    }),
+  });
+  assert.deepEqual(hls, {
+    ok: true, kind: 'hls', finalUrl: 'https://streams.example.test/live/master.m3u8',
+    status: 200, contentType: 'application/vnd.apple.mpegurl',
+  });
+
+  const mp4 = await probeMediaUrl('https://cdn.example.test/movies/trailer.mp4', {
+    fetchImpl: async () => new Response(new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]), {
+      status: 200, headers: {'content-type': 'video/mp4'},
+    }),
+  });
+  assert.equal(mp4.ok, true);
+  if (mp4.ok) {
+    assert.equal(mp4.kind, 'mp4');
+    assert.equal(mp4.status, 200);
+  }
+
+  const webm = await probeMediaUrl('https://cdn.example.test/clip', {
+    fetchImpl: async () => new Response(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81]), {
+      status: 200, headers: {'content-type': 'application/octet-stream'},
+    }),
+  });
+  assert.equal(webm.ok, true);
+  if (webm.ok) assert.equal(webm.kind, 'webm');
+});
+
+test('media probe rejects HTML redirects, private redirect targets, and redirect loops', async () => {
+  const requests: string[] = [];
+  const htmlRedirect = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(init?.method, 'GET');
+    assert.equal(init?.redirect, 'manual');
+    requests.push(String(input));
+    if (String(input) === 'https://cgicg24.com/video.m3u8') {
+      return new Response(null, {status: 302, headers: {location: 'https://landing.example.test/watch'}});
+    }
+    return new Response('<!DOCTYPE html><html><body>Redirecting…</body></html>', {
+      status: 200, headers: {'content-type': 'text/html; charset=UTF-8'},
+    });
+  }) as typeof fetch;
+
+  const redirected = await probeMediaUrl('https://cgicg24.com/video.m3u8', {fetchImpl: htmlRedirect});
+  assert.equal(redirected.ok, false);
+  if (!redirected.ok) {
+    assert.equal(redirected.error, 'html_response');
+    assert.equal(redirected.finalUrl, 'https://landing.example.test/watch');
+    assert.equal(redirected.status, 200);
+  }
+  assert.deepEqual(requests, ['https://cgicg24.com/video.m3u8', 'https://landing.example.test/watch']);
+
+  const privateRedirect = await probeMediaUrl('https://short.example.test/go', {
+    fetchImpl: async () => new Response(null, {status: 302, headers: {location: 'http://127.0.0.1/admin'}}),
+  });
+  assert.equal(privateRedirect.ok, false);
+  if (!privateRedirect.ok) assert.equal(privateRedirect.error, 'invalid_redirect');
+
+  const looped = await probeMediaUrl('https://loop.example.test/start', {
+    fetchImpl: async () => new Response(null, {status: 302, headers: {location: '/start'}}),
+    maxRedirects: 2,
+  });
+  assert.equal(looped.ok, false);
+  if (!looped.ok) assert.equal(looped.error, 'too_many_redirects');
+});
+
+test('media probe reports unreachable, timeout, HTML pages, and non-media responses', async () => {
+  const unreachable = await probeMediaUrl('https://down.example.test/live.m3u8', {
+    fetchImpl: async () => { throw new TypeError('fetch failed'); },
+  });
+  assert.equal(unreachable.ok, false);
+  if (!unreachable.ok) assert.equal(unreachable.error, 'unreachable');
+
+  const timedOut = await probeMediaUrl('https://slow.example.test/live.m3u8', {
+    fetchImpl: async () => { throw new DOMException('The operation was aborted', 'AbortError'); },
+  });
+  assert.equal(timedOut.ok, false);
+  if (!timedOut.ok) assert.equal(timedOut.error, 'timeout');
+
+  const homePage = await probeMediaUrl('https://cg51.com/', {
+    fetchImpl: async () => new Response('<!DOCTYPE html><html lang="zh-CN"><body>home</body></html>', {
+      status: 200, headers: {'content-type': 'text/html; charset=utf-8'},
+    }),
+  });
+  assert.equal(homePage.ok, false);
+  if (!homePage.ok) assert.equal(homePage.error, 'html_response');
+
+  const notManifest = await probeMediaUrl('https://site.example.test/video.m3u8', {
+    fetchImpl: async () => new Response('{"error":"forbidden"}', {status: 200, headers: {'content-type': 'application/json'}}),
+  });
+  assert.equal(notManifest.ok, false);
+  if (!notManifest.ok) assert.equal(notManifest.error, 'hls_manifest_invalid');
+
+  const htmlMp4 = await probeMediaUrl('https://site.example.test/video.mp4', {
+    fetchImpl: async () => new Response('<html><body>login required</body></html>', {status: 200, headers: {'content-type': 'text/html'}}),
+  });
+  assert.equal(htmlMp4.ok, false);
+  if (!htmlMp4.ok) assert.equal(htmlMp4.error, 'html_response');
+
+  const missing = await probeMediaUrl('https://site.example.test/video.mp4', {
+    fetchImpl: async () => new Response(null, {status: 404}),
+  });
+  assert.equal(missing.ok, false);
+  if (!missing.ok) {
+    assert.equal(missing.error, 'http_error');
+    assert.equal(missing.status, 404);
+  }
+
+  const blocked = await probeMediaUrl('http://169.254.169.254/latest/meta-data/');
+  assert.equal(blocked.ok, false);
+  if (!blocked.ok) assert.equal(blocked.error, 'blocked_url');
+
+  const badScheme = await probeMediaUrl('javascript:alert(1)');
+  assert.equal(badScheme.ok, false);
+  if (!badScheme.ok) assert.equal(badScheme.error, 'invalid_url');
+});
+
+test('admin source validation rejects HTML pages before import while keeping uploaded auto-publish', async (t) => {
+  const env = fixtures(t);
+  const token = await issueSession(env);
+  const cookie = '__Host-kinostream_admin=' + token;
+  const headers = {cookie, origin, 'content-type': 'application/json'};
+  const request = (path: string, options?: RequestInit) => worker.fetch(new Request(origin + path, options), env);
+  const probeCalls: string[] = [];
+  let upstreamCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const target = String(input);
+    if (target.startsWith(env.AI_BOT_API_BASE!)) {
+      upstreamCalls += 1;
+      return Response.json({source_ids: ['source-1'], path: new URL(target).pathname, sent: init?.body ?? null});
+    }
+    probeCalls.push(target);
+    if (target === 'https://streams.example.test/live/master.m3u8') {
+      return new Response('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n', {
+        status: 200, headers: {'content-type': 'application/vnd.apple.mpegurl'},
+      });
+    }
+    if (target === 'https://cgicg24.com/video.m3u8') {
+      return new Response(null, {status: 302, headers: {location: 'https://cgicg24.com/'}});
+    }
+    if (target === 'https://cgicg24.com/') {
+      return new Response('<!DOCTYPE html><html><body>player page</body></html>', {
+        status: 200, headers: {'content-type': 'text/html'},
+      });
+    }
+    throw new TypeError('unexpected fetch ' + target);
+  });
+
+  const anonymous = await request(adminPath + '/validate', {
+    method: 'POST', headers: {origin, 'content-type': 'application/json'},
+    body: JSON.stringify({url: 'https://streams.example.test/live/master.m3u8'}),
+  });
+  assert.equal(anonymous.status, 401);
+  const foreign = await request(adminPath + '/validate', {
+    method: 'POST', headers: {...headers, origin: 'https://other.example.test'},
+    body: JSON.stringify({url: 'https://streams.example.test/live/master.m3u8'}),
+  });
+  assert.equal(foreign.status, 403);
+  assert.equal(probeCalls.length, 0);
+
+  const valid = await request(adminPath + '/validate', {
+    method: 'POST', headers, body: JSON.stringify({url: 'https://streams.example.test/live/master.m3u8'}),
+  });
+  assert.equal(valid.status, 200);
+  assert.deepEqual(await valid.json(), {
+    valid: true, kind: 'hls', finalUrl: 'https://streams.example.test/live/master.m3u8',
+    status: 200, contentType: 'application/vnd.apple.mpegurl',
+  });
+
+  const html = await request(adminPath + '/validate', {
+    method: 'POST', headers, body: JSON.stringify({url: 'https://cgicg24.com/video.m3u8'}),
+  });
+  assert.equal(html.status, 200);
+  const htmlBody = await html.json();
+  assert.equal(htmlBody.valid, false);
+  assert.equal(htmlBody.error, 'html_response');
+  assert.equal(htmlBody.finalUrl, 'https://cgicg24.com/');
+  assert.match(htmlBody.message, /HTML/);
+
+  const importHtml = await request(adminPath + '/import', {
+    method: 'POST', headers,
+    body: JSON.stringify({provider: 'kinostream', records: [
+      {external_id: 'admin-direct-bad', title: 'Web page', stream_url: 'https://cgicg24.com/video.m3u8'},
+    ]}),
+  });
+  assert.equal(importHtml.status, 422);
+  const rejection = await importHtml.json();
+  assert.equal(rejection.error, 'invalid_stream_url');
+  assert.equal(rejection.details[0].external_id, 'admin-direct-bad');
+  assert.equal(rejection.details[0].error, 'html_response');
+  assert.equal(upstreamCalls, 0);
+
+  const importValid = await request(adminPath + '/import', {
+    method: 'POST', headers,
+    body: JSON.stringify({provider: 'kinostream', records: [
+      {external_id: 'admin-direct-ok', title: 'Live', stream_url: 'https://streams.example.test/live/master.m3u8'},
+    ]}),
+  });
+  assert.equal(importValid.status, 200);
+  assert.equal((await importValid.json()).source_ids[0], 'source-1');
+  assert.equal(upstreamCalls, 1);
+
+  // Uploaded Cloudflare Stream videos reach import only after provider processing completed,
+  // so the automatic publication path must not add another URL probe.
+  const uploaded = await request(adminPath + '/import', {
+    method: 'POST', headers,
+    body: JSON.stringify({provider: 'cloudflare_stream', records: [
+      {external_id: 'cf-uid', title: 'Uploaded', stream_url: 'https://upload.example.test/cf-uid/manifest/video.m3u8', status: 'approved', publication_status: 'published'},
+    ]}),
+  });
+  assert.equal(uploaded.status, 200);
+  assert.equal(upstreamCalls, 2);
 });
 
 test('Live inputs support HLS, reuse the winning room, and disable ingest before ending', async (t) => {
