@@ -545,6 +545,29 @@ test('public catalog includes pending and approved metadata while playback stays
   assert.equal(upstream.mock.callCount(), 2);
 });
 
+test('public catalog proxy paginates beyond the upstream 500-row cap without duplicating videos', async (t) => {
+  const env = fixtures(t);
+  const firstPage = Array.from({length: 500}, (_, index) => ({
+    id: 'video-' + index, title: 'Video ' + index, status: 'pending_review',
+  }));
+  const secondPage = Array.from({length: 60}, (_, index) => ({
+    id: 'video-' + (500 + index), title: 'Video ' + (500 + index), status: 'pending_review',
+  }));
+  const offsets: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    offsets.push(url.searchParams.get('offset') || '');
+    return Response.json({items: url.searchParams.get('offset') === '0' ? firstPage : secondPage});
+  });
+  const response = await worker.fetch(new Request(origin + '/api/video-catalog'), env);
+  assert.equal(response.status, 200);
+  const payload = await response.json() as {items: Array<{id:string}>; total:number};
+  assert.equal(payload.total, 560);
+  assert.equal(payload.items.length, 560);
+  assert.equal(new Set(payload.items.map(item => item.id)).size, 560);
+  assert.deepEqual(offsets, ['0', '500']);
+});
+
 test('public catalog proxy degrades to 503 when the upstream base is not configured', async (t) => {
   const env = {...fixtures(t), AI_BOT_API_BASE: ''};
   const upstream = t.mock.method(globalThis, 'fetch', async () => assert.fail('upstream must not be called'));
