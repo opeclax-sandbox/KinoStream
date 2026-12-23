@@ -691,7 +691,7 @@ export default function AdminApp() {
                   Không có nguồn nào trong trạng thái này
                 </p>
                 <p className="mt-1 text-sm text-zinc-400">
-                  Nhập URL trực tiếp ở trên hoặc nạp thêm tệp JSON / M3U.
+                  Video đang chờ duyệt sẽ xuất hiện tại đây.
                 </p>
               </div>
             ) : (
@@ -759,14 +759,6 @@ export default function AdminApp() {
                           </button>
                         )}
 
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(src)}
-                          aria-label={`Xóa nguồn ${src.title}`}
-                          className="ml-auto inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-400 hover:border-rose-500/40 hover:text-rose-300"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
                       </div>
                     </article>
                   );
