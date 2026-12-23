@@ -1,14 +1,12 @@
 import {ChangeEvent, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   Bookmark,
-  Play,
   CheckCircle2,
   Clock,
   Compass,
   House,
   Menu,
   Clapperboard,
-  FolderOpen,
   QrCode,
   RotateCcw,
   Search,
