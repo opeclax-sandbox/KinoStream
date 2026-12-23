@@ -358,13 +358,27 @@ async function loadApprovedCatalog(env:WorkerEnv):Promise<{payload:Record<string
   if(!catalogPayload||typeof catalogPayload!=="object"||!Array.isArray((catalogPayload as Record<string,unknown>).items))throw new Error("invalid_catalog_payload");
   if(!approvedPayload||typeof approvedPayload!=="object"||!Array.isArray((approvedPayload as Record<string,unknown>).items))throw new Error("invalid_approved_source_payload");
   const approvedRows=(approvedPayload as Record<string,unknown>).items as unknown[];
-  const approvedIds=new Set(approvedRows.filter(hasApprovedStatus).map(item=>(item as Record<string,unknown>).id).filter((id):id is string=>typeof id==="string"&&id.length>0));
+  const approvedById=new Map(approvedRows.filter(hasApprovedStatus).map(item=>{
+    const row=item as Record<string,unknown>;
+    return [row.id as string,row] as const;
+  }).filter(([id])=>typeof id==="string"&&id.length>0));
   const record=catalogPayload as Record<string,unknown>;
   const items=(record.items as unknown[]).filter(item=>{
     if(!item||typeof item!=="object")return false;
     const source=item as Record<string,unknown>;
-    return typeof source.id==="string"&&approvedIds.has(source.id);
-  }).map(item=>({...item as Record<string,unknown>,moderation_status:"approved"}));
+    return typeof source.id==="string"&&approvedById.has(source.id);
+  }).map(item=>{
+    const source=item as Record<string,unknown>;
+    const approved=approvedById.get(source.id as string)!;
+    const thumbnailCandidates=[source.thumbnail_url,source.thumbnail,source.poster_url,source.cover_url,source.image_url,approved.thumbnail_url,approved.thumbnail,approved.poster_url,approved.cover_url,approved.image_url];
+    const thumbnail=thumbnailCandidates.find(value=>{
+      if(typeof value!=="string"||!value.trim())return false;
+      const candidate=value.trim();
+      if(candidate.startsWith("/")&&!candidate.startsWith("//"))return true;
+      try{const parsed=new URL(candidate);return parsed.protocol==="https:"||parsed.protocol==="http:";}catch{return false;}
+    });
+    return {...source,thumbnail_url:typeof thumbnail==="string"?thumbnail.trim():null,moderation_status:"approved"};
+  });
   return {payload:record,items};
 }
 // Public catalog and playback are fail-closed: only records explicitly marked
