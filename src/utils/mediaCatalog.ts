@@ -28,7 +28,7 @@ export interface MediaItem {
   featured?: boolean;
   isLive?: boolean;
   streamUrl?: string;
-  groupTitle?: string;
+  groupTitle?: string;\n  approvalStatus?: 'pending' | 'approved' | 'rejected';
 }
 
 export const CATEGORY_OPTIONS: Array<{id: MediaCategory; label: string}> = [
