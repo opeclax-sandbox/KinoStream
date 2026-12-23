@@ -1,4 +1,128 @@
+import {MAX_PROBE_URL_LENGTH, probeMediaUrl} from './mediaProbe';
 import {json, requireSession, sameOrigin, validConfig, type PagesContext} from './session';
+
+const MAX_IMPORT_BODY_BYTES = 512 * 1024;
+const MAX_PROBED_RECORDS = 20;
+const PROBE_CONCURRENCY = 4;
+
+type ImportRecord = {
+  external_id?: unknown;
+  stream_url?: unknown;
+  source_url?: unknown;
+  manifest_url?: unknown;
+};
+
+type InvalidRecordDetail = {
+  index: number;
+  external_id?: string;
+  stream_url: string;
+  error: string;
+  message: string;
+  final_url?: string;
+  status?: number;
+};
+
+function recordUrl(record: ImportRecord): string | null {
+  for (const value of [record.stream_url, record.source_url, record.manifest_url]) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
+}
+
+async function probeImportRecords(records: Array<{index: number; externalId?: string; url: string}>): Promise<InvalidRecordDetail[]> {
+  const details: InvalidRecordDetail[] = [];
+  let cursor = 0;
+  const workers = Array.from({length: Math.min(PROBE_CONCURRENCY, records.length)}, async () => {
+    while (cursor < records.length) {
+      const entry = records[cursor];
+      cursor += 1;
+      const result = await probeMediaUrl(entry.url);
+      if (!result.ok) {
+        details.push({
+          index: entry.index,
+          ...(entry.externalId ? {external_id: entry.externalId} : {}),
+          stream_url: entry.url,
+          error: result.error,
+          message: result.message,
+          ...(result.finalUrl ? {final_url: result.finalUrl} : {}),
+          ...(result.status !== undefined ? {status: result.status} : {}),
+        });
+      }
+    }
+  });
+  await Promise.all(workers);
+  return details.sort((left, right) => left.index - right.index);
+}
+
+async function validateImportPayload(bodyText: string): Promise<Response | null> {
+  let payload: unknown;
+  try { payload = JSON.parse(bodyText); }
+  catch { return null; }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const {provider, records} = payload as {provider?: unknown; records?: unknown};
+  if (!Array.isArray(records) || records.length === 0) return null;
+  // Cloudflare Stream uploads are verified through the provider status API before import;
+  // keep that automatic publishing path free of an extra blocking probe.
+  if (provider === 'cloudflare_stream') return null;
+
+  const candidates: Array<{index: number; externalId?: string; url: string}> = [];
+  records.slice(0, MAX_PROBED_RECORDS).forEach((record, index) => {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) return;
+    const typed = record as ImportRecord;
+    const url = recordUrl(typed);
+    if (!url) return;
+    candidates.push({
+      index,
+      ...(typeof typed.external_id === 'string' && typed.external_id ? {externalId: typed.external_id} : {}),
+      url,
+    });
+  });
+  if (candidates.length === 0) return null;
+
+  const details = await probeImportRecords(candidates);
+  if (details.length === 0) return null;
+  const first = details[0];
+  const label = first.external_id ? `Nguồn "${first.external_id}"` : `Nguồn #${first.index + 1}`;
+  return json({
+    error: 'invalid_stream_url',
+    message: `${label} bị từ chối: ${first.message} Không có nguồn nào được nhập; hãy sửa hoặc thay URL.`,
+    details,
+  }, 422);
+}
+
+export async function validateAdminSourceUrl(context: PagesContext): Promise<Response> {
+  const {request} = context;
+  if (request.method !== 'POST') return json({error: 'method_not_allowed'}, 405);
+  const denied = await requireSession(context);
+  if (denied) return denied;
+  if (!sameOrigin(request)) return json({error: 'forbidden_origin'}, 403);
+
+  const raw = await request.text();
+  if (raw.length > 8 * 1024) return json({error: 'payload_too_large'}, 413);
+  let body: unknown;
+  try { body = JSON.parse(raw); }
+  catch { return json({error: 'invalid_json'}, 400); }
+  const url = body && typeof body === 'object' && !Array.isArray(body) ? (body as {url?: unknown}).url : undefined;
+  if (typeof url !== 'string' || !url.trim() || url.length > MAX_PROBE_URL_LENGTH) return json({error: 'invalid_url'}, 400);
+
+  const result = await probeMediaUrl(url);
+  if (result.ok) {
+    return json({
+      valid: true,
+      kind: result.kind,
+      finalUrl: result.finalUrl,
+      status: result.status,
+      contentType: result.contentType,
+    });
+  }
+  return json({
+    valid: false,
+    error: result.error,
+    message: result.message,
+    ...(result.finalUrl ? {finalUrl: result.finalUrl} : {}),
+    ...(result.status !== undefined ? {status: result.status} : {}),
+  });
+}
 
 export async function proxyAdminSources(context: PagesContext): Promise<Response> {
   const {request, env} = context;
@@ -31,6 +155,16 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   if (method !== 'GET' && !sameOrigin(request)) return json({error: 'forbidden_origin'}, 403);
   if (!validConfig(env)) return json({error: 'admin_proxy_not_configured'}, 503);
 
+  let bodyText: string | undefined;
+  if (method !== 'GET') {
+    bodyText = await request.text();
+    if (bodyText.length > MAX_IMPORT_BODY_BYTES) return json({error: 'payload_too_large'}, 413);
+    if (path === base + '/import') {
+      const rejection = await validateImportPayload(bodyText);
+      if (rejection) return rejection;
+    }
+  }
+
   try {
     const upstream = await fetch(new URL(upstreamPath, env.AI_BOT_API_BASE), {
       method,
@@ -40,7 +174,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
         accept: 'application/json',
         ...(method === 'GET' ? {} : {'content-type': 'application/json'}),
       },
-      body: method === 'GET' ? undefined : await request.text(),
+      body: bodyText,
     });
     // Keep authentication failure at the upstream distinct from a missing local session.
     if (upstream.status === 401) return json({error: 'admin_upstream_unauthorized'}, 502);

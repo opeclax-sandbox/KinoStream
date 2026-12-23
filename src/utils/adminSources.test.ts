@@ -6,6 +6,7 @@ import {
   createDirectStreamSource,
   getApprovedMediaItems,
   parseAdminCandidateImport,
+  probeDirectStreamUrl,
   removeAdminSource,
   setAdminSourceStatus,
   validateDirectStreamUrl,
@@ -106,4 +107,48 @@ test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pendi
   assert.equal(parsed.records.length, 1);
   assert.equal(parsed.records[0].streamUrl, 'https://example.com/rehearsal.m3u8');
   assert.equal(parsed.records[0].status, 'pending');
+});
+
+test('probeDirectStreamUrl sends verified URLs to the Worker and blocks HTML sources with the server reason', async () => {
+  let calls = 0;
+  const htmlServer = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1;
+    assert.equal(String(input), '/api/admin/video-sources/validate');
+    assert.equal(init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(init?.body)), {url: 'https://cgicg24.com/video.m3u8'});
+    return Response.json({
+      valid: false,
+      error: 'html_response',
+      message: 'URL trả về trang HTML, không phải luồng video hoặc manifest HLS.',
+    });
+  }) as typeof fetch;
+
+  const rejected = await probeDirectStreamUrl('  https://cgicg24.com/video.m3u8  ', {fetchImpl: htmlServer});
+  assert.equal(rejected.valid, false);
+  assert.equal(rejected.error, 'html_response');
+  assert.match(rejected.message ?? '', /HTML/);
+
+  const invalid = await probeDirectStreamUrl('not-a-url', {fetchImpl: htmlServer});
+  assert.equal(invalid.valid, false);
+  assert.equal(calls, 1);
+
+  const okServer = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    assert.deepEqual(JSON.parse(String(init?.body)), {url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'});
+    return Response.json({valid: true, kind: 'hls', finalUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8', status: 200});
+  }) as typeof fetch;
+
+  const accepted = await probeDirectStreamUrl('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8', {fetchImpl: okServer});
+  assert.deepEqual(accepted, {
+    valid: true, kind: 'hls', finalUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8', status: 200,
+  });
+
+  const expired = (async () => Response.json({error: 'unauthorized'}, {status: 401})) as typeof fetch;
+  const unauthorized = await probeDirectStreamUrl('https://example.com/doc.m3u8', {fetchImpl: expired});
+  assert.equal(unauthorized.valid, false);
+  assert.equal(unauthorized.error, 'unauthorized');
+
+  const offline = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
+  const unavailable = await probeDirectStreamUrl('https://example.com/doc.m3u8', {fetchImpl: offline});
+  assert.equal(unavailable.valid, false);
+  assert.equal(unavailable.error, 'probe_unavailable');
 });

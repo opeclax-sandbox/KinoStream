@@ -5,7 +5,7 @@ import {SpeedInsights} from '@vercel/speed-insights/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
-  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport,
+  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
@@ -56,7 +56,7 @@ export default function AdminApp() {
     }
     const payload = await response.json().catch(() => ({}));
     signal.throwIfAborted();
-    if (!response.ok) throw new Error(payload.error || ('HGXXX API ' + response.status));
+    if (!response.ok) throw new Error(payload.message || payload.error || ('HGXXX API ' + response.status));
     return payload;
   };
   const reloadSources = async () => {
@@ -107,6 +107,8 @@ export default function AdminApp() {
   const [directTitle, setDirectTitle] = useState('');
   const [directCategory, setDirectCategory] = useState<Exclude<MediaCategory, 'all'>>('cinema');
   const [directResolution, setDirectResolution] = useState<StreamQuality>('1080p');
+  const [directChecking, setDirectChecking] = useState(false);
+  const directCheckingRef = useRef(false);
   const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
 
   useEffect(() => {
@@ -296,6 +298,7 @@ export default function AdminApp() {
   };
 
   const handleAddDirectSource = async (targetStatus: AdminSourceStatus) => {
+    if (directCheckingRef.current) return;
     const created = createDirectStreamSource({
       title: directTitle, streamUrl: directUrl, category: directCategory,
       resolution: directResolution, status: 'pending',
@@ -303,6 +306,24 @@ export default function AdminApp() {
     if (created.error || !created.record) {
       setNotice({type: 'error', message: created.error || 'URL không hợp lệ.'});
       return;
+    }
+
+    directCheckingRef.current = true;
+    setDirectChecking(true);
+    setNotice(null);
+    try {
+      const probe = await probeDirectStreamUrl(created.record.streamUrl, {signal});
+      if (signal.aborted) return;
+      if (!probe.valid) {
+        setNotice({
+          type: 'error',
+          message: 'Không thể nhập nguồn: ' + (probe.message || 'URL không trả về HLS, MP4 hoặc WebM hợp lệ.'),
+        });
+        return;
+      }
+    } finally {
+      directCheckingRef.current = false;
+      setDirectChecking(false);
     }
 
     let evidence: {distribution: string; age: string; consent: string; validUntil: string} | null = null;
@@ -737,17 +758,19 @@ export default function AdminApp() {
               <div className="space-y-2 pt-1">
                 <button
                   type="submit"
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-none bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap"
+                  disabled={directChecking}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-none bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap disabled:cursor-wait disabled:opacity-60"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  <span>Gửi nguồn chờ duyệt</span>
+                  <span>{directChecking ? 'Đang kiểm tra URL media…' : 'Gửi nguồn chờ duyệt'}</span>
                 </button>
 
                 <div>
                   <button
                     type="button"
+                    disabled={directChecking}
                     onClick={() => handleAddDirectSource('approved')}
-                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap"
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap disabled:cursor-wait disabled:opacity-60"
                   >
                     <Check className="h-3.5 w-3.5 text-emerald-400" />
                     <span>Nhập, xác minh và duyệt</span>
