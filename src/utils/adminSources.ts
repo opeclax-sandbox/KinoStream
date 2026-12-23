@@ -234,7 +234,7 @@ export function createDirectStreamSource(input: {
       streamUrl: urlCheck.normalizedUrl,
       resolution,
       durationSec: 600,
-      origin: input.origin ?? 'URL trực tiếp',
+      origin: input.origin ?? 'URL nguồn video',
       status: input.status ?? 'pending',
       createdAt: new Date().toISOString(),
     },
