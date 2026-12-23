@@ -570,7 +570,7 @@ export default function App() {
             </a>
 
             <div className="flex items-center gap-2 shrink-0">
-              <button type="button" onClick={() => setMenuOpen((open) => !open)} aria-label={menuOpen ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'} aria-expanded={menuOpen} aria-controls="primary-navigation-menu" className="inline-flex min-h-[36px] min-w-[40px] items-center justify-center border border-white/[0.18] bg-black text-white hover:border-white/50">
+              <button type="button" onClick={() => setMenuOpen((open) => !open)} aria-label={menuOpen ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'} aria-expanded={menuOpen} aria-controls="primary-navigation-menu" ref={homeButtonRef} className="inline-flex min-h-[36px] min-w-[40px] items-center justify-center border border-white/[0.18] bg-black text-white hover:border-white/50">
                 {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
               </button>
               <a
