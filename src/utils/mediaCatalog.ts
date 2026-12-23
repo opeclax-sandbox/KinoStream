@@ -19,7 +19,7 @@ export function isLiveMediaRecord(record: Record<string, unknown>): boolean {
   return fields.some((key) => {
     const value = record[key];
     if (typeof value !== 'string') return false;
-    const normalized = value.trim().toLowerCase().replace(/[\\s-]+/g, '_');
+    const normalized = value.trim().toLowerCase().replace(/[\s-]+/g, '_');
     return liveMarkers.has(normalized) || normalized.includes('telegram_live') || normalized === 'đang_live';
   });
 }
