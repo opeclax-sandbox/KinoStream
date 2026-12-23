@@ -213,8 +213,8 @@ export default function AdminApp() {
     if (!/^video\/(mp4|quicktime|webm|x-matroska)$/.test(vodFile.type) && !/\.(mp4|mov|webm|mkv)$/i.test(vodFile.name)) {
       setNotice({type:'error',message:'Chỉ chấp nhận MP4, MOV, WebM hoặc MKV.'}); return;
     }
-    if (vodFile.size > 2 * 1024 * 1024 * 1024) {
-      setNotice({type:'error',message:'Tệp vượt giới hạn 2 GB.'}); return;
+    if (vodFile.size > 10 * 1024 * 1024 * 1024) {
+      setNotice({type:'error',message:'Tệp vượt giới hạn 10 GB.'}); return;
     }
     setVodUploading(true); setVodProgress(0);
     try {
@@ -284,10 +284,10 @@ export default function AdminApp() {
       if (streamReady) {
         const imported = await apiRequest('/api/admin/video-sources/import',{method:'POST',body:JSON.stringify({
           provider:'cloudflare_stream',
-          records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'approved',rights_status:'approved',publication_status:'published',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'published',rights_status:'approved'}}],
+          records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'pending',rights_status:'pending_review',publication_status:'pending_review',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'pending_review',rights_status:'pending_review'}}],
         })});
         if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi công khai.');
-        processingMessage = 'Video đã tải lên, mã hóa hoàn tất và được đưa vào catalog công khai tự động.';
+        processingMessage = 'Video đã tải lên và mã hóa hoàn tất; video đã xuất hiện trong danh mục công khai ở trạng thái chờ Admin duyệt.';
         await reloadSources();
       }
       setVodFile(null); setVodTitle('');
@@ -594,10 +594,10 @@ export default function AdminApp() {
           <section aria-label="Tổng quan quản trị" className="space-y-3">
             <div>
               <h1 className="font-display text-xl font-bold tracking-tight text-white">
-                Phê duyệt nguồn & URL
+                Quản lý video & phê duyệt
               </h1>
               <p className="mt-1 text-sm leading-relaxed text-zinc-400">
-                Nguồn vẫn hidden / pending_review. Chỉ phát thử trong phiên quản trị; không xuất bản.
+                Toàn bộ video trong danh mục, gồm video đã duyệt và video đang chờ duyệt. Video chờ duyệt vẫn hiển thị công khai nhưng chưa được phát.
               </p>
             </div>
 
@@ -647,15 +647,15 @@ export default function AdminApp() {
 
           <section aria-label="Tải video lên Cloudflare Stream" className="vercel-gloss rounded-none border border-white/[0.15] p-4 space-y-3">
             <div>
-              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2"><Upload className="h-4 w-4"/>Tải video MP4 lên Cloudflare Stream</h2>
-              <p className="mt-1 text-[11px] text-zinc-400">Tải theo từng phần TUS trực tiếp từ trình duyệt. Video mới sẽ ở trạng thái chờ duyệt, chưa công khai.</p>
+              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2"><Upload className="h-4 w-4"/>Tải video lên Cloudflare Stream</h2>
+              <p className="mt-1 text-[11px] text-zinc-400">Tải theo từng phần TUS trực tiếp từ trình duyệt. Giới hạn 10 GB/video. Video mới xuất hiện trên trang công khai ở trạng thái chờ Admin duyệt; chỉ phát sau khi được duyệt.</p>
             </div>
             <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mkv" disabled={!isApiConnected||vodUploading} onChange={e=>setVodFile(e.target.files?.[0]||null)} className="block w-full text-xs text-zinc-300 file:mr-3 file:min-h-10 file:border file:border-white/20 file:bg-black file:px-3 file:text-xs file:text-white"/>
             {vodFile && <p className="text-[11px] text-zinc-400">{vodFile.name} · {(vodFile.size/1024/1024).toFixed(1)} MB</p>}
             <input value={vodTitle} onChange={e=>setVodTitle(e.target.value)} placeholder="Tiêu đề video (không bắt buộc)" className="min-h-[42px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-sm text-white"/>
             {vodUploading && <div className="h-1.5 w-full bg-zinc-800"><div className="h-full bg-white transition-all" style={{width:vodProgress+'%'}}/></div>}
             {vodUploading && <p className="text-[11px] text-zinc-400">{vodProcessingStatus || ('Đang tải lên: ' + vodProgress + '%')}</p>}
-            <button type="button" disabled={!isApiConnected||!vodFile||vodUploading} onClick={()=>void handleUploadVodFile()} className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-white bg-white px-4 text-xs font-semibold text-black disabled:opacity-40"><Upload className="h-4 w-4"/>{vodUploading?(vodProcessingStatus?'Đang xử lý video…':'Đang tải video…'):'Tải video trực tiếp lên Stream'}</button>
+            <button type="button" disabled={!isApiConnected||!vodFile||vodUploading} onClick={()=>void handleUploadVodFile()} className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-white bg-white px-4 text-xs font-semibold text-black disabled:opacity-40"><Upload className="h-4 w-4"/>{vodUploading?(vodProcessingStatus?'Đang xử lý video…':'Đang tải video…'):'Tải video lên Stream (tối đa 10 GB)'}</button>
           </section>
 
           {/* Direct Stream URL Player & Publisher */}
