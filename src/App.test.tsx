@@ -36,9 +36,10 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   assert.doesNotMatch(html, /aria-label="Tiêu điểm nổi bật"/);
   assert.doesNotMatch(html, /auth\.html|Đăng nhập \/ Đăng ký/);
   const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
-  for (const label of ['Trang chủ', 'Video', 'Khám phá', 'Trực tiếp', 'Creator', 'Đã lưu', 'Hồ sơ']) {
+  for (const label of ['Trang chủ', 'Video', 'Khám phá', 'Đã lưu', 'Hồ sơ']) {
     assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
   }
+  assert.doesNotMatch(navigation, /Trực tiếp|Creator/);
   assert.match(html, /Video mới cập nhật/);
   assert.equal(analytics.callCount(), 1);
 });
@@ -158,13 +159,14 @@ test('the player is an inline region on the storefront and a dialog in Admin', a
 });
 
 
-test('media cards and hero banners never render without a real source thumbnail', async () => {
+test('all media cards stay visible while hero banners require a real source thumbnail', async () => {
   const {MediaCard} = await import('./components/MediaCard');
   const {HeroCarousel} = await import('./components/HeroCarousel');
   const {MEDIA_CATALOG} = await import('./utils/mediaCatalog');
   const missingThumbnail = {...MEDIA_CATALOG[0], thumbnail: null};
   const card = renderToStaticMarkup(<MediaCard item={missingThumbnail} isSaved={false} onPlay={() => {}} onToggleSave={() => {}} />);
   const hero = renderToStaticMarkup(<HeroCarousel items={[missingThumbnail]} savedIds={[]} onPlay={() => {}} onToggleSave={() => {}} />);
-  assert.equal(card, '');
+  assert.match(card, /Ảnh bìa nguồn chưa khả dụng/);
+  assert.match(card, /Đêm Mưa Phố Đèn Lồng/);
   assert.equal(hero, '');
 });
