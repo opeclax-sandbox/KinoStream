@@ -503,13 +503,22 @@ function fixtures(t: TestContext): Parameters<typeof worker.fetch>[1] & {DB: Ret
   return {...config, DB: database(t)};
 }
 
-test('public catalog and playback proxy upstream without shipping a hostname or token', async (t) => {
+test('public catalog includes pending and approved metadata while playback stays separately proxied', async (t) => {
   const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
     assert.equal(url.origin, env.AI_BOT_API_BASE);
     assert.equal(options.method, 'GET');
     assert.equal(options.redirect, 'error');
     assert.equal(new Headers(options.headers).get('user-agent'), 'KinoStream-Worker/1.0');
+    if (url.pathname === '/api/admin/video-sources') {
+      assert.equal(new Headers(options.headers).get('authorization'), 'Bearer ' + env.ADMIN_TOKEN);
+      return Response.json({items: [
+        {id: 'approved-1', title: 'Approved video', status: 'approved', playback_url: 'https://private.example.test/secret'},
+        {id: 'pending-1', title: 'Pending video', status: 'pending_review', playback_url: 'https://private.example.test/pending'},
+        {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
+      ]});
+    }
+    assert.equal(url.pathname, '/api/video-sources/source-1/playback');
     assert.equal(new Headers(options.headers).get('authorization'), null);
     return Response.json({items: [], path: url.pathname});
   });
@@ -518,7 +527,13 @@ test('public catalog and playback proxy upstream without shipping a hostname or 
   const catalog = await request('/api/video-catalog');
   assert.equal(catalog.status, 200);
   assert.equal(catalog.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await catalog.json(), {items: [], path: '/api/video-catalog'});
+  assert.deepEqual(await catalog.json(), {
+    items: [
+      {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: null, status: 'approved', created_at: null},
+      {id: 'pending-1', title: 'Pending video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: null, status: 'pending', created_at: null},
+    ],
+    total: 2,
+  });
 
   const playback = await request('/api/video-sources/source-1/playback');
   assert.equal(playback.status, 200);
