@@ -16,7 +16,7 @@ const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
 const isHttpsUrl = (value: unknown): value is string => {
   if (typeof value !== 'string') return false;
-  try { return new URL(value).protocol === 'https:'; } catch { return false; }
+  try { const url = new URL(value); return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password; } catch { return false; }
 };
 
 function toMediaItem(item: CatalogRecord): MediaItem | null {
@@ -158,7 +158,10 @@ export default function App() {
       const payload = await response.json();
       if (!response.ok || !isHttpsUrl(payload.stream_url)) throw new Error('playback_unavailable');
       if (playbackController.current !== controller) return;
-      setActiveVideo({...item, streamUrl: payload.stream_url});
+      const backupSources = Array.isArray(payload.sources) ? payload.sources.flatMap((source: Record<string, unknown>) =>
+        isHttpsUrl(source.url) ? [{url: source.url, type: typeof source.type === 'string' ? source.type : undefined, label: typeof source.label === 'string' ? source.label : undefined}] : []) : [];
+      if (!backupSources.some((source) => source.url === payload.stream_url)) backupSources.unshift({url: payload.stream_url, label: 'Nguồn chính'});
+      setActiveVideo({...item, streamUrl: payload.stream_url, streamSources: backupSources});
       setActiveTab('player');
       setRecentIds((previous) => [item.id, ...previous.filter((id) => id !== item.id)].slice(0, 30));
     } catch {
