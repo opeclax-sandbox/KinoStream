@@ -183,6 +183,22 @@ jobs:
           jq -e 'type == "object" and (.stream_url | type == "string")' /tmp/upstream-playback.json >/dev/null
           echo "Upstream catalog and playback contract verified."
 
+      - name: Inspect complete upstream admin catalog (counts only)
+        env:
+          AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          API_BASE="${AI_BOT_API_BASE%/}"
+          STATUS="$(curl --silent --show-error --output /tmp/admin-source-catalog.json --write-out '%{http_code}' --header "Authorization: Bearer $ADMIN_TOKEN" "$API_BASE/api/admin/video-sources")"
+          echo "Upstream admin source catalog HTTP status: $STATUS"
+          if [[ "$STATUS" != "200" ]]; then echo "Admin source catalog count inspection unavailable."; exit 1; fi
+          jq -c '(.items // []) as $items | {
+            raw_item_count: ($items | length),
+            status_counts: ($items | group_by(.status // .moderation_status // "missing") | map({status:(.[0].status // .[0].moderation_status // "missing"),count:length})),
+            items_with_cover_fields: ([$items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) as $m | select((.thumbnail_url // .thumbnail // .poster_url // .poster // .cover_url // .cover // .image_url // .image // $m.thumbnail_url // $m.thumbnail // $m.poster_url // $m.poster // $m.cover_url // $m.cover // $m.image_url // $m.image) != null)] | length)
+          }' /tmp/admin-source-catalog.json
+
       - name: Verify Worker catalog and playback proxy
         run: |
           set -euo pipefail
