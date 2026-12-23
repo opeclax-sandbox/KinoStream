@@ -377,11 +377,13 @@ test('the migration enforces wallet ledger immutability and webhook deduplicatio
   ), /UNIQUE constraint failed/);
 });
 
-test('the account endpoint returns the current member and rejects a missing session', async () => {
-  const signedIn = await requestWithLiveFixture('/api/auth/me', undefined, 'GET');
+test('the account endpoint returns the current member and rejects a missing session', async (t) => {
+  const {request, signIn, user} = setup(t);
+  const {cookie} = await signIn();
+  const signedIn = await request('/api/auth/me', {cookie});
   assert.equal(signedIn.status, 200);
-  assert.deepEqual(await signedIn.json(), {authenticated: true, user: {id: 'member', email: 'member@example.test', displayName: 'Member', role: 'member'}});
-  const signedOut = await worker.fetch(new Request(origin + '/api/auth/me'), liveFixtureEnv);
+  assert.deepEqual(await signedIn.json(), {authenticated: true, user: {id: user.id, email: user.email_normalized, displayName: user.display_name, role: user.role}});
+  const signedOut = await request('/api/auth/me');
   assert.equal(signedOut.status, 401);
   assert.deepEqual(await signedOut.json(), {authenticated: false});
 });
@@ -399,14 +401,12 @@ test('email OTP start rejects out of range random draws and sends six digits', a
     emailText = JSON.parse(String(init?.body)).text;
     return Response.json({id: 'test-email'});
   });
+  const env = fixtures(t);
   const response = await worker.fetch(new Request(origin + '/api/auth/email/start', {
     method: 'POST',
     headers: {origin, 'content-type': 'application/json'},
     body: JSON.stringify({email: 'member@example.test'}),
-  }), {
-    ...liveFixtureEnv,
-    DB: database(t),
-  });
+  }), env);
   assert.equal(response.status, 200);
   assert.equal(random.mock.callCount(), 3);
   assert.match(emailText ?? '', /\b000007\b/);
