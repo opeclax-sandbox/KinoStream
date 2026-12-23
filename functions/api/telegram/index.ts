@@ -47,12 +47,10 @@ async function verifyConnectorRequest(context:Context):Promise<boolean>{
 }
 export async function onRequestGet(context:Context):Promise<Response>{
   const path=new URL(context.request.url).pathname;
-  if(path==="/api/telegram/connector/sources"||path==="/api/telegram/connector/outputs"){
+  if(path==="/api/telegram/connector/sources"){
     if(!(await verifyConnectorRequest(context)))return json({error:"invalid_connector_signature"},401);
     try{
-      const rows=path.endsWith("/sources")
-        ? await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode FROM telegram_sources WHERE enabled=1 AND status!='revoked' ORDER BY created_at ASC").all()
-        : await context.env.DB.prepare("SELECT id,name,output_type,target_ref FROM telegram_outputs WHERE enabled=1 AND status IN ('configured','active') ORDER BY created_at ASC").all();
+      const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode FROM telegram_sources WHERE enabled=1 AND status!='revoked' ORDER BY created_at ASC").all();
       return json({items:rows.results});
     }catch{return json({error:"database_error"},503);}
   }
