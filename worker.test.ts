@@ -504,31 +504,54 @@ function fixtures(t: TestContext): Parameters<typeof worker.fetch>[1] & {DB: Ret
   return {...config, DB: database(t)};
 }
 
-test('public catalog and playback proxy upstream without shipping a hostname or token', async (t) => {
+test('public catalog and playback expose only admin-approved IDs without shipping credentials to the browser', async (t) => {
   const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
     assert.equal(url.origin, env.AI_BOT_API_BASE);
     assert.equal(options.method, 'GET');
     assert.equal(options.redirect, 'error');
-    assert.equal(new Headers(options.headers).get('user-agent'), 'KinoStream-Worker/1.0');
-    assert.equal(new Headers(options.headers).get('authorization'), null);
-    return Response.json({items: [], path: url.pathname});
+    const headers = new Headers(options.headers);
+    assert.equal(headers.get('user-agent'), 'KinoStream-Worker/1.0');
+    if (url.pathname === '/api/video-catalog') {
+      assert.equal(headers.get('authorization'), null);
+      return Response.json({items: [
+        {id: 'source-1', title: 'Approved video'},
+        {id: 'pending-1', title: 'Pending video'},
+      ], path: url.pathname});
+    }
+    if (url.pathname === '/api/admin/video-sources') {
+      assert.equal(url.searchParams.get('status'), 'approved');
+      assert.equal(headers.get('authorization'), 'Bearer ' + env.ADMIN_TOKEN);
+      return Response.json({items: [{id: 'source-1', status: 'approved'}]});
+    }
+    if (url.pathname === '/api/video-sources/source-1/playback') {
+      assert.equal(headers.get('authorization'), null);
+      return Response.json({stream_url: 'https://stream.example.test/source-1.m3u8'});
+    }
+    assert.fail('unexpected upstream path: ' + url.pathname);
   });
   const request = (path: string, options?: RequestInit) => worker.fetch(new Request(origin + path, options), env);
 
   const catalog = await request('/api/video-catalog');
   assert.equal(catalog.status, 200);
   assert.equal(catalog.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await catalog.json(), {items: [], path: '/api/video-catalog'});
+  assert.deepEqual(await catalog.json(), {
+    items: [{id: 'source-1', title: 'Approved video', moderation_status: 'approved'}],
+    path: '/api/video-catalog',
+  });
+
+  const pendingPlayback = await request('/api/video-sources/pending-1/playback');
+  assert.equal(pendingPlayback.status, 404);
+  assert.deepEqual(await pendingPlayback.json(), {error: 'source_not_approved'});
 
   const playback = await request('/api/video-sources/source-1/playback');
   assert.equal(playback.status, 200);
-  assert.deepEqual(await playback.json(), {items: [], path: '/api/video-sources/source-1/playback'});
-  assert.equal(upstream.mock.callCount(), 2);
+  assert.deepEqual(await playback.json(), {stream_url: 'https://stream.example.test/source-1.m3u8'});
+  assert.equal(upstream.mock.callCount(), 7);
 
   assert.equal((await request('/api/video-sources/%2E%2E%2Fsecret/playback')).status, 400);
   assert.equal((await request('/api/video-catalog', {method: 'POST'})).status, 405);
-  assert.equal(upstream.mock.callCount(), 2);
+  assert.equal(upstream.mock.callCount(), 7);
 });
 
 test('public catalog proxy degrades to 503 when the upstream base is not configured', async (t) => {
