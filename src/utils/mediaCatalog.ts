@@ -8,6 +8,41 @@ export type MediaCategory =
 
 export type SortMode = 'featured' | 'views' | 'duration';
 
+const THUMBNAIL_FIELDS = [
+  'thumbnail_url', 'thumbnailUrl', 'thumbnail', 'poster_url', 'posterUrl',
+  'poster_image_url', 'posterImageUrl', 'poster', 'cover_url', 'coverUrl',
+  'cover_image_url', 'coverImageUrl', 'cover', 'image_url', 'imageUrl',
+  'artwork_url', 'artworkUrl', 'artwork', 'image',
+] as const;
+
+function metadataRecord(record: Record<string, unknown>): Record<string, unknown> {
+  if (record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata)) {
+    return record.metadata as Record<string, unknown>;
+  }
+  if (typeof record.metadata_json === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(record.metadata_json);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    } catch { /* malformed provider metadata is ignored */ }
+  }
+  return {};
+}
+
+export function getMediaThumbnail(record: Record<string, unknown>): string | null {
+  const metadata = metadataRecord(record);
+  for (const source of [record, metadata]) {
+    for (const field of THUMBNAIL_FIELDS) {
+      const value = source[field];
+      if (typeof value !== 'string' || !value.trim()) continue;
+      try {
+        const url = new URL(value.trim());
+        if (url.protocol === 'https:') return url.toString();
+      } catch { /* only absolute HTTPS image URLs are accepted */ }
+    }
+  }
+  return null;
+}
+
 export type StreamQuality = '1080p' | '720p' | '480p';
 
 export function isLiveMediaRecord(record: Record<string, unknown>): boolean {
