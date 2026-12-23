@@ -198,6 +198,16 @@ jobs:
             status_counts: ($items | group_by(.status // .moderation_status // "missing") | map({status:(.[0].status // .[0].moderation_status // "missing"),count:length})),
             items_with_cover_fields: ([$items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) as $m | select((.thumbnail_url // .thumbnail // .poster_url // .poster // .cover_url // .cover // .image_url // .image // $m.thumbnail_url // $m.thumbnail // $m.poster_url // $m.poster // $m.cover_url // $m.cover // $m.image_url // $m.image) != null)] | length)
           }' /tmp/admin-source-catalog.json
+          echo "Admin source item keys: $(jq -r '(.items[0] // {} | keys | join(","))' /tmp/admin-source-catalog.json)"
+          echo "Admin source metadata keys: $(jq -r '(.items[0].metadata // (try (.items[0].metadata_json // "{}" | fromjson) catch {}) | keys | join(","))' /tmp/admin-source-catalog.json)"
+          for QUERY in "limit=1000" "page=2" "offset=500" "per_page=1000" "page=2&limit=100"; do
+            STATUS="$(curl --silent --show-error --output /tmp/admin-source-page.json --write-out '%{http_code}' --header "Authorization: Bearer $ADMIN_TOKEN" "$API_BASE/api/admin/video-sources?$QUERY")"
+            if [[ "$STATUS" == "200" ]]; then
+              echo "Admin source query $QUERY returned $(jq '.items | length' /tmp/admin-source-page.json) items."
+            else
+              echo "Admin source query $QUERY returned HTTP $STATUS."
+            fi
+          done
 
       - name: Verify Worker catalog and playback proxy
         run: |
