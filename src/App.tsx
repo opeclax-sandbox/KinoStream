@@ -539,7 +539,7 @@ export default function App() {
     setActiveTab(tab);
     if (tab === 'home' || tab === 'videos' || tab === 'discover') {
       setCategory('all');
-      if (tab === 'home' || tab === 'discover') setQuery('');
+      setQuery('');
     }
   };
 
