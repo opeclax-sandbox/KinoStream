@@ -168,7 +168,10 @@ export default function App() {
       .catch(() => { if (!cancelled) setPublicCreators([]); });
     fetch(apiBase + '/api/video-catalog').then((response) => response.ok ? response.json() : Promise.reject(new Error('HGXXX catalog unavailable')))
       .then((payload) => !cancelled && setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
-        id: item.id, title: item.title, subtitle: item.category || item.provider, description: item.description || '',
+        id: item.id,
+        title: item.title?.trim() === 'Luồng video trực tiếp' ? `Video ${item.category === 'cinema' ? 'điện ảnh' : item.category === 'documentary' ? 'tài liệu' : item.category === 'music' ? 'âm nhạc' : item.category === 'sports' ? 'thể thao' : item.category === 'culture' ? 'văn hóa' : 'theo yêu cầu'}` : item.title,
+        subtitle: item.category || item.provider,
+        description: (item.description || '').replace(/phát trực tiếp|luồng trực tiếp/gi, 'phát video theo yêu cầu'),
         category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
         hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
