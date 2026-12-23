@@ -46,7 +46,6 @@ export default defineConfig(() => {
           main: path.resolve(__dirname, 'index.html'),
           admin: path.resolve(__dirname, 'admin.html'),
           stripcash: path.resolve(__dirname, 'stripcash.html'),
-          auth: path.resolve(__dirname, 'auth.html'),
           telegram: path.resolve(__dirname, 'telegram.html'),
         },
       },
