@@ -410,7 +410,7 @@ export default function App() {
   );
 
   // Live surfaces are paused on the public site until the VOD experience is stable.
-  const savedLiveChannels = useMemo(() => [], []);
+  const savedLiveChannels: M3uChannel[] = useMemo(() => [], []);
 
   const recentItems = useMemo(() => {
     const map = new Map<string, MediaItem>();
