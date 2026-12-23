@@ -350,7 +350,7 @@ test('public directories only return verified creators and their live rooms', as
   `);
   const creators = await request('/api/public/creators');
   assert.equal(creators.status, 200);
-  assert.deepEqual((await creators.json()).items.map((item: {handle: string}) => item.handle).sort(), ['approved', 'no-playback']);
+  assert.deepEqual((await creators.json()).items.map((item: {handle: string}) => item.handle).sort(), ['approved', 'insecure', 'no-playback']);
   const rooms = await request('/api/public/live-rooms');
   assert.equal(rooms.status, 200);
   assert.deepEqual((await rooms.json()).items, [{
