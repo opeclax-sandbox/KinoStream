@@ -140,6 +140,10 @@ test('Preview health is ready without Stream credentials or provider calls', asy
   await expectError(await request('/api/creator/me'), 404, 'not_found');
   await expectError(await request('/api/creator/live/start'), 404, 'not_found');
   await expectError(await request('/api/creator/live/end'), 404, 'not_found');
+  await expectError(await request('/api/telegram/live'), 404, 'not_found');
+  await expectError(await request('/api/public/telegram/live'), 404, 'not_found');
+  await expectError(await request('/api/telegram/outputs'), 404, 'not_found');
+  await expectError(await request('/api/telegram/connector/outputs'), 404, 'not_found');
   assert.equal(provider.mock.callCount(), 0);
 });
 
