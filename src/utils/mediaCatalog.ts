@@ -26,9 +26,7 @@ export interface MediaItem {
   thumbnail: string | null;
   accentGradient: string;
   featured?: boolean;
-  isLive?: boolean;
   streamUrl?: string;
-  groupTitle?: string;
 }
 
 export const CATEGORY_OPTIONS: Array<{id: MediaCategory; label: string}> = [
