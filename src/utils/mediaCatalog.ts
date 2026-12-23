@@ -47,6 +47,44 @@ export interface PlaybackSource {
   label?: string;
 }
 
+/**
+ * Builds a safe, ordered playback candidate list from an API response.
+ * The primary URL is optional when the API supplies one or more valid sources.
+ */
+export function normalizePlaybackSources(primary: unknown, candidates: unknown): PlaybackSource[] {
+  const isSafeHttpsUrl = (value: unknown): value is string => {
+    if (typeof value !== 'string') return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  };
+
+  const sources: PlaybackSource[] = [];
+  const seen = new Set<string>();
+  const append = (url: unknown, type?: unknown, label?: unknown) => {
+    if (!isSafeHttpsUrl(url) || seen.has(url)) return;
+    seen.add(url);
+    sources.push({
+      url,
+      ...(typeof type === 'string' ? {type} : {}),
+      ...(typeof label === 'string' ? {label} : {}),
+    });
+  };
+
+  append(primary, undefined, 'Nguồn chính');
+  if (Array.isArray(candidates)) {
+    for (const candidate of candidates) {
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue;
+      const source = candidate as Record<string, unknown>;
+      append(source.url, source.type, source.label);
+    }
+  }
+  return sources;
+}
+
 export interface MediaItem {
   id: string;
   title: string;
