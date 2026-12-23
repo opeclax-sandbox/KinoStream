@@ -161,8 +161,8 @@ export function VideoPlayerModal({
       }
     };
 
+    // Only the actual "playing" event confirms that this source is working.
     videoEl.addEventListener('playing', handlePlaying);
-    videoEl.addEventListener('canplay', handlePlaying);
     videoEl.addEventListener('error', handleVideoError);
     // Direct MP4/WebM and native HLS can stall without firing an error event.
     // Treat a source as unavailable if it never becomes playable.
@@ -175,7 +175,6 @@ export function VideoPlayerModal({
       return () => {
         cancelled = true;
         videoEl.removeEventListener('playing', handlePlaying);
-        videoEl.removeEventListener('canplay', handlePlaying);
         videoEl.removeEventListener('error', handleVideoError);
       };
     }
@@ -279,7 +278,6 @@ export function VideoPlayerModal({
         window.clearTimeout(connectTimeout);
       }
       videoEl.removeEventListener('playing', handlePlaying);
-      videoEl.removeEventListener('canplay', handlePlaying);
       videoEl.removeEventListener('error', handleVideoError);
       if (hls) {
         hls.destroy();
