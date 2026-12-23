@@ -378,11 +378,12 @@ test('the migration enforces wallet ledger immutability and webhook deduplicatio
 });
 
 test('the account endpoint returns the current member and rejects a missing session', async (t) => {
-  const {request, signIn} = setup(t);
-  const {cookie, user} = await signIn();
+  const {db, request, signIn} = setup(t);
+  const {cookie} = await signIn();
   const signedIn = await request('/api/auth/me', {cookie});
   assert.equal(signedIn.status, 200);
-  assert.deepEqual(await signedIn.json(), {authenticated: true, user: {id: user.id, email: user.email_normalized, displayName: user.display_name, role: user.role}});
+  const account = db.prepare('SELECT id,email_normalized,display_name,role FROM app_users').get();
+  assert.deepEqual(await signedIn.json(), {authenticated: true, user: {id: account?.id, email: account?.email_normalized, displayName: account?.display_name, role: account?.role}});
   const signedOut = await request('/api/auth/me');
   assert.equal(signedOut.status, 401);
   assert.deepEqual(await signedOut.json(), {authenticated: false});
