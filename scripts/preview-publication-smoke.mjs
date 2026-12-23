@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+import {chromium} from 'playwright';
+
+const baseUrl = process.env.KINOSTREAM_PREVIEW_URL;
+assert.ok(baseUrl, 'KINOSTREAM_PREVIEW_URL is required');
+const browser = await chromium.launch({headless: true});
+const page = await browser.newPage({viewport: {width: 390, height: 844}, deviceScaleFactor: 1});
+const pageErrors = [];
+page.on('pageerror', error => pageErrors.push(error.message));
+try {
+  await page.addInitScript(() => localStorage.setItem('vitamin_age_gate_v1', 'accepted'));
+  const root = await page.goto(baseUrl, {waitUntil: 'domcontentloaded'});
+  assert.equal(root?.status(), 200, 'Preview storefront should return HTTP 200');
+  await page.waitForTimeout(2500);
+
+  const navigation = await page.locator('nav').innerText();
+  assert.doesNotMatch(navigation, /Trực tiếp|Live/i, 'Public navigation must not expose the Live section');
+  const bodyText = await page.locator('body').innerText();
+  assert.doesNotMatch(bodyText, /Telegram Live|Creator đang phát/, 'Public storefront must not render Live tiles');
+
+  const catalogResponse = await page.request.get(new URL('/api/video-catalog', baseUrl).toString());
+  assert.equal(catalogResponse.status(), 200, 'Public catalog API should return HTTP 200');
+  const catalog = await catalogResponse.json();
+  assert.ok(Array.isArray(catalog.items), 'Public catalog must contain an items array');
+  assert.ok(catalog.items.length > 0, 'Preview catalog should contain at least one approved item');
+  const isApproved = item => String(item.moderation_status ?? item.moderationStatus ?? item.status ?? '').trim().toLowerCase() === 'approved';
+  assert.ok(catalog.items.every(isApproved), 'Public catalog must contain approved items only');
+
+  const videoButton = page.getByRole('button', {name: 'Video'});
+  await videoButton.click();
+  await page.waitForTimeout(1000);
+  for (const item of catalog.items) {
+    assert.equal(await page.getByText(item.title, {exact: true}).count() > 0, true, `Approved item should appear in the public Video view: ${item.id}`);
+  }
+
+  const blockedPlayback = await page.request.get(new URL('/api/video-sources/__unapproved_preview_probe__/playback', baseUrl).toString());
+  assert.equal(blockedPlayback.status(), 404, 'Unknown/unapproved playback IDs must be denied');
+  const approvedIds = catalog.items.map(item => item.id);
+  if (approvedIds.length) {
+    const playback = await page.request.get(new URL('/api/video-sources/' + encodeURIComponent(approvedIds[0]) + '/playback', baseUrl).toString());
+    assert.equal(playback.status(), 200, 'Approved source playback must remain available');
+  }
+
+  assert.deepEqual(pageErrors, [], 'Storefront must not emit uncaught browser errors');
+  await mkdir('artifacts', {recursive: true});
+  await page.screenshot({path: 'artifacts/preview-moderation-mobile.png', fullPage: true});
+  console.log(JSON.stringify({ok: true, approvedItems: catalog.items.length, liveNavigationHidden: true, pendingPlaybackBlocked: blockedPlayback.status(), screenshot: 'artifacts/preview-moderation-mobile.png'}));
+} finally {
+  await browser.close();
+}
