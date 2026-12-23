@@ -54,6 +54,11 @@ export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps)
             </span>
           </span>
 
+          {item.approvalStatus === 'pending' && (
+            <span className="absolute left-2 top-2 z-10 border border-amber-400/50 bg-black/90 px-2 py-1 font-mono text-[10px] font-semibold text-amber-200">
+              Chờ Admin duyệt
+            </span>
+          )}
           <span className="absolute bottom-2 left-2 rounded-none border border-white/[0.14] bg-black/85 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-200 tabular-nums">
             {item.resolution}
           </span>
