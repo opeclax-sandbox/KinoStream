@@ -28,11 +28,11 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
   const showImage = Boolean(activeItem.thumbnail?.trim());
 
   const handlePrev = () => {
-    setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
+    setActiveIndex((prev) => (prev - 1 + availableItems.length) % availableItems.length);
   };
 
   const handleNext = () => {
-    setActiveIndex((prev) => (prev + 1) % items.length);
+    setActiveIndex((prev) => (prev + 1) % availableItems.length);
   };
 
   return (
@@ -115,7 +115,7 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
 
           <div className="flex items-center justify-between gap-4 border-t border-white/[0.1] pt-3">
             <div className="flex items-center gap-1.5" role="tablist" aria-label="Chọn tiêu điểm">
-              {items.map((item, idx) => {
+              {availableItems.map((item, idx) => {
                 const active = idx === safeIndex;
                 return (
                   <button
