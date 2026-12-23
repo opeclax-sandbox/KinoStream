@@ -58,7 +58,7 @@ export function VideoPlayerModal({
   embedded = false,
 }: VideoPlayerModalProps) {
   const isStreamable = Boolean(item.streamUrl);
-  const isLiveStream = false;
+  
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -72,7 +72,7 @@ export function VideoPlayerModal({
   const [streamDuration, setStreamDuration] = useState(0);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [imgFailed, setImgFailed] = useState(false);
-  const [playbackStatus, setPlaybackStatus] = useState<LiveStatus>('connecting');
+  const [playbackStatus, setPlaybackStatus] = useState<PlaybackStatus>('connecting');
   const [playbackErrorMessage, setPlaybackErrorMessage] = useState('');
   const [retryToken, setRetryToken] = useState(0);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -108,7 +108,7 @@ export function VideoPlayerModal({
     setStreamDuration(0);
     setImgFailed(false);
     setPlaybackStatus('connecting');
-    setLiveErrorMessage('');
+    setPlaybackErrorMessage('');
     setCopiedUrl(false);
   }, [item.id, item.resolution, item.streamUrl, retryToken]);
 
@@ -132,7 +132,7 @@ export function VideoPlayerModal({
         if (connectTimeout !== null) {
           window.clearTimeout(connectTimeout);
         }
-        setLiveStatus('playing');
+        setPlaybackStatus('playing');
         setIsPlaying(true);
       }
     };
@@ -142,9 +142,9 @@ export function VideoPlayerModal({
         if (connectTimeout !== null) {
           window.clearTimeout(connectTimeout);
         }
-        setLiveStatus('error');
-        setLiveErrorMessage(
-          'Không thể phát trực tiếp luồng này trong trình duyệt (có thể do CORS, giao thức HTTP hoặc định dạng TS). Bạn có thể sao chép URL luồng để mở bằng VLC/IINA.'
+        setPlaybackStatus('error');
+        setPlaybackErrorMessage(
+          'Không thể phát video này trong trình duyệt (có thể do CORS, giao thức HTTP hoặc định dạng TS). Bạn có thể sao chép URL luồng để mở bằng VLC/IINA.'
         );
       }
     };
@@ -154,9 +154,9 @@ export function VideoPlayerModal({
     videoEl.addEventListener('error', handleVideoError);
 
     if (lowerUrl.includes('.ts') && !lowerUrl.includes('.m3u8')) {
-      setLiveStatus('error');
-      setLiveErrorMessage(
-        'Luồng phát dạng MPEG-TS (.ts) không được trình duyệt hỗ trợ trực tiếp. Hãy sao chép URL luồng để mở bằng trình phát IPTV ngoài.'
+      setPlaybackStatus('error');
+      setPlaybackErrorMessage(
+        'Luồng phát dạng MPEG-TS (.ts) không được trình duyệt hỗ trợ trực tiếp. Hãy sao chép URL luồng để mở bằng trình phát video ngoài.'
       );
       return () => {
         cancelled = true;
@@ -195,8 +195,8 @@ export function VideoPlayerModal({
           const {default: HlsModule} = await import('hls.js');
           if (cancelled) return;
           if (!HlsModule.isSupported()) {
-            setLiveStatus('error');
-            setLiveErrorMessage('Trình duyệt hiện tại không hỗ trợ giải mã luồng HLS.');
+            setPlaybackStatus('error');
+            setPlaybackErrorMessage('Trình duyệt hiện tại không hỗ trợ giải mã luồng HLS.');
             return;
           }
 
@@ -214,9 +214,9 @@ export function VideoPlayerModal({
           connectTimeout = window.setTimeout(() => {
             if (!cancelled) {
               hls?.destroy();
-              setLiveStatus((prev) => {
+              setPlaybackStatus((prev) => {
                 if (prev === 'connecting') {
-                  setLiveErrorMessage(
+                  setPlaybackErrorMessage(
                     'Luồng phát từ máy chủ nguồn phản hồi chậm hoặc bị chặn trên trình duyệt. Bạn có thể sao chép URL để mở bằng VLC/IINA.'
                   );
                   return 'error';
@@ -260,8 +260,8 @@ export function VideoPlayerModal({
             if (data.fatal && !cancelled) {
               if (connectTimeout !== null) window.clearTimeout(connectTimeout);
               hls?.destroy();
-              setLiveStatus('error');
-              setLiveErrorMessage(
+              setPlaybackStatus('error');
+              setPlaybackErrorMessage(
                 'Luồng phát từ máy chủ nguồn hiện không phản hồi hoặc bị chặn CORS trên trình duyệt.'
               );
             }
@@ -271,8 +271,8 @@ export function VideoPlayerModal({
           hls.attachMedia(videoEl);
         } catch {
           if (!cancelled) {
-            setLiveStatus('error');
-            setLiveErrorMessage('Không thể tải bộ giải mã HLS cho luồng phát này.');
+            setPlaybackStatus('error');
+            setPlaybackErrorMessage('Không thể tải bộ giải mã HLS cho luồng phát này.');
           }
         }
       };
@@ -441,7 +441,7 @@ export function VideoPlayerModal({
   const handleSeek = (nextTime: number) => {
     const limit = isStreamable ? streamDuration : item.durationSec;
     const next = Math.max(0, Math.min(limit || 0, nextTime));
-    if (isStreamable && videoRef.current && !isLiveStream) videoRef.current.currentTime = next;
+    if (isStreamable && videoRef.current && true) videoRef.current.currentTime = next;
     setCurrentSec(next);
   };
 
@@ -562,12 +562,12 @@ export function VideoPlayerModal({
                     playsInline
                     muted={isMuted}
                     className="h-full w-full min-w-0 bg-black object-contain"
-                    onWaiting={() => setLiveStatus('connecting')}
+                    onWaiting={() => setPlaybackStatus('connecting')}
                     onPause={() => setIsPlaying(false)}
                     onEnded={() => setIsPlaying(false)}
                   />
 
-                  {liveStatus === 'connecting' && (
+                  {playbackStatus === 'connecting' && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/90 px-4 text-center">
                       <RefreshCw className="h-6 w-6 animate-spin text-white" aria-hidden="true" />
                       <p className="font-mono text-xs text-zinc-300">
@@ -576,7 +576,7 @@ export function VideoPlayerModal({
                     </div>
                   )}
 
-                  {liveStatus === 'error' && (
+                  {playbackStatus === 'error' && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/95 px-4 text-center">
                       <AlertCircle className="h-6 w-6 text-amber-400" aria-hidden="true" />
                       <div className="space-y-1">
@@ -584,7 +584,7 @@ export function VideoPlayerModal({
                           Luồng phát bị hạn chế trên trình duyệt
                         </p>
                         <p className="text-xs leading-relaxed text-zinc-400 line-clamp-3">
-                          {liveErrorMessage}
+                          {playbackErrorMessage}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2">
