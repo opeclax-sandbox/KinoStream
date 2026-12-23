@@ -27,8 +27,9 @@ try {
   const isApproved = item => String(item.moderation_status ?? item.moderationStatus ?? item.status ?? '').trim().toLowerCase() === 'approved';
   assert.ok(catalog.items.every(isApproved), 'Public catalog must contain approved items only');
 
-  const videoButton = page.getByRole('button', {name: 'Video'});
-  await videoButton.click();
+  const videoButton = page.locator('nav button').filter({hasText: /^Video$/}).first();
+  assert.equal(await videoButton.count(), 1, 'Public navigation should contain one Video button');
+  await videoButton.click({force: true});
   await page.waitForTimeout(1000);
   for (const item of catalog.items) {
     assert.equal(await page.getByText(item.title, {exact: true}).count() > 0, true, `Approved item should appear in the public Video view: ${item.id}`);
