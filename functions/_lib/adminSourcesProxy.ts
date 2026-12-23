@@ -1,9 +1,22 @@
 import {json, requireSession, sameOrigin, validConfig, type PagesContext} from './session';
+import {validateMediaUrl} from './mediaUrlValidation';
 
 export async function proxyAdminSources(context: PagesContext): Promise<Response> {
   const {request, env} = context;
   const path = new URL(request.url).pathname;
   const base = '/api/admin/video-sources';
+  if (path === base + '/validate') {
+    if (request.method !== 'POST') return json({error: 'method_not_allowed'}, 405);
+    const denied = await requireSession(context);
+    if (denied) return denied;
+    if (!sameOrigin(request)) return json({error: 'forbidden_origin'}, 403);
+    let body: unknown;
+    try { body = await request.json(); } catch { return json({error: 'invalid_json'}, 400); }
+    const url = body && typeof body === 'object' && !Array.isArray(body)
+      ? (body as Record<string, unknown>).url : undefined;
+    const result = await validateMediaUrl(url);
+    return json(result, result.valid ? 200 : 422);
+  }
   const recordAction = path.match(/^\/api\/admin\/video-sources\/([^/]+)\/(rights|review)$/);
   let upstreamPath: string;
   let method: string;
