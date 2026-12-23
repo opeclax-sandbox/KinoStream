@@ -6,7 +6,7 @@ import {DragShareFloat} from './components/DragShareFloat';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {DiscoveryCategoryHub} from './components/DiscoveryCategoryHub';
-import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, isLiveMediaRecord, toggleSavedId} from './utils/mediaCatalog';
+import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, isLiveMediaRecord, normalizePlaybackSources, toggleSavedId} from './utils/mediaCatalog';
 
 type NavTab = 'home' | 'videos' | 'discover' | 'saved' | 'profile' | 'player';
 type Member = {email: string; displayName?: string | null};
@@ -16,7 +16,7 @@ const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
 const isHttpsUrl = (value: unknown): value is string => {
   if (typeof value !== 'string') return false;
-  try { return new URL(value).protocol === 'https:'; } catch { return false; }
+  try { const url = new URL(value); return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password; } catch { return false; }
 };
 
 function toMediaItem(item: CatalogRecord): MediaItem | null {
@@ -41,7 +41,6 @@ function toMediaItem(item: CatalogRecord): MediaItem | null {
     director: String(item.provider || item.director || ''),
     thumbnail: poster || null,
     accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]',
-    approvalStatus: 'approved',
     approvalStatus: item.status === 'approved' ? 'approved' : 'pending',
   };
 }
@@ -157,9 +156,12 @@ export default function App() {
         headers: {accept: 'application/json'},
       });
       const payload = await response.json();
-      if (!response.ok || !isHttpsUrl(payload.stream_url)) throw new Error('playback_unavailable');
+      if (!response.ok) throw new Error('playback_unavailable');
       if (playbackController.current !== controller) return;
-      setActiveVideo({...item, streamUrl: payload.stream_url});
+      const playbackSources = normalizePlaybackSources(payload.stream_url, payload.sources);
+      const primaryStreamUrl = playbackSources[0]?.url;
+      if (!primaryStreamUrl) throw new Error('playback_unavailable');
+      setActiveVideo({...item, streamUrl: primaryStreamUrl, streamSources: playbackSources});
       setActiveTab('player');
       setRecentIds((previous) => [item.id, ...previous.filter((id) => id !== item.id)].slice(0, 30));
     } catch {

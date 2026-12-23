@@ -446,6 +446,13 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
         {id: 'pending-1', title: 'Pending video', status: 'pending_review', playback_url: 'https://private.example.test/pending', thumbnail: 'https://img.example.test/pending.jpg'},
         {id: 'cloudflare-1', title: 'Cloudflare Stream video', status: 'pending_review', provider: 'cloudflare_stream', metadata_json: JSON.stringify({stream_uid: 'abcdef0123456789abcdef0123456789'})},
         {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
+        {id: 'nested-live-1', title: 'Nested live flag', status: 'approved', ...verifiedCatalogEvidence, metadata_json: JSON.stringify({is_live: true})},
+        {id: 'nested-live-2', title: 'Nested room type', status: 'approved', ...verifiedCatalogEvidence, metadata: {room_type: 'live_stream'}},
+        {id: 'nested-live-3', title: 'Nested streaming type', status: 'approved', ...verifiedCatalogEvidence, metadata: {type: 'streaming'}},
+        {id: 'empty-object-live-1', title: 'Empty object cannot mask live JSON', status: 'approved', ...verifiedCatalogEvidence, metadata: {}, metadata_json: JSON.stringify({is_live: true})},
+        {id: 'nested-poster-1', title: 'Nested poster asset', status: 'approved', ...verifiedCatalogEvidence, metadata: {}, metadata_json: JSON.stringify({artwork_url: 'https://img.example.test/nested-artwork.jpg'})},
+        {id: 'nested-poster-2', title: 'Camel case poster asset', status: 'approved', ...verifiedCatalogEvidence, metadata: {posterUrl: 'https://img.example.test/camel-poster.jpg'}},
+        {id: 'invalid-poster-1', title: 'Invalid poster URL', status: 'approved', ...verifiedCatalogEvidence, metadata: {poster_url: 'javascript:alert(1)'}},
       ]});
     }
     assert.equal(url.pathname, '/api/video-sources/approved-1/playback');
@@ -460,9 +467,11 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
   assert.deepEqual(await catalog.json(), {
     items: [
       {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
-      {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
+      {id: 'nested-poster-1', title: 'Nested poster asset', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/nested-artwork.jpg', status: 'approved', created_at: null},
+      {id: 'nested-poster-2', title: 'Camel case poster asset', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/camel-poster.jpg', status: 'approved', created_at: null},
+      {id: 'invalid-poster-1', title: 'Invalid poster URL', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: null, status: 'approved', created_at: null},
     ],
-    total: 1,
+    total: 4,
   });
 
   const playback = await request('/api/video-sources/approved-1/playback');
@@ -473,6 +482,64 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
   assert.equal((await request('/api/video-sources/%2E%2E%2Fsecret/playback')).status, 400);
   assert.equal((await request('/api/video-catalog', {method: 'POST'})).status, 405);
   assert.equal(upstream.mock.callCount(), 3);
+});
+
+test('playback rejects malformed HTTPS URLs and URLs containing embedded credentials', async (t) => {
+  for (const streamUrl of ['https://', 'https://user:password@media.example.test/video.m3u8', 'javascript:alert(1)']) {
+    const env = fixtures(t);
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/admin/video-sources') return Response.json({items: [
+        {id: 'approved-1', title: 'Approved video', status: 'approved', ...verifiedCatalogEvidence},
+      ]});
+      return Response.json({stream_url: streamUrl});
+    });
+    const response = await worker.fetch(new Request(origin + '/api/video-sources/approved-1/playback'), env);
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), {error: 'playback_unavailable'});
+    t.mock.reset();
+  }
+});
+
+test('playback accepts verified source lists without a primary URL and filters unsafe backups', async (t) => {
+  const env = fixtures(t);
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/api/admin/video-sources') return Response.json({items: [
+      {id: 'approved-1', title: 'Approved video', status: 'approved', ...verifiedCatalogEvidence},
+    ]});
+    return Response.json({sources: [
+      {url: 'https://backup.example.test/first.m3u8', type: 'application/vnd.apple.mpegurl', label: 'Backup 1'},
+      {url: 'http://unsafe.example.test/video.mp4', label: 'Insecure'},
+      {url: 'https://user:secret@unsafe.example.test/video.mp4', label: 'Credentials'},
+      {url: 'https://backup.example.test/first.m3u8', label: 'Duplicate'},
+      {url: 'https://backup.example.test/second.mp4', label: 'Backup 2'},
+      {url: 'not-a-url'},
+    ]});
+  });
+  const response = await worker.fetch(new Request(origin + '/api/video-sources/approved-1/playback'), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {sources: [
+    {url: 'https://backup.example.test/first.m3u8', type: 'application/vnd.apple.mpegurl', label: 'Backup 1'},
+    {url: 'https://backup.example.test/second.mp4', label: 'Backup 2'},
+  ]});
+});
+
+test('playback rejects a response with no safe primary or backup source', async (t) => {
+  const env = fixtures(t);
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/api/admin/video-sources') return Response.json({items: [
+      {id: 'approved-1', title: 'Approved video', status: 'approved', ...verifiedCatalogEvidence},
+    ]});
+    return Response.json({stream_url: 'javascript:alert(1)', sources: [
+      {url: 'http://unsafe.example.test/video.mp4'},
+      {url: 'https://user:secret@unsafe.example.test/video.mp4'},
+    ]});
+  });
+  const response = await worker.fetch(new Request(origin + '/api/video-sources/approved-1/playback'), env);
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), {error: 'playback_unavailable'});
 });
 
 test('playback refuses a source that is not in the verified public VOD catalog', async (t) => {
