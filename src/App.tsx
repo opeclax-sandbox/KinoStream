@@ -22,7 +22,6 @@ import {
 import {Analytics} from '@vercel/analytics/react';
 import {SpeedInsights} from '@vercel/speed-insights/react';
 import {DragShareFloat} from './components/DragShareFloat';
-import {HeroCarousel} from './components/HeroCarousel';
 import {LiveChannelCard} from './components/LiveChannelCard';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
@@ -134,6 +133,8 @@ export default function App() {
   const [category, setCategory] = useState<MediaCategory>('all');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('featured');
+  const [homePage, setHomePage] = useState(1);
+  const [homePageInput, setHomePageInput] = useState('1');
 
   const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
   const [telegramVodItems, setTelegramVodItems] = useState<MediaItem[]>([]);
@@ -390,9 +391,9 @@ export default function App() {
     [telegramVodItems, customVodItems]
   );
 
-  const featuredItems = useMemo(
-    () => fullVodCatalog.filter((item) => !item.isLive).slice(0, 5),
-    [fullVodCatalog]
+  const homePageItems = useMemo(
+    () => fullVodCatalog.filter((item) => !item.isLive).slice((homePage - 1) * 15, homePage * 15),
+    [fullVodCatalog, homePage]
   );
 
   const visibleVodItems = useMemo(
@@ -967,7 +968,6 @@ export default function App() {
                   <h1 className="font-display text-2xl font-bold tracking-tight text-white">Trang chủ</h1>
                   <p className="text-sm text-zinc-400">Video nổi bật và nội dung mới được duyệt.</p>
                 </div>
-                <HeroCarousel items={featuredItems} savedIds={savedIds} onPlay={handleOpenMedia} onToggleSave={handleToggleSave} />
                 {recentItems.length > 0 && (
                   <section aria-label="Đã xem gần đây" className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
@@ -986,24 +986,35 @@ export default function App() {
                 )}
                 <section aria-label="Video mới cập nhật" className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div><p className="font-mono text-[10px] tracking-[0.16em] text-zinc-500">LATEST VIDEOS</p><h2 className="font-display text-lg font-semibold text-white">Video mới cập nhật</h2></div>
+                    <div><p className="font-mono text-[10px] tracking-[0.16em] text-zinc-500">LATEST VIDEOS</p><h2 className="font-display text-lg font-semibold text-white">Video mới cập nhật</h2><p className="mt-1 text-[11px] text-zinc-500">15 vị trí mỗi trang · 1.000 trang</p></div>
                     <button type="button" onClick={() => handleSelectNavTab('videos')} className="min-h-[38px] border border-white/20 px-3 text-xs font-semibold text-white">Tất cả video</button>
                   </div>
-                  {featuredItems.length === 0 ? (
-                    <div className="grid grid-cols-2 gap-3" aria-label="Các vị trí video đang trống">
-                      {Array.from({length: 4}).map((_, index) => (
-                        <div key={index} className="vercel-card flex aspect-[6/9] flex-col items-center justify-center gap-2 border border-white/15 bg-gradient-to-b from-white/[0.05] to-black p-3 text-center">
-                          <Clapperboard className="h-6 w-6 text-zinc-500" />
-                          <span className="text-xs font-semibold text-zinc-300">Ô video {index + 1}</span>
-                          <span className="text-[10px] leading-4 text-zinc-500">Chưa có video được duyệt</span>
-                        </div>
-                      ))}
+                  <div className="grid grid-cols-2 gap-3" aria-label={`Danh sách phim trang ${homePage}`}>
+                    {Array.from({length: 15}, (_, index) => homePageItems[index] || null).map((item, index) => item ? (
+                      <MediaCard key={item.id} item={item} isSaved={savedIds.includes(item.id)} onPlay={handleOpenMedia} onToggleSave={handleToggleSave} />
+                    ) : (
+                      <div key={`empty-${homePage}-${index}`} className="vercel-card flex aspect-[6/9] flex-col items-center justify-center gap-2 border border-white/15 bg-gradient-to-b from-white/[0.05] to-black p-3 text-center">
+                        <Clapperboard className="h-6 w-6 text-zinc-500" />
+                        <span className="text-xs font-semibold text-zinc-300">Vị trí phim {((homePage - 1) * 15) + index + 1}</span>
+                        <span className="text-[10px] leading-4 text-zinc-500">Chưa có video được duyệt</span>
+                      </div>
+                    ))}
+                  </div>
+                  <form aria-label="Chuyển trang video" className="space-y-3 border border-white/15 bg-white/[0.025] p-3" onSubmit={(event) => { event.preventDefault(); const page = Number(homePageInput); if (Number.isInteger(page) && page >= 1 && page <= 1000) setHomePage(page); }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-zinc-300">Trang {homePage} / 1.000</span>
+                      <span className="font-mono text-[10px] text-zinc-500">15 PHIM / TRANG</span>
                     </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-3">
-                      {featuredItems.slice(0, 4).map((item) => <MediaCard key={item.id} item={item} isSaved={savedIds.includes(item.id)} onPlay={handleOpenMedia} onToggleSave={handleToggleSave} />)}
+                    <div className="flex gap-2">
+                      <button type="button" disabled={homePage <= 1} onClick={() => { const page = Math.max(1, homePage - 1); setHomePage(page); setHomePageInput(String(page)); }} className="min-h-[42px] border border-white/20 px-3 text-xs text-white disabled:opacity-30">Trước</button>
+                      <label className="min-w-0 flex-1">
+                        <span className="sr-only">Nhập số trang từ 1 đến 1000</span>
+                        <input aria-label="Số trang từ 1 đến 1000" type="number" min="1" max="1000" step="1" required value={homePageInput} onChange={(event) => setHomePageInput(event.target.value)} className="min-h-[42px] w-full border border-white/20 bg-black px-3 text-center font-mono text-sm text-white" />
+                      </label>
+                      <button type="submit" className="min-h-[42px] border border-white bg-white px-4 text-xs font-semibold text-black">Đi</button>
+                      <button type="button" disabled={homePage >= 1000} onClick={() => { const page = Math.min(1000, homePage + 1); setHomePage(page); setHomePageInput(String(page)); }} className="min-h-[42px] border border-white/20 px-3 text-xs text-white disabled:opacity-30">Tiếp</button>
                     </div>
-                  )}
+                  </form>
                 </section>
                 <button type="button" onClick={() => handleSelectNavTab('discover')} className="min-h-[44px] w-full border border-white/20 px-4 text-sm font-semibold text-white">Khám phá danh mục video</button>
               </section>
