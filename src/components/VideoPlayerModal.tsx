@@ -68,7 +68,7 @@ export function VideoPlayerModal({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
 
-  const [isPlaying, setIsPlaying] = useState(Boolean(item.streamUrl));
+  const [isPlaying, setIsPlaying] = useState(Boolean(item.streamUrl || item.streamSources?.length));
   const [isMuted, setIsMuted] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
   const [quality, setQuality] = useState<string>(isStreamable ? 'auto' : item.resolution);
@@ -119,7 +119,7 @@ export function VideoPlayerModal({
   }, [item.id, item.resolution, item.streamUrl, retryToken]);
 
   useEffect(() => {
-    if (!isStreamable || !item.streamUrl) {
+    if (!isStreamable || !activeStreamUrl) {
       return;
     }
     const videoEl = videoRef.current;
