@@ -295,9 +295,24 @@ export default function AdminApp() {
     } finally { setVodUploading(false); setVodProcessingStatus(''); }
   };
 
+  const validateRemoteMedia = async (url: string) => {
+    const result = await apiRequest('/api/admin/video-sources/validate', {
+      method: 'POST', body: JSON.stringify({url}),
+    });
+    if (!result.valid) throw new Error(result.error || 'Nguồn video không hợp lệ.');
+    return String(result.finalUrl || url);
+  };
+
   const handleAddDirectSource = async (targetStatus: AdminSourceStatus) => {
+    let verifiedUrl: string;
+    try {
+      verifiedUrl = await validateRemoteMedia(directUrl);
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không xác minh được URL media.'});
+      return;
+    }
     const created = createDirectStreamSource({
-      title: directTitle, streamUrl: directUrl, category: directCategory,
+      title: directTitle, streamUrl: verifiedUrl, category: directCategory,
       resolution: directResolution, status: 'pending',
     });
     if (created.error || !created.record) {
