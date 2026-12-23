@@ -534,7 +534,7 @@ test('public catalog includes pending and approved metadata while playback stays
       {id: 'pending-1', title: 'Pending video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/pending.jpg', status: 'pending', created_at: null},
       {id: 'cloudflare-1', title: 'Cloudflare Stream video', description: '', category: 'cinema', provider: 'cloudflare_stream', stream_type: 'Protected stream', thumbnail_url: 'https://videodelivery.net/abcdef0123456789abcdef0123456789/thumbnails/thumbnail.jpg?time=1s', status: 'pending', created_at: null},
     ],
-    total: 2,
+    total: 3,
   });
 
   const playback = await request('/api/video-sources/source-1/playback');
