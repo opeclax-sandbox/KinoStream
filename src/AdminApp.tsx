@@ -245,14 +245,10 @@ export default function AdminApp() {
       const uid = String(session.uid || '');
       if (!uid) throw new Error('Thiếu Cloudflare Stream UID sau khi tải.');
       const streamUrl = 'https://videodelivery.net/' + encodeURIComponent(uid) + '/manifest/video.m3u8';
-      const imported = await apiRequest('/api/admin/video-sources/import',{method:'POST',body:JSON.stringify({
-        provider:'cloudflare_stream',records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'hidden',rights_status:'pending_review'}}],
-      })});
-      if (!imported.source_ids?.[0]) throw new Error('Video đã tải lên Stream nhưng HGXXX không trả ID catalog; giữ trạng thái chưa xuất bản.');
-      await reloadSources();
       setVodProcessingStatus('Đã tải lên. Đang chờ Cloudflare Stream mã hóa…');
       let processingNoticeType: 'success' | 'error' = 'success';
-      let processingMessage = 'Video đã tải lên và đang chờ xử lý trên Cloudflare Stream. Video vẫn ở trạng thái ẩn / chờ duyệt.';
+      let processingMessage = 'Video đã tải lên nhưng Cloudflare Stream chưa xác nhận xử lý hoàn tất. Video sẽ được công khai tự động khi sẵn sàng.';
+      let streamReady = false;
       try {
         for (let attempt = 0; attempt < 60; attempt += 1) {
           const status = await apiRequest('/api/admin/stream/' + encodeURIComponent(uid) + '/status');
@@ -265,24 +261,33 @@ export default function AdminApp() {
           );
           if (state === 'error') {
             processingNoticeType = 'error';
-            processingMessage = 'Cloudflare Stream không xử lý được video (' + (status.errorReasonCode || 'processing_error') + '). Video vẫn ẩn, chưa được xuất bản.';
+            processingMessage = 'Cloudflare Stream không xử lý được video (' + (status.errorReasonCode || 'processing_error') + ').';
             break;
           }
           if (status.readyForPublication === true) {
-            processingMessage = 'Video đã tải và mã hóa hoàn tất. Video đang ở hàng chờ duyệt; cần xác minh quyền phân phối, độ tuổi và sự đồng ý trước khi công khai.';
+            streamReady = true;
             break;
           }
           if (attempt === 59) {
-            processingMessage = 'Video đã tải lên và được thêm vào hàng chờ, nhưng Cloudflare vẫn đang xử lý. Video chưa công khai; kiểm tra lại trạng thái trước khi duyệt.';
+            processingMessage = 'Video đã tải lên; Cloudflare vẫn đang mã hóa. Hệ thống sẽ chưa đưa vào catalog cho đến khi video sẵn sàng.';
           } else {
             await new Promise(resolve => window.setTimeout(resolve, 5000));
           }
         }
       } catch (statusError) {
-        processingMessage = 'Video đã tải lên và được thêm vào hàng chờ nhưng chưa xác minh được trạng thái xử lý. Video vẫn ẩn, chưa công khai. ' +
+        processingNoticeType = 'error';
+        processingMessage = 'Video đã tải lên nhưng chưa xác minh được trạng thái xử lý; chưa thể đưa vào catalog. ' +
           (statusError instanceof Error ? statusError.message : '');
       }
-      await reloadSources();
+      if (streamReady) {
+        const imported = await apiRequest('/api/admin/video-sources/import',{method:'POST',body:JSON.stringify({
+          provider:'cloudflare_stream',
+          records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'approved',rights_status:'approved',publication_status:'published',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'published',rights_status:'approved'}}],
+        })});
+        if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi công khai.');
+        processingMessage = 'Video đã tải lên, mã hóa hoàn tất và được đưa vào catalog công khai tự động.';
+        await reloadSources();
+      }
       setVodFile(null); setVodTitle('');
       setNotice({type:processingNoticeType,message:processingMessage+' UID: '+uid+'.'});
     } catch(error) {
