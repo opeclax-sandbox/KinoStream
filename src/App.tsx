@@ -6,9 +6,7 @@ import {
   ClipboardPaste,
   Clock,
   Compass,
-  FolderOpen,
   QrCode,
-  Radio,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -411,21 +409,8 @@ export default function App() {
     [liveChannels, liveGroup, liveQuery, liveHttpsOnly]
   );
 
-  const savedLiveChannels = useMemo(() => {
-    if (activeTab !== 'saved') {
-      return [];
-    }
-    const q = query.trim().toLowerCase();
-    return liveChannels.filter((ch) => {
-      if (!savedIds.includes(ch.id)) {
-        return false;
-      }
-      if (!q) {
-        return true;
-      }
-      return `${ch.name} ${ch.groupLabel} ${ch.group}`.toLowerCase().includes(q);
-    });
-  }, [activeTab, liveChannels, savedIds, query]);
+  // Live surfaces are paused on the public site until the VOD experience is stable.
+  const savedLiveChannels = useMemo(() => [], []);
 
   const recentItems = useMemo(() => {
     const map = new Map<string, MediaItem>();
@@ -830,7 +815,7 @@ export default function App() {
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-2 gap-3">
                       {visibleLiveChannels.map((ch) => (
                         <LiveChannelCard
                           key={ch.id}
@@ -1077,7 +1062,7 @@ export default function App() {
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-2 gap-3">
                       {visibleVodItems.map((item) => (
                         <MediaCard
                           key={item.id}
