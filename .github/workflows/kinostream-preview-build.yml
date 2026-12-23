@@ -53,6 +53,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run Worker unit and Preview tests
         run: npm run test:worker
+      - name: Run storefront and component regression tests
+        run: npm run test:ui
 
       - name: Smoke-test deployed Worker Preview APIs
         env:

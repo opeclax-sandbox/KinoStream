@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Bookmark, Film, Play} from 'lucide-react';
+import {Bookmark, Play} from 'lucide-react';
 import {MediaItem, formatCompactViews, formatDuration} from '../utils/mediaCatalog';
 import {resolveAppUrl} from '../utils/assetUrl';
 
@@ -12,7 +12,10 @@ interface MediaCardProps {
 
 export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const showImage = Boolean(item.thumbnail) && !imgFailed;
+  const showImage = Boolean(item.thumbnail?.trim()) && !imgFailed;
+
+  // A missing or failed real thumbnail must not leave a black/sample-looking card.
+  if (!showImage) return null;
 
   return (
     <article className="group vercel-card flex flex-col overflow-hidden rounded-none border border-white/[0.12] transition-colors duration-200 hover:border-white/35">
@@ -23,25 +26,16 @@ export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps)
           aria-label={`Phát ${item.title}`}
           className="relative block h-full w-full text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-white"
         >
-          {showImage ? (
-            <img
-              src={resolveAppUrl(item.thumbnail!)}
-              alt={item.title}
-              referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
-              className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
-            />
-          ) : (
-            <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-white/[0.06] via-[#09090b] to-black p-3">
-              <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
-                <span>{item.categoryLabel}</span>
-                <Film className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
-              </div>
-              <p className="font-display text-sm font-semibold leading-snug text-white line-clamp-3">
-                {item.title}
-              </p>
-            </div>
-          )}
+          <img
+            src={resolveAppUrl(item.thumbnail!)}
+            alt={item.title}
+            loading="lazy"
+            decoding="async"
+            fetchPriority="low"
+            sizes="(max-width: 420px) 50vw, 210px"
+            onError={() => setImgFailed(true)}
+            className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+          />
 
           <div
             aria-hidden="true"
