@@ -317,6 +317,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
     }
     const items=sourceRows.flatMap((item)=>{
       if(!isPubliclyVerifiedVod(item))return [];
+      const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
       const id=typeof item.id==="string"?item.id:"";
       const title=typeof item.title==="string"?item.title.trim():"";
       if(!id||!title)return [];
@@ -332,6 +333,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       const cloudflareUid=/^[a-zA-Z0-9_-]{8,128}$/.test(streamUid)?streamUid:streamMatch?.[1]||"";
       const thumbnail=typeof directThumbnail==="string"?directThumbnail.trim():cloudflareUid?"https://videodelivery.net/"+encodeURIComponent(cloudflareUid)+"/thumbnails/thumbnail.jpg?time=1s":null;
       return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider,stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected VOD",thumbnail_url:thumbnail,status:"approved",created_at:typeof item.created_at==="string"?item.created_at:null}];
+      return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider,stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:thumbnail,status:"approved",created_at:typeof item.created_at==="string"?item.created_at:null}];
     });
     return json({items,total:items.length});
   }catch(error){

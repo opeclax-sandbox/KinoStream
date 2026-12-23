@@ -460,6 +460,7 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
   assert.deepEqual(await catalog.json(), {
     items: [
       {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
+      {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
     ],
     total: 1,
   });

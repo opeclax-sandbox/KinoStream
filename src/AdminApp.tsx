@@ -289,6 +289,8 @@ export default function AdminApp() {
         if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi công khai.');
         processingMessage = 'Video đã tải lên và mã hóa hoàn tất; bản ghi đang chờ Admin duyệt và chưa được công khai.';
         await reloadSources();
+        processingMessage = 'Video đã tải lên và mã hóa hoàn tất; bản ghi được đưa vào hàng chờ kiểm duyệt, chưa công khai.';
+        await reloadSources();
       }
       setVodFile(null); setVodTitle('');
       setNotice({type:processingNoticeType,message:processingMessage+' UID: '+uid+'.'});
