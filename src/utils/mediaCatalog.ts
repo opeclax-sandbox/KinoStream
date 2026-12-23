@@ -31,6 +31,16 @@ export function isLiveMediaRecord(record: Record<string, unknown>): boolean {
   }));
 }
 
+/**
+ * Returns the next configured source index, or null when the current source
+ * is the last usable candidate. Playback health is determined by the player.
+ */
+export function nextPlaybackSourceIndex(currentIndex: number, sourceCount: number): number | null {
+  if (!Number.isInteger(currentIndex) || !Number.isInteger(sourceCount) || sourceCount <= 0) return null;
+  const nextIndex = currentIndex + 1;
+  return nextIndex >= 0 && nextIndex < sourceCount ? nextIndex : null;
+}
+
 export interface PlaybackSource {
   url: string;
   type?: string;
