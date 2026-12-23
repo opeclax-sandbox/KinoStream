@@ -219,8 +219,10 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
   if(status!=="approved")return false;
   let metadata:Record<string,unknown>={};
-  if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata=item.metadata as Record<string,unknown>;
-  else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{return false;}}
+  if(typeof item.metadata_json==="string"&&item.metadata_json.trim()){
+    try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;else return false;}catch{return false;}
+  }
+  if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata={...metadata,...item.metadata as Record<string,unknown>};
   // Provider adapters place Live/room markers in different locations. Reject
   // them at the public API boundary before any record reaches the VOD UI.
   const sources=[item,metadata];
@@ -333,8 +335,10 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       const title=typeof item.title==="string"?item.title.trim():"";
       if(!id||!title)return [];
       let metadata:Record<string,unknown>={};
-      if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata=item.metadata as Record<string,unknown>;
-      else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{return [];}}
+      if(typeof item.metadata_json==="string"&&item.metadata_json.trim()){
+        try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;else return [];}catch{return [];}
+      }
+      if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata={...metadata,...item.metadata as Record<string,unknown>};
       const provider=typeof item.provider==="string"?item.provider:"video";
       const streamUrl=typeof item.stream_url==="string"?item.stream_url:"";
       const imageValues=[
