@@ -353,11 +353,36 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
     upstreamPath="/api/video-sources/"+encodeURIComponent(id)+"/playback";
   }
   try{
-    const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{method:"GET",redirect:"error",headers});
-    if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},upstream.status===404?404:502);}
-    if(!isCatalog)return new Response(upstream.body,{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
-    const payload=await upstream.json() as {items?:Array<Record<string,unknown>>};
-    const items=Array.isArray(payload.items)?payload.items.flatMap((item)=>{
+    if(!isCatalog){
+      const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{method:"GET",redirect:"error",headers});
+      if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return json({error:"playback_unavailable"},upstream.status===404?404:502);}
+      return new Response(upstream.body,{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+    }
+    const sourceRows:Array<Record<string,unknown>>=[];
+    const seenSourceIds=new Set<string>();
+    const pageSize=500;
+    let offset=0;
+    for(let page=0;page<20;page++){
+      const pageUrl=new URL(upstreamPath,env.AI_BOT_API_BASE);
+      pageUrl.searchParams.set("limit",String(pageSize));
+      pageUrl.searchParams.set("offset",String(offset));
+      const upstream=await fetch(pageUrl,{method:"GET",redirect:"error",headers});
+      if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath,offset});return json({error:"catalog_unavailable"},upstream.status===404?404:502);}
+      const payload=await upstream.json() as {items?:Array<Record<string,unknown>>};
+      const pageItems=Array.isArray(payload.items)?payload.items:[];
+      if(pageItems.length===0)break;
+      let added=0;
+      for(const item of pageItems){
+        const sourceId=typeof item.id==="string"?item.id:"";
+        if(!sourceId||seenSourceIds.has(sourceId))continue;
+        seenSourceIds.add(sourceId);
+        sourceRows.push(item);
+        added++;
+      }
+      if(pageItems.length<pageSize||added===0)break;
+      offset+=pageItems.length;
+    }
+    const items=sourceRows.flatMap((item)=>{
       const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
       if(status==="rejected"||status==="blocked"||status==="removed")return [];
       const approved=status==="approved";
@@ -372,7 +397,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       const imageValues=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image];
       const thumbnail=imageValues.find((value)=>typeof value==="string"&&value.trim().length>0);
       return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider:typeof item.provider==="string"?item.provider:"video",stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:typeof thumbnail==="string"?thumbnail.trim():null,status:approved?"approved":"pending",created_at:typeof item.created_at==="string"?item.created_at:null}];
-    }):[];
+    });
     return json({items,total:items.length});
   }catch(error){
     const errorName=error instanceof Error?error.name:"UnknownError";
