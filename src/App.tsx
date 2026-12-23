@@ -389,7 +389,7 @@ export default function App() {
   );
 
   const featuredItems = useMemo(
-    () => fullVodCatalog.filter((item) => !item.isLive && Boolean(item.thumbnail?.trim())).slice(0, 5),
+    () => fullVodCatalog.filter((item) => !item.isLive).slice(0, 5),
     [fullVodCatalog]
   );
 
@@ -1205,21 +1205,6 @@ export default function App() {
             </button>
             <button type="button" onClick={() => handleSelectNavTab('videos')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'videos' ? 'text-white' : 'text-zinc-500'}`}><span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'videos' ? 'scale-x-100' : 'scale-x-0'}`} /><Clapperboard className="h-4 w-4" /><span className="text-[10px] font-medium whitespace-nowrap">Video</span></button>
             <button type="button" onClick={() => handleSelectNavTab('discover')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'discover' ? 'text-white' : 'text-zinc-500'}`}><span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'discover' ? 'scale-x-100' : 'scale-x-0'}`} /><Compass className="h-4 w-4" /><span className="text-[10px] font-medium whitespace-nowrap">Khám phá</span></button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('live')}
-              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'live' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'live' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <Radio className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Trực tiếp</span>
-            </button>
 
             <button
               type="button"
