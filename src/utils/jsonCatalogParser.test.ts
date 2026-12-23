@@ -15,6 +15,13 @@ test('parseCompliantJsonCatalog imports approved SFW items and skips unapproved 
         durationSec: 640,
         rights_status: 'approved',
         publication_status: 'published',
+        distribution_rights_verified: true,
+        age_verified: true,
+        consent_verified: true,
+        distribution_evidence_ref: 'test:license',
+        age_evidence_ref: 'test:age',
+        consent_evidence_ref: 'test:consent',
+        valid_until: '2099-12-31T23:59:59.000Z',
         playback_url: 'https://example.com/stream.m3u8',
       },
       {
@@ -55,4 +62,17 @@ test('parseCompliantJsonCatalog parses SAMPLE_COMPLIANT_JSON_CATALOG cleanly', (
 
 test('parseCompliantJsonCatalog throws readable error on malformed JSON', () => {
   assert.throws(() => parseCompliantJsonCatalog('{bad json'), /không đúng cú pháp/);
+});
+
+test('parseCompliantJsonCatalog rejects missing approval, evidence and unknown categories', () => {
+  const result = parseCompliantJsonCatalog(JSON.stringify({items: [
+    {id: 'missing-status', title: 'Missing status', category: 'cinema'},
+    {id: 'missing-evidence', title: 'Missing evidence', category: 'cinema', rights_status: 'approved', publication_status: 'published'},
+    {id: 'unknown-category', title: 'Unknown category', category: 'misc', rights_status: 'approved', publication_status: 'published',
+      distribution_rights_verified: true, age_verified: true, consent_verified: true,
+      distribution_evidence_ref: 'test:license', age_evidence_ref: 'test:age', consent_evidence_ref: 'test:consent',
+      valid_until: '2099-12-31T23:59:59.000Z'},
+  ]}));
+  assert.equal(result.items.length, 0);
+  assert.equal(result.skippedUnapproved, 3);
 });
