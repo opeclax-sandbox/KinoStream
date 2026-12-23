@@ -47,6 +47,7 @@ async function verifyConnectorRequest(context:Context):Promise<boolean>{
 }
 export async function onRequestGet(context:Context):Promise<Response>{
   const path=new URL(context.request.url).pathname;
+  if(["/api/public/telegram/live","/api/telegram/live","/api/telegram/outputs","/api/telegram/connector/outputs"].includes(path))return json({error:"not_found"},404);
   if(path==="/api/telegram/connector/sources"){
     if(!(await verifyConnectorRequest(context)))return json({error:"invalid_connector_signature"},401);
     try{
@@ -70,6 +71,7 @@ export async function onRequestGet(context:Context):Promise<Response>{
 }
 export async function onRequestPost(context:Context):Promise<Response>{
   const path=new URL(context.request.url).pathname;
+  if(["/api/public/telegram/live","/api/telegram/live","/api/telegram/outputs","/api/telegram/connector/outputs"].includes(path))return json({error:"not_found"},404);
   if(path==="/api/telegram/ingest/webhook")return ingestWebhook(context);
   const denied=await admin(context,true);if(denied)return denied;
   let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
@@ -88,6 +90,7 @@ export async function onRequestPost(context:Context):Promise<Response>{
 export async function onRequestPatch(context:Context):Promise<Response>{
   const denied=await admin(context,true);if(denied)return denied;
   const path=new URL(context.request.url).pathname;
+  if(path.startsWith("/api/telegram/live/")||path.startsWith("/api/telegram/outputs/"))return json({error:"not_found"},404);
   let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
   const sourceMatch=path.match(/^\/api\/telegram\/sources\/([^/]+)$/);
   const reviewMatch=path.match(/^\/api\/telegram\/media\/([^/]+)\/review$/);
