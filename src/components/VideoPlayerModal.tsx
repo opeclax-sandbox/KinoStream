@@ -22,6 +22,7 @@ import {
   StreamQuality,
   formatCompactViews,
   formatDuration,
+  nextPlaybackSourceIndex,
 } from '../utils/mediaCatalog';
 import {resolveAppUrl} from '../utils/assetUrl';
 
@@ -131,8 +132,9 @@ export function VideoPlayerModal({
     let cancelled = false;
     const streamUrl = activeStreamUrl;
     const advanceSource = () => {
-      if (sourceIndex + 1 < streamSources.length) {
-        setSourceIndex((current) => Math.min(current + 1, streamSources.length - 1));
+      const nextIndex = nextPlaybackSourceIndex(sourceIndex, streamSources.length);
+      if (nextIndex !== null) {
+        setSourceIndex(nextIndex);
         setPlaybackStatus('connecting');
         setPlaybackErrorMessage('Nguồn hiện tại không phát được. Đang thử nguồn dự phòng tiếp theo…');
       } else {
