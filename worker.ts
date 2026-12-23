@@ -268,15 +268,20 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
     }
     const items=sourceRows.flatMap((item)=>{
       const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
-      // Public catalog is fail-closed: pending, processing, rejected and unknown
-      // records never appear on the storefront.
-      if(status!=="approved")return [];
       const id=typeof item.id==="string"?item.id:"";
       const title=typeof item.title==="string"?item.title.trim():"";
       if(!id||!title)return [];
       let metadata:Record<string,unknown>={};
       if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata=item.metadata as Record<string,unknown>;
       else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{/* Ignore malformed optional metadata. */}}
+      // Pending records may appear as non-playable catalogue entries. Never
+      // expose their source URL or any playback credential to the storefront.
+      if(status!=="approved"){
+        if(!["pending","pending_review","processing","under_review","awaiting_review"].includes(status))return [];
+        const pendingImages=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image];
+        const pendingCover=pendingImages.find((value)=>typeof value==="string"&&/^https:\/\//i.test(value.trim()));
+        return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider:typeof item.provider==="string"?item.provider:"video",thumbnail_url:typeof pendingCover==="string"?pendingCover.trim():null,status:"pending",created_at:typeof item.created_at==="string"?item.created_at:null}];
+      }
       const rightsStatus=String(item.rights_status??metadata.rights_status??"").toLowerCase();
       const publicationStatus=String(item.publication_status??metadata.publication_status??"").toLowerCase();
       const evidenceRefs=[item.distribution_evidence_ref??metadata.distribution_evidence_ref,item.age_evidence_ref??metadata.age_evidence_ref,item.consent_evidence_ref??metadata.consent_evidence_ref];
