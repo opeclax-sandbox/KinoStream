@@ -364,7 +364,7 @@ async function loadApprovedCatalog(env:WorkerEnv):Promise<{payload:Record<string
     if(!item||typeof item!=="object")return false;
     const source=item as Record<string,unknown>;
     return typeof source.id==="string"&&approvedIds.has(source.id);
-  }) as Record<string,unknown>[];
+  }).map(item=>({...item as Record<string,unknown>,moderation_status:"approved"}));
   return {payload:record,items};
 }
 // Public catalog and playback are fail-closed: only records explicitly marked
