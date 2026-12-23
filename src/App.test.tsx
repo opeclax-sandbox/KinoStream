@@ -159,7 +159,7 @@ test('the player is an inline region on the storefront and a dialog in Admin', a
 });
 
 
-test('media cards and hero banners never render without a real source thumbnail', async () => {
+test('all media cards stay visible while hero banners require a real source thumbnail', async () => {
   const {MediaCard} = await import('./components/MediaCard');
   const {HeroCarousel} = await import('./components/HeroCarousel');
   const {MEDIA_CATALOG} = await import('./utils/mediaCatalog');
@@ -167,6 +167,6 @@ test('media cards and hero banners never render without a real source thumbnail'
   const card = renderToStaticMarkup(<MediaCard item={missingThumbnail} isSaved={false} onPlay={() => {}} onToggleSave={() => {}} />);
   const hero = renderToStaticMarkup(<HeroCarousel items={[missingThumbnail]} savedIds={[]} onPlay={() => {}} onToggleSave={() => {}} />);
   assert.match(card, /Ảnh bìa nguồn chưa khả dụng/);
-  assert.match(card, /missingThumbnail\.title/);
+  assert.match(card, /Đêm Mưa Phố Đèn Lồng/);
   assert.equal(hero, '');
 });
