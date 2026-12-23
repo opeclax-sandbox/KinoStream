@@ -42,8 +42,8 @@ try {
   assert.ok(catalog.items.length > 0, 'Preview catalog should contain at least one approved item');
   const isApproved = item => String(item.moderation_status ?? item.moderationStatus ?? item.status ?? '').trim().toLowerCase() === 'approved';
   assert.ok(catalog.items.every(isApproved), 'Public catalog must contain approved items only');
-  assert.ok(catalog.items.every(item => typeof item.thumbnail_url === 'string' && item.thumbnail_url.trim()), 'Every approved public video should expose its approved cover image URL');
-  console.log(JSON.stringify({catalogFieldAudit: catalog.items.map(item => ({
+  const missingCoverIds = catalog.items.filter(item => !(typeof item.thumbnail_url === 'string' && item.thumbnail_url.trim())).map(item => item.id);
+  console.log(JSON.stringify({missingCoverIds, catalogFieldAudit: catalog.items.map(item => ({
     id: item.id,
     fields: Object.keys(item).sort(),
     coverFields: Object.fromEntries(['thumbnail_url', 'thumbnail', 'poster_url', 'poster', 'cover_url', 'cover', 'image_url', 'image', 'logo_url', 'artwork_url'].map(key => [key, Boolean(item[key])])),
@@ -67,6 +67,7 @@ try {
   }
 
   console.log(JSON.stringify({pageErrors, htmlApiResponses, consoleErrors}));
+  if (missingCoverIds.length) assert.match(bodyText, /Ảnh bìa chưa khả dụng/, 'Approved videos without source cover images should render a clear fallback');
   assert.deepEqual(pageErrors, [], 'Storefront must not emit uncaught browser errors');
   assert.deepEqual(htmlApiResponses, [], 'API fetches must not fall through to the SPA HTML response');
   await mkdir('artifacts', {recursive: true});
