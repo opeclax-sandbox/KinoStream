@@ -251,7 +251,7 @@ export function parseCompliantJsonCatalog(rawText: string): JsonImportResult {
   };
 }
 
-export const SAMPLE_COMPLIANT_JSON_CATALOG = {
+export const SAMPLE_PENDING_REVIEW_JSON_CATALOG = {
   catalog: 'KinoStream Pending Review Sample',
   items: [
     {
