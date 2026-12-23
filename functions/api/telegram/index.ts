@@ -47,7 +47,7 @@ async function verifyConnectorRequest(context:Context):Promise<boolean>{
 }
 export async function onRequestGet(context:Context):Promise<Response>{
   const path=new URL(context.request.url).pathname;
-  if(["/api/public/telegram/live","/api/telegram/live","/api/telegram/outputs","/api/telegram/connector/outputs"].includes(path))return json({error:"not_found"},404);
+  if(["/api/public/telegram/live","/api/telegram/live","/api/telegram/outputs","/api/telegram/connector/outputs"].includes(path)||path.startsWith("/api/telegram/live/")||path.startsWith("/api/telegram/outputs/"))return json({error:"not_found"},404);
   if(path==="/api/telegram/connector/sources"){
     if(!(await verifyConnectorRequest(context)))return json({error:"invalid_connector_signature"},401);
     try{
