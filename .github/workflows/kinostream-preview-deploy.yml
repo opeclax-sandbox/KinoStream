@@ -68,6 +68,12 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --legacy-peer-deps
 
+      - name: Run Worker regression tests
+        run: npm run test:worker
+
+      - name: Run UI regression tests
+        run: npm run test:ui
+
       - name: Type-check
         run: npm run lint
 
