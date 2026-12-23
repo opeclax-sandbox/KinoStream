@@ -42,7 +42,7 @@ export const DIRECT_URL_SAMPLES = [
   {
     label: 'Big Buck Bunny (.mp4)',
     title: 'Big Buck Bunny — Phim hoạt hình mẫu',
-    url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+    url: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4',
     category: 'cinema' as const,
   },
 ];
@@ -118,6 +118,66 @@ export function validateDirectStreamUrl(rawUrl: string): {
   }
 
   return {valid: true, normalizedUrl: parsed.toString()};
+}
+
+export type MediaStreamKind = 'hls' | 'mp4' | 'webm';
+
+export interface StreamProbeResult {
+  valid: boolean;
+  kind?: MediaStreamKind;
+  error?: string;
+  message?: string;
+  finalUrl?: string;
+  status?: number;
+}
+
+const STREAM_VALIDATE_ENDPOINT = '/api/admin/video-sources/validate';
+
+export async function probeDirectStreamUrl(
+  rawUrl: string,
+  options: {fetchImpl?: typeof fetch; endpoint?: string; signal?: AbortSignal} = {},
+): Promise<StreamProbeResult> {
+  const basic = validateDirectStreamUrl(rawUrl);
+  if (!basic.valid || !basic.normalizedUrl) {
+    return {valid: false, error: 'invalid_url', message: basic.error};
+  }
+
+  const fetcher = options.fetchImpl ?? fetch;
+  let response: Response;
+  try {
+    response = await fetcher(options.endpoint ?? STREAM_VALIDATE_ENDPOINT, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify({url: basic.normalizedUrl}),
+      signal: options.signal,
+    });
+  } catch {
+    return {
+      valid: false,
+      error: 'probe_unavailable',
+      message: 'Không kết nối được dịch vụ kiểm tra URL media; nguồn chưa được nhập.',
+    };
+  }
+
+  const payload = await response.json().catch(() => null) as
+    (StreamProbeResult & {error?: string; message?: string}) | null;
+  if (!response.ok) {
+    const serverMessage = payload && typeof payload.message === 'string' ? payload.message : '';
+    const serverError = payload && typeof payload.error === 'string' ? payload.error : 'probe_failed';
+    if (response.status === 401) {
+      return {valid: false, error: 'unauthorized', message: 'Phiên quản trị đã hết hạn; hãy đăng nhập lại để kiểm tra nguồn.'};
+    }
+    return {
+      valid: false,
+      error: serverError,
+      message: serverMessage || 'Máy chủ không thể kiểm tra URL media này.',
+    };
+  }
+  if (!payload || typeof payload.valid !== 'boolean') {
+    return {valid: false, error: 'probe_failed', message: 'Máy chủ không trả về kết quả kiểm tra URL media.'};
+  }
+  return payload;
 }
 
 function normalizeCategory(raw: unknown): Exclude<MediaCategory, 'all'> {
