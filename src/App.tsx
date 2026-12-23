@@ -31,6 +31,7 @@ import {
   MediaItem,
   SortMode,
   filterAndSortMedia,
+  isLiveMediaRecord,
   toggleSavedId,
 } from './utils/mediaCatalog';
 import {
@@ -269,7 +270,7 @@ export default function App() {
     });
     fetch(apiBase + '/api/video-catalog')
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('HGXXX catalog unavailable')))
-      .then((payload) => !cancelled && setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
+      .then((payload) => !cancelled && setCustomVodItems((payload.items || []).filter((item: any) => !isLiveMediaRecord(item)).map((item: any): MediaItem => ({
         id: item.id, title: item.title, subtitle: item.category || item.provider,
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
@@ -279,7 +280,7 @@ export default function App() {
       .catch(() => setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
     fetch('/api/public/telegram/media')
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('Telegram media unavailable')))
-      .then((payload) => setTelegramVodItems((payload.items || []).map((item: any): MediaItem => ({
+      .then((payload) => setTelegramVodItems((payload.items || []).filter((item: any) => !isLiveMediaRecord(item)).map((item: any): MediaItem => ({
         id: item.id, title: item.title, subtitle: 'Telegram · Video',
         description: item.description || '', category: 'cinema', categoryLabel: 'Telegram',
         durationSec: Number(item.duration_seconds || 0), views: 0, year: new Date().getFullYear(),
@@ -387,7 +388,7 @@ export default function App() {
   // The public storefront must only render VOD records supplied by connected, approved sources.
   // Local sample catalog entries and Live relay records are intentionally excluded.
   const fullVodCatalog = useMemo(
-    () => [...telegramVodItems, ...customVodItems],
+    () => [...telegramVodItems, ...customVodItems].filter((item) => !item.isLive && !isLiveMediaRecord(item as unknown as Record<string, unknown>)),
     [telegramVodItems, customVodItems]
   );
 
