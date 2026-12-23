@@ -13,7 +13,6 @@ interface TelegramEnv extends Env {
 }
 type Context=PagesContext & {env:TelegramEnv};
 type SourceType="channel"|"group"|"account"|"bot";
-type IngestMode="library"|"live"|"both";
 const ID_RE=/^[a-zA-Z0-9_-]{8,80}$/;
 const SAFE_URL=(value:unknown):string|null=>{
   if(typeof value!=="string"||value.length>2048)return null;
@@ -91,23 +90,23 @@ export async function onRequestPost(context:Context):Promise<Response>{
   let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
   if(path==="/api/telegram/sources"){
     const label=text(body.label,100),peer=text(body.telegramPeerRef,180);
-    const sourceType=body.sourceType as SourceType,ingestMode=body.ingestMode as IngestMode;
-    if(!label||!peer||!["channel","group","account","bot"].includes(sourceType)||!["library","live","both"].includes(ingestMode))return json({error:"invalid_source"});
+    const sourceType=body.sourceType as SourceType;
+    if(!label||!peer||!["channel","group","account","bot"].includes(sourceType))return json({error:"invalid_source"});
     const id=crypto.randomUUID();
     try{
-      await context.env.DB.prepare("INSERT INTO telegram_sources(id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode,enabled,status) VALUES(?,?,?,?,?,?,0,'pending')").bind(id,label,sourceType,peer,text(body.connectorRef,120),ingestMode).run();
+      await context.env.DB.prepare("INSERT INTO telegram_sources(id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode,enabled,status) VALUES(?,?,?,?,?,?,0,'pending')").bind(id,label,sourceType,peer,text(body.connectorRef,120),"library").run();
       return json({ok:true,id,status:"pending",requiresConnector:true},201);
     }catch{return json({error:"source_exists_or_database_error"},409);}
   }
   if(path==="/api/telegram/outputs"){
     const name=text(body.name,100),outputType=body.outputType as string,targetRef=text(body.targetRef,500);
-    if(!name||!["vitamin_live","external_hls","external_api","rtmp"].includes(outputType))return json({error:"invalid_output"},400);
+    if(!name||!["external_hls","external_api"].includes(outputType))return json({error:"invalid_output"},400);
     if(outputType==="rtmp"&&targetRef)return json({error:"rtmp_target_ref_must_be_set_by_stream_bridge",message:"Register the RTMP output without credentials; the streaming bridge supplies its opaque target reference."},400);
     if(targetRef&&(outputType==="external_hls"||outputType==="external_api")&&!SAFE_URL(targetRef))return json({error:"https_target_required"},400);
     try{
       const id=crypto.randomUUID();
-      await context.env.DB.prepare("INSERT INTO telegram_outputs(id,name,output_type,target_ref,status,enabled) VALUES(?,?,?,?,?,0)").bind(id,name,outputType,targetRef,outputType==="vitamin_live"?"configured":targetRef?"configured":"disabled").run();
-      return json({ok:true,id,status:targetRef||outputType==="vitamin_live"?"configured":"disabled"},201);
+      await context.env.DB.prepare("INSERT INTO telegram_outputs(id,name,output_type,target_ref,status,enabled) VALUES(?,?,?,?,?,0)").bind(id,name,outputType,targetRef,targetRef?"configured":"disabled").run();
+      return json({ok:true,id,status:targetRef?"configured":"disabled"},201);
     }catch{return json({error:"database_error"},503);}
   }
   return json({error:"not_found"},404);
@@ -125,9 +124,7 @@ export async function onRequestPatch(context:Context):Promise<Response>{
       const id=decodeURIComponent(sourceMatch[1]);if(!ID_RE.test(id))return json({error:"invalid_id"},400);
       const enabled=body.enabled===true?1:body.enabled===false?0:null;
       const label=body.label===undefined?null:text(body.label,100);
-      const mode=body.ingestMode===undefined?null:body.ingestMode;
-      if(body.ingestMode!==undefined&&!["library","live","both"].includes(String(mode)))return json({error:"invalid_ingest_mode"},400);
-      await context.env.DB.prepare("UPDATE telegram_sources SET label=COALESCE(?,label),ingest_mode=COALESCE(?,ingest_mode),enabled=COALESCE(?,enabled),status=CASE WHEN ?=0 THEN 'disabled' WHEN ?=1 AND status='disabled' THEN 'pending' ELSE status END,updated_at=datetime('now') WHERE id=?").bind(label,mode,enabled,enabled,enabled,id).run();
+      await context.env.DB.prepare("UPDATE telegram_sources SET label=COALESCE(?,label),enabled=COALESCE(?,enabled),status=CASE WHEN ?=0 THEN 'disabled' WHEN ?=1 AND status='disabled' THEN 'pending' ELSE status END,updated_at=datetime('now') WHERE id=?").bind(label,enabled,enabled,enabled,id).run();
       return json({ok:true});
     }
     const liveReviewMatch=path.match(/^\/api\/telegram\/live\/([^/]+)\/review$/);
@@ -154,10 +151,9 @@ export async function onRequestPatch(context:Context):Promise<Response>{
         const row=await context.env.DB.prepare("SELECT output_type FROM telegram_outputs WHERE id=?").bind(id).first<{output_type:string}>();
         if(!row)return json({error:"not_found"},404);
         if((row.output_type==="external_hls"||row.output_type==="external_api")&&targetRef&&!SAFE_URL(targetRef))return json({error:"https_target_required"},400);
-        if(row.output_type==="rtmp"&&targetRef&&targetRef.length>180)return json({error:"invalid_bridge_target_ref"},400);
-        await context.env.DB.prepare("UPDATE telegram_outputs SET target_ref=?,status=CASE WHEN enabled=1 THEN 'configured' ELSE status END,updated_at=datetime('now') WHERE id=?").bind(targetRef,id).run();
+                await context.env.DB.prepare("UPDATE telegram_outputs SET target_ref=?,status=CASE WHEN enabled=1 THEN 'configured' ELSE status END,updated_at=datetime('now') WHERE id=?").bind(targetRef,id).run();
       }
-      if(enabled!==null)await context.env.DB.prepare("UPDATE telegram_outputs SET enabled=?,status=CASE WHEN ?=0 THEN 'disabled' WHEN target_ref IS NULL AND output_type!='vitamin_live' THEN 'error' ELSE 'active' END,updated_at=datetime('now') WHERE id=?").bind(enabled,enabled,id).run();
+      if(enabled!==null)await context.env.DB.prepare("UPDATE telegram_outputs SET enabled=?,status=CASE WHEN ?=0 THEN 'disabled' WHEN target_ref IS NULL THEN 'error' ELSE 'active' END,updated_at=datetime('now') WHERE id=?").bind(enabled,enabled,id).run();
       return json({ok:true});
     }
     return json({error:"not_found"},404);
