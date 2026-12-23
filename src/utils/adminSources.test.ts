@@ -59,7 +59,7 @@ test('status transitions and approved catalog sync work accurately', () => {
   assert.equal(afterRemove.length, DEFAULT_ADMIN_SOURCES.length - 1);
 });
 
-test('parseAdminCandidateImport parses safe JSON/M3U candidates and blocks unsafe entries', () => {
+test('parseAdminCandidateImport parses safe JSON candidates and blocks unsafe entries', () => {
   const jsonPayload = JSON.stringify({
     items: [
       {

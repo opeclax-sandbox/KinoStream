@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Bookmark, ChevronLeft, ChevronRight, Play} from 'lucide-react';
+import {Bookmark, ChevronLeft, ChevronRight, Clapperboard, Play} from 'lucide-react';
 import {MediaItem, formatDuration} from '../utils/mediaCatalog';
 import {resolveAppUrl} from '../utils/assetUrl';
 
@@ -15,12 +15,17 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   if (items.length === 0) {
-    return null;
+    return (
+      <section aria-label="Video nổi bật" className="vercel-gloss relative flex aspect-[6/9] max-h-[460px] flex-col items-center justify-center gap-3 border border-white/[0.15] bg-gradient-to-b from-white/[0.06] to-black p-6 text-center">
+        <Clapperboard className="h-8 w-8 text-zinc-500" />
+        <h2 className="font-display text-lg font-semibold text-white">Video nổi bật</h2>
+        <p className="max-w-[240px] text-sm leading-5 text-zinc-400">Video đã được duyệt sẽ hiển thị tại khu vực này.</p>
+      </section>
+    );
   }
 
-  // Keep only source-backed thumbnails; failed images are removed from the carousel.
-  const availableItems = items.filter((item) => Boolean(item.thumbnail?.trim()) && !failedImages[item.id]);
-  if (availableItems.length === 0) return null;
+  // Keep every real approved record; failed images use the neutral thumbnail fallback.
+  const availableItems = items;
 
   const safeIndex = activeIndex % availableItems.length;
   const activeItem = availableItems[safeIndex];
@@ -40,17 +45,23 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
       className="vercel-gloss relative overflow-hidden rounded-none border border-white/[0.15]"
     >
       <div className="relative aspect-[6/9] max-h-[460px] w-full overflow-hidden flex flex-col justify-end">
-        <img
-          key={activeItem.id}
-          src={resolveAppUrl(activeItem.thumbnail!)}
-          alt={activeItem.title}
-          loading="eager"
-          decoding="async"
-          fetchPriority="high"
-          sizes="(max-width: 420px) 100vw, 420px"
-          onError={() => setFailedImages((prev) => ({...prev, [activeItem.id]: true}))}
-          className="animate-modal-backdrop-in absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out"
-        />
+        {activeItem.thumbnail?.trim() && !failedImages[activeItem.id] ? (
+          <img
+            key={activeItem.id}
+            src={resolveAppUrl(activeItem.thumbnail)}
+            alt={activeItem.title}
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
+            sizes="(max-width: 420px) 100vw, 420px"
+            onError={() => setFailedImages((prev) => ({...prev, [activeItem.id]: true}))}
+            className="animate-modal-backdrop-in absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out"
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-b from-zinc-800 via-zinc-950 to-black">
+            <Clapperboard className="h-12 w-12 text-zinc-600" />
+          </div>
+        )}
 
         <div
           aria-hidden="true"

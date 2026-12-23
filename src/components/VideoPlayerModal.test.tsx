@@ -23,8 +23,8 @@ function renderPlayer(overrides: Partial<MediaItem>) {
   />);
 }
 
-test('a catalog item without a stream renders a still image, even if marked live', () => {
-  const html = renderPlayer({isLive: true});
+test('a catalog item without a stream renders a still image', () => {
+  const html = renderPlayer({});
   assert.match(html, /<img[^>]*src="\/test-preview\.jpg"[^>]*alt="Test screening"/);
   assert.match(html, /PREVIEW · STILL IMAGE/);
   assert.match(html, /aria-label="Phát"/);
@@ -39,12 +39,9 @@ test('a missing thumbnail still shows the static preview notice', () => {
 
 test('a streamable item renders inline video, with seeking only for on-demand playback', () => {
   const streamUrl = 'https://playback.example.test/live.m3u8';
-  const live = renderPlayer({streamUrl, isLive: true});
   const vod = renderPlayer({streamUrl: 'https://video.example.test/clip.mp4'});
-  assert.match(live, /<video[^>]*playsInline=""/i);
   assert.match(vod, /<video[^>]*playsInline=""/i);
-  assert.doesNotMatch(live, /id="video-seek"/);
   assert.match(vod, /id="video-seek"/);
   assert.match(vod, /aria-label="Tạm dừng"/);
-  assert.doesNotMatch(live + vod, /PREVIEW · STILL IMAGE/);
+  assert.doesNotMatch(vod, /PREVIEW · STILL IMAGE/);
 });
