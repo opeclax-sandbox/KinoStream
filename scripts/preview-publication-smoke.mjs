@@ -7,7 +7,14 @@ assert.ok(baseUrl, 'KINOSTREAM_PREVIEW_URL is required');
 const browser = await chromium.launch({headless: true});
 const page = await browser.newPage({viewport: {width: 390, height: 844}, deviceScaleFactor: 1});
 const pageErrors = [];
-page.on('pageerror', error => pageErrors.push(error.message));
+const htmlApiResponses = [];
+page.on('pageerror', error => pageErrors.push({message: error.message, stack: error.stack}));
+page.on('response', response => {
+  const contentType = response.headers()['content-type'] || '';
+  if (response.request().resourceType() === 'fetch' && contentType.includes('text/html')) {
+    htmlApiResponses.push({url: response.url(), status: response.status(), contentType});
+  }
+});
 try {
   await page.addInitScript(() => localStorage.setItem('vitamin_age_gate_v1', 'accepted'));
   const root = await page.goto(baseUrl, {waitUntil: 'domcontentloaded'});
@@ -43,7 +50,9 @@ try {
     assert.equal(playback.status(), 200, 'Approved source playback must remain available');
   }
 
+  console.log(JSON.stringify({pageErrors, htmlApiResponses}));
   assert.deepEqual(pageErrors, [], 'Storefront must not emit uncaught browser errors');
+  assert.deepEqual(htmlApiResponses, [], 'API fetches must not fall through to the SPA HTML response');
   await mkdir('artifacts', {recursive: true});
   await page.screenshot({path: 'artifacts/preview-moderation-mobile.png', fullPage: true});
   console.log(JSON.stringify({ok: true, approvedItems: catalog.items.length, liveNavigationHidden: true, pendingPlaybackBlocked: blockedPlayback.status(), screenshot: 'artifacts/preview-moderation-mobile.png'}));
