@@ -57,3 +57,16 @@ test('a streamable item exposes the configured backup source label in the player
   assert.match(html, /<video[^>]*playsInline=""/i);
   assert.match(html, /Đang kết nối Nguồn chính/);
 });
+
+
+test('a source list can start playback when the primary streamUrl field is absent', () => {
+  const html = renderPlayer({
+    streamSources: [
+      {url: 'https://video.example.test/primary.m3u8', label: 'Nguồn chính'},
+      {url: 'https://backup.example.test/fallback.mp4', label: 'Nguồn dự phòng'},
+    ],
+  });
+  assert.match(html, /<video[^>]*playsInline=""/i);
+  assert.match(html, /Đang kết nối Nguồn chính/);
+  assert.doesNotMatch(html, /PREVIEW · STILL IMAGE/);
+});
