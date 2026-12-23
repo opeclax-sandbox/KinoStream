@@ -8,6 +8,7 @@ import {
   formatDuration,
   formatSharePayload,
   toggleSavedId,
+  nextPlaybackSourceIndex,
 } from './mediaCatalog';
 import {resolveAppUrl} from './assetUrl';
 
@@ -106,4 +107,15 @@ test('live records are also excluded when live markers are nested in provider me
   assert.equal(isLiveMediaRecord({live_status: 'on-air'}), true);
   assert.equal(isLiveMediaRecord({metadata: {type: 'streaming'}}), true);
   assert.equal(isLiveMediaRecord({metadata: {media_type: 'video', stream_type: 'hls'}}), false);
+});
+
+
+test('nextPlaybackSourceIndex advances through backups and stops at the end', () => {
+  assert.equal(nextPlaybackSourceIndex(0, 3), 1);
+  assert.equal(nextPlaybackSourceIndex(1, 3), 2);
+  assert.equal(nextPlaybackSourceIndex(2, 3), null);
+  assert.equal(nextPlaybackSourceIndex(0, 1), null);
+  assert.equal(nextPlaybackSourceIndex(-1, 2), 0);
+  assert.equal(nextPlaybackSourceIndex(0, 0), null);
+  assert.equal(nextPlaybackSourceIndex(0.5, 2), null);
 });
