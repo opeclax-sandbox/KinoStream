@@ -65,7 +65,7 @@ function preview(t: TestContext, options: {migrate?: boolean; stream?: boolean} 
 test('public catalog and playback expose only explicitly approved sources', async (t) => {
   const {request} = preview(t);
   const upstreamCalls: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     upstreamCalls.push(url.pathname);
     if (url.pathname === '/api/video-catalog') {
@@ -78,7 +78,7 @@ test('public catalog and playback expose only explicitly approved sources', asyn
     }
     if (url.pathname === '/api/admin/video-sources') {
       assert.equal(url.searchParams.get('status'), 'approved');
-      const init = t.mock.calls;
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-admin-token');
       return Response.json({items: [{id: 'approved-1', status: 'approved'}]});
     }
     if (url.pathname === '/api/video-sources/approved-1/playback') {
