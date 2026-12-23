@@ -52,6 +52,7 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
     assert.match(html, /VITAMIN\.LIVE Admin/);
     assert.match(html, /Phê duyệt video/);
     assert.doesNotMatch(html, /Tải video MP4 lên Cloudflare Stream|Nhập URL phát video trực tiếp|Nạp tệp nguồn \(JSON \/ M3U\)/);
+    assert.doesNotMatch(html, /Xóa nguồn|Nhập URL trực tiếp ở trên/);
     assert.equal(analytics.callCount(), 1);
   });
 
