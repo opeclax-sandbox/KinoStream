@@ -241,6 +241,27 @@ function normalizeWorkerPlaybackSources(value:unknown):Array<Record<string,strin
   }
   return sources;
 }
+function hasSafePublicPlayback(item:Record<string,unknown>,metadata:Record<string,unknown>):boolean{
+  const direct=[item.stream_url,item.playback_url,item.manifest_url,item.source_url,
+    metadata.stream_url,metadata.playback_url,metadata.manifest_url,metadata.source_url];
+  if(direct.some(isSafePlaybackUrl))return true;
+  return [item.sources,metadata.sources].some((value)=>Array.isArray(value)&&value.some((candidate)=>{
+    if(!candidate||typeof candidate!=="object"||Array.isArray(candidate))return false;
+    return isSafePlaybackUrl((candidate as Record<string,unknown>).url);
+  }));
+}
+function hasSafePublicPoster(item:Record<string,unknown>,metadata:Record<string,unknown>):boolean{
+  const images=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,item.artwork_url,
+    item.thumbnailUrl,item.posterUrl,item.coverUrl,item.imageUrl,item.artworkUrl,
+    metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image,metadata.artwork_url,
+    metadata.thumbnailUrl,metadata.posterUrl,metadata.coverUrl,metadata.imageUrl,metadata.artworkUrl];
+  if(images.some(isSafePlaybackUrl))return true;
+  const streamUrl=[item.stream_url,item.playback_url,item.manifest_url,metadata.stream_url,metadata.playback_url,metadata.manifest_url]
+    .find((value)=>typeof value==="string"&&isSafePlaybackUrl(value));
+  const streamMatch=typeof streamUrl==="string"?/^https:\/\/videodelivery\\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\\.m3u8(?:[?#].*)?$/i.exec(streamUrl.trim()):null;
+  const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
+  return /^[a-zA-Z0-9_-]{8,128}$/.test(streamUid)||Boolean(streamMatch);
+}
 function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
   if(status!=="approved")return false;
@@ -278,7 +299,9 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
     verificationMethod==="server_evidence_verifier"&&
     typeof attestationId==="string"&&Boolean(attestationId.trim())&&
     Number.isFinite(validUntil)&&validUntil>Date.now()&&
-    ["SAFE","APPROVED","CLEARED","LOW_RISK"].includes(safetyStatus);
+    ["SAFE","APPROVED","CLEARED","LOW_RISK"].includes(safetyStatus)&&
+    hasSafePublicPlayback(item,metadata)&&
+    hasSafePublicPoster(item,metadata);
 }
 
 async function findVerifiedVodSource(id:string,env:WorkerEnv):Promise<Record<string,unknown>|null>{
