@@ -33,8 +33,16 @@ test('parseCompliantJsonCatalog imports approved SFW items and skips unapproved 
       {
         id: 'unsafe-1',
         title: 'Explicit xxx porn video',
+        category: 'cinema',
         rights_status: 'approved',
         publication_status: 'published',
+        distribution_rights_verified: true,
+        age_verified: true,
+        consent_verified: true,
+        distribution_evidence_ref: 'test:license',
+        age_evidence_ref: 'test:age',
+        consent_evidence_ref: 'test:consent',
+        valid_until: '2099-12-31T23:59:59.000Z',
       },
       {
         id: 'invalid-1',
