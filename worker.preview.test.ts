@@ -268,3 +268,24 @@ test('public creator directory returns verified profiles without Live state', as
   assert.equal('is_live' in payload.items[0], false);
   await expectError(await request('/api/public/live-rooms'), 404, 'not_found');
 });
+
+
+test('public Telegram catalog excludes historical non-library sources', async (t) => {
+  const {db, request} = preview(t);
+  db.exec(`
+    INSERT INTO telegram_sources(id,label,source_type,telegram_peer_ref,ingest_mode,enabled,status)
+      VALUES
+        ('vod-source-1','VOD source','channel','@vod_source','library',1,'connected'),
+        ('legacy-source-1','Legacy source','channel','@legacy_source','live',1,'connected');
+    INSERT INTO telegram_media_items(
+      id,source_id,telegram_message_ref,title,playback_url,playback_type,
+      rights_status,moderation_status,ingest_status,published_at
+    ) VALUES
+      ('vod-media-1','vod-source-1','message-vod','Approved VOD','https://cdn.example.test/video.m3u8','hls','authorized','approved','ready','2026-12-23T00:00:00Z'),
+      ('legacy-media-1','legacy-source-1','message-legacy','Legacy streaming item','https://cdn.example.test/legacy.m3u8','hls','authorized','approved','ready','2026-12-23T00:00:00Z');
+  `);
+  const response = await request('/api/public/telegram/media');
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.deepEqual(payload.items.map(({id}: {id: string}) => id), ['vod-media-1']);
+});
