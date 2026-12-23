@@ -56,7 +56,7 @@ async function verifyEvidence(
     }, 503)};
   }
   try {
-    const upstream = await fetch(verifierUrl, {
+    const upstream = await fetch(parsedVerifierUrl, {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
