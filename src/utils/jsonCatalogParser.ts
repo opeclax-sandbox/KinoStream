@@ -53,7 +53,7 @@ function normalizeResolution(raw: unknown): StreamQuality {
 
 export function isCompliantCatalogEntry(entry: Record<string, unknown>): {
   ok: boolean;
-  reason?: 'unapproved' | 'unsafe' | 'needs_review';
+  reason?: 'unapproved' | 'unsafe' | 'needs_review' | 'blocked_18_plus';
 } {
   const rights = typeof entry.rights_status === 'string' ? entry.rights_status.trim().toLowerCase() : '';
   const pub =
@@ -101,6 +101,9 @@ export function isCompliantCatalogEntry(entry: Record<string, unknown>): {
     .filter((v): v is string => typeof v === 'string')
     .join(' ');
 
+  if (hasChildSexualSafetySignal(entry, textForSafety)) {
+    return {ok: false, reason: 'blocked_18_plus'};
+  }
   if (BLOCKED_TERMS_PATTERN.test(textForSafety)) {
     return {ok: false, reason: 'unsafe'};
   }
@@ -154,7 +157,7 @@ export function parseCompliantJsonCatalog(rawText: string): JsonImportResult {
 
     const compliance = isCompliantCatalogEntry(entry);
     if (!compliance.ok) {
-      if (compliance.reason === 'unsafe') {
+      if (compliance.reason === 'unsafe' || compliance.reason === 'blocked_18_plus') {
         skippedUnsafe += 1;
       } else {
         skippedUnapproved += 1;
