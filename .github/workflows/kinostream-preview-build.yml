@@ -5,6 +5,7 @@ on:
     branches:
       - feature/hgxxx-backend-integration
       - feat/ai-bot-admin-api-client
+      - remove/live-entirely
     paths:
       - "src/**"
       - "functions/**"
@@ -116,11 +117,12 @@ jobs:
             fi
           }
           check_status 401 GET /api/creator/me
-          check_status 401 POST /api/creator/live/start '{}'
-          check_status 401 POST /api/creator/live/end '{}'
+          check_status 404 GET /api/creator/me
+          check_status 404 POST /api/creator/live/start '{}'
+          check_status 404 POST /api/creator/live/end '{}'
+          check_status 404 GET /api/public/live-rooms
+          check_status 404 GET /api/public/telegram/live
           check_status 405 POST /api/creator/me '{}'
-          check_status 405 GET /api/creator/live/start
-          check_status 405 GET /api/creator/live/end
 
           exit "$fail"
       - name: Type-check
