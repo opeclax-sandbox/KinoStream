@@ -221,31 +221,74 @@ async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>
 async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Response>{
   const path=new URL(request.url).pathname;
   const isCatalog=path==="/api/video-catalog";
-  const playbackMatch=path.match(/^\/api\/video-sources\/([^/]+)\/playback$/);
+  const playbackMatch=new RegExp("^/api/video-sources/([^/]+)/playback$").exec(path);
   if(!isCatalog&&!playbackMatch)return json({error:"not_found"},404);
-  if(!env.AI_BOT_API_BASE||!/^https:\/\//i.test(env.AI_BOT_API_BASE))return json({error:"catalog_upstream_not_configured"},503);
+  try{if(!env.AI_BOT_API_BASE||new URL(env.AI_BOT_API_BASE).protocol!=="https:")return json({error:"catalog_upstream_not_configured"},503);}catch{return json({error:"catalog_upstream_not_configured"},503);}
   let upstreamPath="/api/video-catalog";
-  if(playbackMatch){
+  const headers:Record<string,string>={accept:"application/json","user-agent":"KinoStream-Worker/1.0"};
+  if(isCatalog){
+    if(!env.ADMIN_TOKEN)return json({error:"catalog_upstream_not_configured"},503);
+    upstreamPath="/api/admin/video-sources";
+    headers.authorization="Bearer "+env.ADMIN_TOKEN;
+  }else if(playbackMatch){
     let id:string;
     try{id=decodeURIComponent(playbackMatch[1]);}catch{return json({error:"invalid_id"},400);}
-    if(!id||id.length>256||/[/\\]/.test(id)||id==="."||id==="..")return json({error:"invalid_id"},400);
+    if(!id||id.length>256||id.includes("/")||id.includes("\\")||id==="."||id==="..")return json({error:"invalid_id"},400);
     upstreamPath="/api/video-sources/"+encodeURIComponent(id)+"/playback";
   }
   try{
-    const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{
-      method:"GET",
-      redirect:"error",
-      headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
+    if(!isCatalog){
+      const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{method:"GET",redirect:"error",headers});
+      if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return json({error:"playback_unavailable"},upstream.status===404?404:502);}
+      return new Response(upstream.body,{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+    }
+    const sourceRows:Array<Record<string,unknown>>=[];
+    const seenSourceIds=new Set<string>();
+    const pageSize=500;
+    let offset=0;
+    for(let page=0;page<20;page++){
+      const pageUrl=new URL(upstreamPath,env.AI_BOT_API_BASE);
+      pageUrl.searchParams.set("limit",String(pageSize));
+      pageUrl.searchParams.set("offset",String(offset));
+      const upstream=await fetch(pageUrl,{method:"GET",redirect:"error",headers});
+      if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath,offset});return json({error:"catalog_unavailable"},upstream.status===404?404:502);}
+      const payload=await upstream.json() as {items?:Array<Record<string,unknown>>};
+      const pageItems=Array.isArray(payload.items)?payload.items:[];
+      if(pageItems.length===0)break;
+      let added=0;
+      for(const item of pageItems){
+        const sourceId=typeof item.id==="string"?item.id:"";
+        if(!sourceId||seenSourceIds.has(sourceId))continue;
+        seenSourceIds.add(sourceId);
+        sourceRows.push(item);
+        added++;
+      }
+      if(pageItems.length<pageSize||added===0)break;
+      offset+=pageItems.length;
+    }
+    const items=sourceRows.flatMap((item)=>{
+      const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
+      if(status==="rejected"||status==="blocked"||status==="removed")return [];
+      const approved=status==="approved";
+      const pending=status==="pending"||status==="pending_review"||status==="processing"||status==="review";
+      if(!approved&&!pending)return [];
+      const id=typeof item.id==="string"?item.id:"";
+      const title=typeof item.title==="string"?item.title.trim():"";
+      if(!id||!title)return [];
+      let metadata:Record<string,unknown>={};
+      if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata=item.metadata as Record<string,unknown>;
+      else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{/* Ignore malformed optional metadata. */}}
+      const provider=typeof item.provider==="string"?item.provider:"video";
+      const streamUrl=typeof item.stream_url==="string"?item.stream_url:"";
+      const imageValues=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image];
+      const directThumbnail=imageValues.find((value)=>typeof value==="string"&&value.trim().length>0);
+      const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
+      const streamMatch=/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl);
+      const cloudflareUid=/^[a-zA-Z0-9_-]{8,128}$/.test(streamUid)?streamUid:streamMatch?.[1]||"";
+      const thumbnail=typeof directThumbnail==="string"?directThumbnail.trim():cloudflareUid?"https://videodelivery.net/"+encodeURIComponent(cloudflareUid)+"/thumbnails/thumbnail.jpg?time=1s":null;
+      return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider,stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:thumbnail,status:approved?"approved":"pending",created_at:typeof item.created_at==="string"?item.created_at:null}];
     });
-    if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},upstream.status===404?404:502);}
-    return new Response(upstream.body,{
-      status:200,
-      headers:{
-        "content-type":"application/json; charset=utf-8",
-        "cache-control":"no-store",
-        "x-content-type-options":"nosniff",
-      },
-    });
+    return json({items,total:items.length});
   }catch(error){
     const errorName=error instanceof Error?error.name:"UnknownError";
     const errorMessage=(error instanceof Error?error.message:"Unknown error").replace(new RegExp("https?://[^ ]+","g"),"<upstream-url>").split(String.fromCharCode(10)).join(" ").split(String.fromCharCode(13)).join(" ").slice(0,160);

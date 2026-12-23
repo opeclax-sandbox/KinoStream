@@ -30,7 +30,7 @@ R2_BUCKET = os.environ["R2_BUCKET"]
 R2_ENDPOINT_URL = os.environ["R2_ENDPOINT_URL"]
 R2_PUBLIC_BASE_URL = os.environ["R2_PUBLIC_BASE_URL"].rstrip("/") + "/"
 POLL_SECONDS = int(os.getenv("SOURCE_POLL_SECONDS", "30"))
-MAX_VIDEO_BYTES = int(os.getenv("MAX_VIDEO_BYTES", str(2 * 1024 * 1024 * 1024)))
+MAX_VIDEO_BYTES = int(os.getenv("MAX_VIDEO_BYTES", str(10 * 1024 * 1024 * 1024)))
 
 s3 = boto3.client(
     "s3",

@@ -213,8 +213,8 @@ export default function AdminApp() {
     if (!/^video\/(mp4|quicktime|webm|x-matroska)$/.test(vodFile.type) && !/\.(mp4|mov|webm|mkv)$/i.test(vodFile.name)) {
       setNotice({type:'error',message:'Chỉ chấp nhận MP4, MOV, WebM hoặc MKV.'}); return;
     }
-    if (vodFile.size > 2 * 1024 * 1024 * 1024) {
-      setNotice({type:'error',message:'Tệp vượt giới hạn 2 GB.'}); return;
+    if (vodFile.size > 10 * 1024 * 1024 * 1024) {
+      setNotice({type:'error',message:'Tệp vượt giới hạn 10 GB.'}); return;
     }
     setVodUploading(true); setVodProgress(0);
     try {
@@ -284,6 +284,10 @@ export default function AdminApp() {
       if (streamReady) {
         const imported = await apiRequest('/api/admin/video-sources/import',{method:'POST',body:JSON.stringify({
           provider:'cloudflare_stream',
+          records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'pending',rights_status:'pending_review',publication_status:'pending_review',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'pending_review',rights_status:'pending_review'}}],
+        })});
+        if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi công khai.');
+        processingMessage = 'Video đã tải lên và mã hóa hoàn tất; video đã xuất hiện trong danh mục công khai ở trạng thái chờ Admin duyệt.';
           records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream; pending rights, age and consent review.',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'pending',rights_status:'pending_review',publication_status:'pending_review',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'pending_review',rights_status:'pending_review'}}],
         })});
         if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi chờ kiểm duyệt.');
@@ -588,6 +592,10 @@ export default function AdminApp() {
           <section aria-label="Tổng quan quản trị" className="space-y-3">
             <div>
               <h1 className="font-display text-xl font-bold tracking-tight text-white">
+                Quản lý video & phê duyệt
+              </h1>
+              <p className="mt-1 text-sm leading-relaxed text-zinc-400">
+                Toàn bộ video trong danh mục, gồm video đã duyệt và video đang chờ duyệt. Video chờ duyệt vẫn hiển thị công khai nhưng chưa được phát.
                 Phê duyệt video
               </h1>
               <p className="mt-1 text-sm leading-relaxed text-zinc-400">
@@ -638,6 +646,144 @@ export default function AdminApp() {
               </button>
             </div>
           )}
+
+          <section aria-label="Tải video lên Cloudflare Stream" className="vercel-gloss rounded-none border border-white/[0.15] p-4 space-y-3">
+            <div>
+              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2"><Upload className="h-4 w-4"/>Tải video lên Cloudflare Stream</h2>
+              <p className="mt-1 text-[11px] text-zinc-400">Tải theo từng phần TUS trực tiếp từ trình duyệt. Giới hạn 10 GB/video. Video mới xuất hiện trên trang công khai ở trạng thái chờ Admin duyệt; chỉ phát sau khi được duyệt.</p>
+            </div>
+            <input type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mkv" disabled={!isApiConnected||vodUploading} onChange={e=>setVodFile(e.target.files?.[0]||null)} className="block w-full text-xs text-zinc-300 file:mr-3 file:min-h-10 file:border file:border-white/20 file:bg-black file:px-3 file:text-xs file:text-white"/>
+            {vodFile && <p className="text-[11px] text-zinc-400">{vodFile.name} · {(vodFile.size/1024/1024).toFixed(1)} MB</p>}
+            <input value={vodTitle} onChange={e=>setVodTitle(e.target.value)} placeholder="Tiêu đề video (không bắt buộc)" className="min-h-[42px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-sm text-white"/>
+            {vodUploading && <div className="h-1.5 w-full bg-zinc-800"><div className="h-full bg-white transition-all" style={{width:vodProgress+'%'}}/></div>}
+            {vodUploading && <p className="text-[11px] text-zinc-400">{vodProcessingStatus || ('Đang tải lên: ' + vodProgress + '%')}</p>}
+            <button type="button" disabled={!isApiConnected||!vodFile||vodUploading} onClick={()=>void handleUploadVodFile()} className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-white bg-white px-4 text-xs font-semibold text-black disabled:opacity-40"><Upload className="h-4 w-4"/>{vodUploading?(vodProcessingStatus?'Đang xử lý video…':'Đang tải video…'):'Tải video lên Stream (tối đa 10 GB)'}</button>
+          </section>
+
+          {/* Direct Stream URL Player & Publisher */}
+          <section
+            aria-label="Nhập nguồn vào hàng chờ HGXXX"
+            className="vercel-gloss rounded-none border border-white/[0.15] p-4 space-y-4"
+          >
+            <div className="space-y-1">
+              <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
+                <Link2 className="h-4 w-4 text-white" aria-hidden="true" />
+                <span>Nhập URL phát video trực tiếp</span>
+              </h2>
+              <p className="font-mono text-[11px] text-zinc-400">
+                Hỗ trợ .m3u8 (HLS), .mp4, .webm
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {DIRECT_URL_SAMPLES.map((sample) => (
+                <button
+                  key={sample.url}
+                  type="button"
+                  onClick={() => {
+                    setDirectUrl(sample.url);
+                    setDirectTitle(sample.title);
+                    setDirectCategory(sample.category);
+                  }}
+                  className="min-h-[34px] rounded-none border border-white/[0.14] bg-black px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-white/40 whitespace-nowrap"
+                >
+                  Mẫu: {sample.label}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleSubmitDirectSource} className="space-y-3">
+              <div>
+                <label htmlFor="direct-stream-url" className="block text-xs font-medium text-zinc-300 mb-1">
+                  URL luồng phát video *
+                </label>
+                <input
+                  id="direct-stream-url"
+                  type="url"
+                  value={directUrl}
+                  onChange={(e) => setDirectUrl(e.target.value)}
+                  placeholder="https://example.com/live/stream.m3u8"
+                  className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="direct-stream-title" className="block text-xs font-medium text-zinc-300 mb-1">
+                  Tiêu đề hiển thị
+                </label>
+                <input
+                  id="direct-stream-title"
+                  type="text"
+                  value={directTitle}
+                  onChange={(e) => setDirectTitle(e.target.value)}
+                  placeholder="Ví dụ: Luồng sự kiện trực tiếp"
+                  className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="direct-stream-category" className="block text-xs font-medium text-zinc-300 mb-1">
+                    Thể loại
+                  </label>
+                  <select
+                    id="direct-stream-category"
+                    value={directCategory}
+                    onChange={(e) => setDirectCategory(e.target.value as Exclude<MediaCategory, 'all'>)}
+                    className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-xs text-white focus:border-white focus:outline-none"
+                  >
+                    <option value="cinema">Điện ảnh</option>
+                    <option value="documentary">Tài liệu</option>
+                    <option value="music">Âm nhạc</option>
+                    <option value="sports">Thể thao</option>
+                    <option value="culture">Văn hóa</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="direct-stream-resolution" className="block text-xs font-medium text-zinc-300 mb-1">
+                    Độ phân giải
+                  </label>
+                  <select
+                    id="direct-stream-resolution"
+                    value={directResolution}
+                    onChange={(e) => setDirectResolution(e.target.value as StreamQuality)}
+                    className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-xs text-white focus:border-white focus:outline-none"
+                  >
+                    <option value="1080p">1080p</option>
+                    <option value="720p">720p</option>
+                    <option value="480p">480p</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={directChecking}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-none bg-white px-4 py-2 text-xs font-semibold text-black hover:bg-zinc-200 whitespace-nowrap disabled:cursor-wait disabled:opacity-60"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>{directChecking ? 'Đang kiểm tra URL media…' : 'Gửi nguồn chờ duyệt'}</span>
+                </button>
+
+                <div>
+                  <button
+                    type="button"
+                    disabled={directChecking}
+                    onClick={() => handleAddDirectSource('approved')}
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Nhập, xác minh và duyệt</span>
+                  </button>
+                  <p className="mt-1 text-[10px] leading-4 text-zinc-500">
+                    Chỉ xuất bản sau khi cung cấp đủ tham chiếu bằng chứng quyền phân phối, độ tuổi, đồng ý và ngày hết hạn.
+                  </p>
+                </div>
+              </div>
+            </form>
+          </section>
 
           {/* Moderation Queue */}
           <section aria-label="Danh sách phê duyệt nguồn tích hợp" className="space-y-3">

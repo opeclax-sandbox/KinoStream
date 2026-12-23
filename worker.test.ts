@@ -417,13 +417,23 @@ function fixtures(t: TestContext): Parameters<typeof worker.fetch>[1] & {DB: Ret
   return {...config, DB: database(t)};
 }
 
-test('public catalog and playback proxy upstream without shipping a hostname or token', async (t) => {
+test('public catalog includes pending and approved metadata while playback stays separately proxied', async (t) => {
   const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
     assert.equal(url.origin, env.AI_BOT_API_BASE);
     assert.equal(options.method, 'GET');
     assert.equal(options.redirect, 'error');
     assert.equal(new Headers(options.headers).get('user-agent'), 'KinoStream-Worker/1.0');
+    if (url.pathname === '/api/admin/video-sources') {
+      assert.equal(new Headers(options.headers).get('authorization'), 'Bearer ' + env.ADMIN_TOKEN);
+      return Response.json({items: [
+        {id: 'approved-1', title: 'Approved video', status: 'approved', playback_url: 'https://private.example.test/secret', metadata_json: JSON.stringify({poster_url: 'https://img.example.test/approved.jpg'})},
+        {id: 'pending-1', title: 'Pending video', status: 'pending_review', playback_url: 'https://private.example.test/pending', thumbnail: 'https://img.example.test/pending.jpg'},
+        {id: 'cloudflare-1', title: 'Cloudflare Stream video', status: 'pending_review', provider: 'cloudflare_stream', metadata_json: JSON.stringify({stream_uid: 'abcdef0123456789abcdef0123456789'})},
+        {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
+      ]});
+    }
+    assert.equal(url.pathname, '/api/video-sources/source-1/playback');
     assert.equal(new Headers(options.headers).get('authorization'), null);
     return Response.json({items: [], path: url.pathname});
   });
@@ -432,7 +442,14 @@ test('public catalog and playback proxy upstream without shipping a hostname or 
   const catalog = await request('/api/video-catalog');
   assert.equal(catalog.status, 200);
   assert.equal(catalog.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await catalog.json(), {items: [], path: '/api/video-catalog'});
+  assert.deepEqual(await catalog.json(), {
+    items: [
+      {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
+      {id: 'pending-1', title: 'Pending video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/pending.jpg', status: 'pending', created_at: null},
+      {id: 'cloudflare-1', title: 'Cloudflare Stream video', description: '', category: 'cinema', provider: 'cloudflare_stream', stream_type: 'Protected stream', thumbnail_url: 'https://videodelivery.net/abcdef0123456789abcdef0123456789/thumbnails/thumbnail.jpg?time=1s', status: 'pending', created_at: null},
+    ],
+    total: 3,
+  });
 
   const playback = await request('/api/video-sources/source-1/playback');
   assert.equal(playback.status, 200);
@@ -442,6 +459,29 @@ test('public catalog and playback proxy upstream without shipping a hostname or 
   assert.equal((await request('/api/video-sources/%2E%2E%2Fsecret/playback')).status, 400);
   assert.equal((await request('/api/video-catalog', {method: 'POST'})).status, 405);
   assert.equal(upstream.mock.callCount(), 2);
+});
+
+test('public catalog proxy paginates beyond the upstream 500-row cap without duplicating videos', async (t) => {
+  const env = fixtures(t);
+  const firstPage = Array.from({length: 500}, (_, index) => ({
+    id: 'video-' + index, title: 'Video ' + index, status: 'pending_review',
+  }));
+  const secondPage = Array.from({length: 60}, (_, index) => ({
+    id: 'video-' + (500 + index), title: 'Video ' + (500 + index), status: 'pending_review',
+  }));
+  const offsets: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    offsets.push(url.searchParams.get('offset') || '');
+    return Response.json({items: url.searchParams.get('offset') === '0' ? firstPage : secondPage});
+  });
+  const response = await worker.fetch(new Request(origin + '/api/video-catalog'), env);
+  assert.equal(response.status, 200);
+  const payload = await response.json() as {items: Array<{id:string}>; total:number};
+  assert.equal(payload.total, 560);
+  assert.equal(payload.items.length, 560);
+  assert.equal(new Set(payload.items.map(item => item.id)).size, 560);
+  assert.deepEqual(offsets, ['0', '500']);
 });
 
 test('public catalog proxy degrades to 503 when the upstream base is not configured', async (t) => {
