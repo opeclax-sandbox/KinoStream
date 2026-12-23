@@ -218,12 +218,23 @@ async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>
 function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
   if(status!=="approved")return false;
-  const liveFlag=[item.isLive,item.is_live,item.live,item.is_live_stream].some((value)=>value===true||value===1||value==="1"||value==="true");
-  const liveType=[item.type,item.kind,item.media_type,item.content_type,item.stream_type,item.playback_type].some((value)=>typeof value==="string"&&["live","livestream","live_stream","live-stream","stream_live","telegram live"].includes(value.trim().toLowerCase().replace(/[\s-]+/g,"_")));
-  if(liveFlag||liveType)return false;
   let metadata:Record<string,unknown>={};
   if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata=item.metadata as Record<string,unknown>;
   else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{return false;}}
+  // Provider adapters place Live/room markers in different locations. Reject
+  // them at the public API boundary before any record reaches the VOD UI.
+  const sources=[item,metadata];
+  const truthy=(value:unknown)=>value===true||value===1||value==="1"||value==="true";
+  const liveFlags=["isLive","is_live","live","is_live_stream","isLiveStream","live_enabled"];
+  if(sources.some((source)=>liveFlags.some((key)=>truthy(source[key]))))return false;
+  const liveMarkers=new Set(["live","livestream","live_stream","stream_live","telegram_live","streaming","on_air","đang_live"]);
+  const liveFields=["type","kind","media_type","content_type","stream_type","playback_type","status","category","room_type","live_status"];
+  if(sources.some((source)=>liveFields.some((key)=>{
+    const value=source[key];
+    if(typeof value!=="string")return false;
+    const normalized=value.trim().toLowerCase().replace(/[\\s-]+/g,"_");
+    return liveMarkers.has(normalized)||normalized.includes("telegram_live");
+  })))return false;
   const rightsStatus=String(item.rights_status??metadata.rights_status??"").toLowerCase();
   const publicationStatus=String(item.publication_status??metadata.publication_status??"").toLowerCase();
   const evidenceRefs=[item.distribution_evidence_ref??metadata.distribution_evidence_ref,item.age_evidence_ref??metadata.age_evidence_ref,item.consent_evidence_ref??metadata.consent_evidence_ref];
