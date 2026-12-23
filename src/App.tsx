@@ -376,10 +376,7 @@ export default function App() {
     setPasteM3uText('');
   };
 
-  const fullVodCatalog = useMemo(
-    () => [...telegramLiveItems, ...telegramVodItems, ...(catalogLoaded ? customVodItems : MEDIA_CATALOG)],
-    [telegramLiveItems, telegramVodItems, customVodItems]
-  );
+  const fullVodCatalog = useMemo(\n    () => [...telegramLiveItems, ...telegramVodItems, ...(catalogLoaded ? customVodItems : MEDIA_CATALOG)],\n    [telegramLiveItems, telegramVodItems, customVodItems, catalogLoaded]\n  );
 
   const featuredItems = useMemo(
     () => MEDIA_CATALOG.filter((item) => item.featured),
@@ -469,7 +466,7 @@ export default function App() {
     setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
   };
 
-  const handleOpenMedia = async (item: MediaItem) => {
+  const handleOpenMedia = async (item: MediaItem) => {\n    if (item.approvalStatus === 'pending') {\n      setPlaybackError('Video đang trong quá trình chờ Admin duyệt.');\n      return;\n    }
     const telegramItem = [...telegramVodItems, ...telegramLiveItems].find((source) => source.id === item.id);
     if (telegramItem) {
       if (!telegramItem.streamUrl) {
