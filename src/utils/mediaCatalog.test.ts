@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   MEDIA_CATALOG,
   filterAndSortMedia,
+  isLiveMediaRecord,
   formatCompactViews,
   formatDuration,
   formatSharePayload,
@@ -79,4 +80,21 @@ test('resolveAppUrl prefixes root-relative paths with GitHub Pages base path cle
     '/KinoStream/assets/aistudio/playlist_cd52d4d2.m3u'
   );
   assert.equal(resolveAppUrl('https://example.com/live.m3u8', '/KinoStream/'), 'https://example.com/live.m3u8');
+});
+
+test('live stream records are rejected from the VOD catalog even when API flags vary', () => {
+  for (const record of [
+    {is_live: 1},
+    {isLive: true},
+    {media_type: 'live'},
+    {type: 'live_stream'},
+    {stream_type: 'live'},
+    {category: 'Telegram Live'},
+    {status: 'LIVE'},
+  ]) {
+    assert.equal(isLiveMediaRecord(record), true, JSON.stringify(record));
+  }
+
+  assert.equal(isLiveMediaRecord({media_type: 'video', stream_type: 'hls', category: 'cinema'}), false);
+  assert.equal(isLiveMediaRecord({title: 'Phim tài liệu', category: 'documentary'}), false);
 });

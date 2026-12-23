@@ -33,8 +33,8 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
   if (!filename || filename.length > 180 || /[\\/\u0000-\u001f]/.test(filename)) {
     return json({error: "invalid_filename"}, 400);
   }
-  if (typeof fileSize !== "number" || !Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > 2 * 1024 * 1024 * 1024) {
-    return json({error: "invalid_file_size", maxBytes: 2 * 1024 * 1024 * 1024}, 400);
+  if (typeof fileSize !== "number" || !Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > 10 * 1024 * 1024 * 1024) {
+    return json({error: "invalid_file_size", maxBytes: 10 * 1024 * 1024 * 1024}, 400);
   }
   if (fileType && !["video/mp4", "video/quicktime", "video/webm", "video/x-matroska"].includes(fileType)) {
     return json({error: "unsupported_video_type"}, 415);

@@ -5,12 +5,94 @@ const MAX_IMPORT_BODY_BYTES = 512 * 1024;
 const MAX_PROBED_RECORDS = 20;
 const PROBE_CONCURRENCY = 4;
 
+const MINOR_SIGNAL = /\b(minor|underage|child|children|teen|teenager|adolescent)\b|trẻ\s*em|thiếu\s*niên|vị\s*thành\s*niên|chưa\s*đủ\s*tuổi/i;
+const SEXUAL_SIGNAL = /\b(sexual|sex|nude|nudity|porn|erotic|explicit|exploitation|abuse)\b|khiêu\s*dâm|tình\s*dục|khỏa\s*thân|gợi\s*dục|xâm\s*hại|bóc\s*lột/i;
+
+function hasChildSafetySignal(record: Record<string, unknown>): boolean {
+  const classification = String(record.moderation_status ?? record.safety_classification ?? '').toUpperCase();
+  if (classification === 'BLOCKED_18+' || classification === 'CHILD_SEXUAL_EXPLOITATION') return true;
+  if (record.minor_involved === true && (record.sexual_content === true || record.explicit_content === true)) return true;
+  const metadata = record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata)
+    ? record.metadata as Record<string, unknown> : {};
+  if (metadata.minor_involved === true && (metadata.sexual_content === true || metadata.explicit_content === true)) return true;
+  const text = [record.title, record.name, record.subtitle, record.description, record.tags,
+    metadata.title, metadata.description, metadata.tags]
+    .map((value) => Array.isArray(value) ? value.join(' ') : typeof value === 'string' ? value : '')
+    .join(' ');
+  return MINOR_SIGNAL.test(text) && SEXUAL_SIGNAL.test(text);
+}
+
 type ImportRecord = {
   external_id?: unknown;
   stream_url?: unknown;
   source_url?: unknown;
   manifest_url?: unknown;
 };
+
+type EvidenceReferences = {
+  distribution_evidence_ref: string;
+  age_evidence_ref: string;
+  consent_evidence_ref: string;
+};
+
+type EvidenceAttestation = {
+  attestation_id: string;
+  expires_at: string;
+};
+
+async function verifyEvidence(
+  env: PagesContext['env'],
+  sourceId: string,
+  references: EvidenceReferences,
+): Promise<{attestation?: EvidenceAttestation; response?: Response}> {
+  const verifierUrl = env.EVIDENCE_VERIFIER_URL;
+  const verifierToken = env.EVIDENCE_VERIFIER_TOKEN;
+  let parsedVerifierUrl: URL | null = null;
+  try { if (verifierUrl) parsedVerifierUrl = new URL(verifierUrl); } catch { /* invalid verifier URL */ }
+  if (!parsedVerifierUrl || parsedVerifierUrl.protocol !== 'https:' || !verifierToken) {
+    return {response: json({
+      error: 'evidence_verifier_not_configured',
+      message: 'Chưa cấu hình dịch vụ xác minh bằng chứng phía máy chủ. Bản ghi tiếp tục ở trạng thái chờ duyệt.',
+    }, 503)};
+  }
+  try {
+    const upstream = await fetch(parsedVerifierUrl, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        authorization: 'Bearer ' + verifierToken,
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify({source_id: sourceId, evidence: references}),
+    });
+    if (!upstream.ok) {
+      return {response: json({error: 'evidence_verification_failed', message: 'Dịch vụ xác minh chưa chấp thuận bằng chứng.'}, 422)};
+    }
+    const result: unknown = await upstream.json();
+    if (!result || typeof result !== 'object' || Array.isArray(result)) {
+      return {response: json({error: 'invalid_evidence_verifier_response'}, 502)};
+    }
+    const value = result as Record<string, unknown>;
+    const checks = value.checks && typeof value.checks === 'object' && !Array.isArray(value.checks)
+      ? value.checks as Record<string, unknown> : {};
+    const expiresAt = typeof value.expires_at === 'string' ? Date.parse(value.expires_at) : NaN;
+    if (
+      value.verified !== true ||
+      typeof value.attestation_id !== 'string' || !value.attestation_id.trim() ||
+      !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
+      checks.distribution_rights !== 'verified' ||
+      checks.age !== 'verified' ||
+      checks.consent !== 'verified'
+    ) {
+      return {response: json({error: 'evidence_not_verified', message: 'Bằng chứng chưa vượt qua đầy đủ các bước xác minh quyền phân phối, độ tuổi và đồng ý.'}, 422)};
+    }
+    return {attestation: {attestation_id: value.attestation_id, expires_at: new Date(expiresAt).toISOString()}};
+  } catch {
+    return {response: json({error: 'evidence_verifier_unavailable'}, 503)};
+  }
+}
 
 type InvalidRecordDetail = {
   index: number;
@@ -61,9 +143,31 @@ async function validateImportPayload(bodyText: string): Promise<Response | null>
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const {provider, records} = payload as {provider?: unknown; records?: unknown};
   if (!Array.isArray(records) || records.length === 0) return null;
-  // Cloudflare Stream uploads are verified through the provider status API before import;
-  // keep that automatic publishing path free of an extra blocking probe.
-  if (provider === 'cloudflare_stream') return null;
+  if (records.some((record) => record && typeof record === 'object' && !Array.isArray(record) &&
+    hasChildSafetySignal(record as Record<string, unknown>))) {
+    return json({
+      error: 'child_safety_blocked',
+      moderation_status: 'BLOCKED_18+',
+      urgent_human_review_required: true,
+      message: 'Nguồn bị giữ lại do tín hiệu an toàn trẻ em. Không nhập hoặc xuất bản; cần xử lý kiểm duyệt khẩn cấp theo quy trình có thẩm quyền.',
+    }, 422);
+  }
+  if (provider === 'cloudflare_stream') {
+    const attemptsToPublish = records.some((record) => {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
+      const item = record as Record<string, unknown>;
+      return item.status === 'approved' || item.publication_status === 'published' ||
+        (item.metadata && typeof item.metadata === 'object' &&
+          (item.metadata as Record<string, unknown>).publication_status === 'published');
+    });
+    if (attemptsToPublish) {
+      return json({
+        error: 'evidence_verification_required',
+        message: 'Upload đã xử lý xong nhưng vẫn phải chờ kiểm duyệt quyền phân phối, độ tuổi và sự đồng ý. Không thể tự động xuất bản chỉ dựa trên trạng thái Cloudflare Stream.',
+      }, 409);
+    }
+    return null;
+  }
 
   const candidates: Array<{index: number; externalId?: string; url: string}> = [];
   records.slice(0, MAX_PROBED_RECORDS).forEach((record, index) => {
@@ -162,6 +266,42 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
     if (path === base + '/import') {
       const rejection = await validateImportPayload(bodyText);
       if (rejection) return rejection;
+    }
+    if (recordAction && (recordAction[2] === 'rights' || recordAction[2] === 'review')) {
+      let payload: unknown;
+      try { payload = JSON.parse(bodyText); } catch { return json({error: 'invalid_json'}, 400); }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
+      const item = payload as Record<string, unknown>;
+      if (recordAction[2] === 'review' && item.action !== 'approve') {
+        // Reject/restrict actions do not require evidence approval.
+      } else {
+        const references: EvidenceReferences = {
+          distribution_evidence_ref: typeof item.distribution_evidence_ref === 'string' ? item.distribution_evidence_ref.trim() : '',
+          age_evidence_ref: typeof item.age_evidence_ref === 'string' ? item.age_evidence_ref.trim() : '',
+          consent_evidence_ref: typeof item.consent_evidence_ref === 'string' ? item.consent_evidence_ref.trim() : '',
+        };
+        if (Object.values(references).some((value) => !value || value.length > 2048)) {
+          return json({error: 'evidence_references_required'}, 400);
+        }
+        let sourceId: string;
+        try { sourceId = decodeURIComponent(recordAction[1]); } catch { return json({error: 'invalid_id'}, 400); }
+        const verified = await verifyEvidence(env, sourceId, references);
+        if (verified.response) return verified.response;
+        const attestation = verified.attestation!;
+        const normalized = {
+          ...item,
+          ...references,
+          distribution_rights_verified: true,
+          age_verified: true,
+          consent_verified: true,
+          valid_until: attestation.expires_at,
+          verification_attestation_id: attestation.attestation_id,
+          verification_method: 'server_evidence_verifier',
+        };
+        bodyText = JSON.stringify(recordAction[2] === 'rights'
+          ? normalized
+          : {...normalized, action: 'approve'});
+      }
     }
   }
 
