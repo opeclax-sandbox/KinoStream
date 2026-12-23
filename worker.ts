@@ -305,6 +305,11 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
 export default {
  async fetch(request:Request,env:WorkerEnv):Promise<Response>{
   const url=new URL(request.url),context={request,env};
+  if(url.pathname==="/api/creator/me"||url.pathname==="/api/creator/live/start"||url.pathname==="/api/creator/live/end"||
+     url.pathname==="/api/public/live-rooms"||url.pathname==="/api/public/telegram/live"||
+     url.pathname==="/api/telegram/live"||url.pathname==="/api/telegram/outputs"||url.pathname==="/api/telegram/connector/outputs"){
+    return json({error:"not_found"},404);
+  }
   if(url.pathname==="/api/session")return request.method==="GET"?getSession(context):methodNotAllowed();
   if(url.pathname==="/api/session/login")return request.method==="POST"?adminLogin(context):methodNotAllowed();
   if(url.pathname==="/api/session/logout")return request.method==="POST"?adminLogout(context):methodNotAllowed();
