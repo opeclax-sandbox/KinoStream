@@ -642,7 +642,7 @@ export function VideoPlayerModal({
 
             {/* Player Controls */}
             <div className={`space-y-3 border-t border-white/[0.1] bg-[#060606] px-3 py-3 ${isFullscreen ? 'shrink-0 pb-[calc(env(safe-area-inset-bottom)+12px)]' : ''}`}>
-              {!isLiveStream && (
+              {!false && (
                 <div className="flex items-center gap-3">
                   <label htmlFor="video-seek" className="sr-only">
                     Tiến độ phát video
@@ -661,7 +661,7 @@ export function VideoPlayerModal({
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  {!isLiveStream && (
+                  {!false && (
                     <button type="button" onClick={() => handleSeek(currentSec - 10)} aria-label="Lùi 10 giây" className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35">
                       <SkipBack className="h-4 w-4" />
                     </button>
@@ -675,7 +675,7 @@ export function VideoPlayerModal({
                     {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
                   </button>
 
-                  {!isLiveStream && (
+                  {!false && (
                     <button type="button" onClick={() => handleSeek(currentSec + 10)} aria-label="Tiến 10 giây" className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-none border border-white/[0.14] bg-black text-zinc-200 hover:border-white/35">
                       <SkipForward className="h-4 w-4" />
                     </button>
@@ -761,7 +761,7 @@ export function VideoPlayerModal({
                 </div>
               </div>
 
-              {!isLiveStream && (
+              {!false && (
                 <div className="h-[2px] w-full overflow-hidden rounded-none bg-white/10" aria-hidden="true">
                   <div
                     className="h-full bg-white transition-all duration-300"
