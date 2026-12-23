@@ -366,7 +366,12 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       const id=typeof item.id==="string"?item.id:"";
       const title=typeof item.title==="string"?item.title.trim():"";
       if(!id||!title)return [];
-      return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider:typeof item.provider==="string"?item.provider:"video",stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:typeof item.thumbnail_url==="string"?item.thumbnail_url:null,status:approved?"approved":"pending",created_at:typeof item.created_at==="string"?item.created_at:null}];
+      let metadata:Record<string,unknown>={};
+      if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata=item.metadata as Record<string,unknown>;
+      else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{/* Ignore malformed optional metadata. */}}
+      const imageValues=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image];
+      const thumbnail=imageValues.find((value)=>typeof value==="string"&&value.trim().length>0);
+      return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider:typeof item.provider==="string"?item.provider:"video",stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:typeof thumbnail==="string"?thumbnail.trim():null,status:approved?"approved":"pending",created_at:typeof item.created_at==="string"?item.created_at:null}];
     }):[];
     return json({items,total:items.length});
   }catch(error){
