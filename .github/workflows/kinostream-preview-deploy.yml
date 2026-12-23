@@ -202,6 +202,8 @@ jobs:
           echo "Admin source metadata keys (all rows): $(jq -r '[.items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) | keys[]?] | unique | join(",")' /tmp/admin-source-catalog.json)"
           echo "Cloudflare Stream UID metadata rows: $(jq '[.items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) as $m | select(($m.stream_uid // "") | type == "string" and length > 0)] | length' /tmp/admin-source-catalog.json)"
           echo "Cloudflare Stream manifest URL rows: $(jq '[.items[] | select((.stream_url // "") | test("^https://videodelivery\\.net/[^/]+/manifest/video\\.m3u8"))] | length' /tmp/admin-source-catalog.json)"
+          echo "Cover URL schemes: $(jq -c '[.items[] | select((.thumbnail_url // "") != "") | (.thumbnail_url | if startswith("https://") then "https" elif startswith("http://") then "http" elif startswith("/") then "relative" else "other" end)] | group_by(.) | map({scheme:.[0],count:length})' /tmp/admin-source-catalog.json)"
+          echo "Cover URL hosts: $(jq -c '[.items[] | (.thumbnail_url // "") | capture("^https?://(?<host>[^/]+)")? | .host // "relative-or-missing"] | group_by(.) | map({host:.[0],count:length})' /tmp/admin-source-catalog.json)"
           echo "Stream URL host counts: $(jq -c '[.items[] | (.stream_url // "") | capture("^https?://(?<host>[^/]+)")? | .host // "missing"] | group_by(.) | map({host:.[0],count:length})' /tmp/admin-source-catalog.json)"
           for QUERY in "limit=1000" "page=2" "offset=500" "per_page=1000" "page=2&limit=100"; do
             STATUS="$(curl --silent --show-error --output /tmp/admin-source-page.json --write-out '%{http_code}' --header "Authorization: Bearer $ADMIN_TOKEN" "$API_BASE/api/admin/video-sources?$QUERY")"
