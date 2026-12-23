@@ -83,9 +83,7 @@ test('Preview health is ready without Stream credentials or provider calls', asy
   assert.equal(adminSession.status, 200);
   assert.deepEqual(await adminSession.json(), {authenticated: false, configured: true});
 
-  const rooms = await request('/api/public/live-rooms');
-  assert.equal(rooms.status, 200);
-  assert.deepEqual(await rooms.json(), {items: [], freeViewing: true, provider: 'cloudflare_stream'});
+  await expectError(await request('/api/public/live-rooms'), 404, 'not_found');
   assert.equal(provider.mock.callCount(), 0);
 });
 
