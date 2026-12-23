@@ -338,24 +338,25 @@ test('platform status distinguishes a partial schema from a ready database', asy
 test('public directories only return verified creators and their live rooms', async (t) => {
   const {db, request} = setup(t);
   db.exec(`
-    INSERT INTO app_users(id) VALUES ('u1'), ('u2'), ('u3');
+    INSERT INTO app_users(id) VALUES ('u1'), ('u2'), ('u3'), ('u4');
     INSERT INTO creator_profiles(id,user_id,handle,display_name,verification_status)
-      VALUES ('c1','u1','approved','Approved','verified'), ('c2','u2','pending','Pending','pending'), ('c3','u3','no-playback','No playback','verified');
+      VALUES ('c1','u1','approved','Approved','verified'), ('c2','u2','pending','Pending','pending'), ('c3','u3','no-playback','No playback','verified'), ('c4','u4','insecure','Insecure','verified');
     INSERT INTO live_rooms(id,creator_id,title,status,provider_room_ref,playback_url)
       VALUES ('live','c1','On Air','live','internal-ref','https://playback.example.test/live.m3u8'),
              ('ended','c1','Ended','ended',NULL,'https://playback.example.test/ended.m3u8'),
              ('pending-live','c2','Unverified','live',NULL,'https://playback.example.test/pending.m3u8'),
-             ('no-playback','c3','No playback','live',NULL,NULL);
+             ('no-playback','c3','No playback','live',NULL,NULL),
+             ('http-live','c4','Insecure','live',NULL,'http://playback.example.test/insecure.m3u8');
   `);
   const creators = await request('/api/public/creators');
   assert.equal(creators.status, 200);
-  assert.deepEqual((await creators.json()).items.map((item: {handle: string}) => item.handle).sort(), ['approved', 'no-playback']);
+  assert.deepEqual((await creators.json()).items.map((item: {handle: string}) => item.handle).sort(), ['approved', 'insecure', 'no-playback']);
   const rooms = await request('/api/public/live-rooms');
   assert.equal(rooms.status, 200);
   assert.deepEqual((await rooms.json()).items, [{
     id: 'live', title: 'On Air', description: '', aspect_ratio: '9:16',
     started_at: null, playback_url: 'https://playback.example.test/live.m3u8',
-    creator_handle: 'approved', creator_name: 'Approved',
+    creator_handle: 'approved', creator_name: 'Approved', avatar_url: null,
   }]);
 });
 

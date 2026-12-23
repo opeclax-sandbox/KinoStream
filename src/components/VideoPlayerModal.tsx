@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import {
   AlertCircle,
   Bookmark,
@@ -180,83 +180,8 @@ export function VideoPlayerModal({
           setIsPlaying(false);
         }
       });
-    } else if (Hls.isSupported()) {
-      hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        manifestLoadingTimeOut: 4000,
-        manifestLoadingMaxRetry: 1,
-        levelLoadingTimeOut: 4000,
-        levelLoadingMaxRetry: 1,
-        fragLoadingTimeOut: 4000,
-        fragLoadingMaxRetry: 1,
-      });
-
-      connectTimeout = window.setTimeout(() => {
-        if (!cancelled) {
-          hls?.destroy();
-          setLiveStatus((prev) => {
-            if (prev === 'connecting') {
-              setLiveErrorMessage(
-                'Luồng phát từ máy chủ nguồn phản hồi chậm hoặc bị chặn trên trình duyệt. Bạn có thể sao chép URL để mở bằng VLC/IINA.'
-              );
-              return 'error';
-            }
-            return prev;
-          });
-        }
-      }, 5000);
-
-      hlsRef.current = hls;
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (cancelled) {
-          return;
-        }
-        const byLabel = new Map<string, {label: string; level: number}>();
-        hls?.levels.forEach((level, index) => {
-          if (level.height > 0) {
-            const label = qualityLabel(level.height);
-            const existing = byLabel.get(label);
-            if (!existing || hls!.levels[existing.level].height < level.height) {
-              byLabel.set(label, {label, level: index});
-            }
-          }
-        });
-        const choices = Array.from(byLabel.values()).sort((a, b) => hls!.levels[a.level].height - hls!.levels[b.level].height);
-        setAvailableQualities([{label: 'Auto', level: -1}, ...choices]);
-        setCurrentQuality('Auto');
-        videoEl.muted = isMuted;
-        const playPromise = videoEl.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {
-            if (!cancelled) {
-              setIsPlaying(false);
-            }
-          });
-        }
-      });
-
-      hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
-        const level = hls?.levels[data.level];
-        if (level?.height) setCurrentQuality(qualityLabel(level.height));
-      });
-
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal && !cancelled) {
-          if (connectTimeout !== null) {
-            window.clearTimeout(connectTimeout);
-          }
-          hls?.destroy();
-          setLiveStatus('error');
-          setLiveErrorMessage(
-            'Luồng phát từ máy chủ nguồn hiện không phản hồi hoặc bị chặn CORS trên trình duyệt.'
-          );
-        }
-      });
-
-      hls.loadSource(streamUrl);
-      hls.attachMedia(videoEl);
     } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+      // Prefer native HLS where available (notably Safari) without loading hls.js.
       videoEl.src = streamUrl;
       videoEl.play().catch(() => {
         if (!cancelled) {
@@ -264,8 +189,94 @@ export function VideoPlayerModal({
         }
       });
     } else {
-      setLiveStatus('error');
-      setLiveErrorMessage('Trình duyệt hiện tại không hỗ trợ giải mã luồng HLS.');
+      // hls.js is large; load it only after a user opens an HLS stream.
+      const startHlsPlayback = async () => {
+        try {
+          const {default: HlsModule} = await import('hls.js');
+          if (cancelled) return;
+          if (!HlsModule.isSupported()) {
+            setLiveStatus('error');
+            setLiveErrorMessage('Trình duyệt hiện tại không hỗ trợ giải mã luồng HLS.');
+            return;
+          }
+
+          hls = new HlsModule({
+            enableWorker: true,
+            lowLatencyMode: true,
+            manifestLoadingTimeOut: 4000,
+            manifestLoadingMaxRetry: 1,
+            levelLoadingTimeOut: 4000,
+            levelLoadingMaxRetry: 1,
+            fragLoadingTimeOut: 4000,
+            fragLoadingMaxRetry: 1,
+          });
+
+          connectTimeout = window.setTimeout(() => {
+            if (!cancelled) {
+              hls?.destroy();
+              setLiveStatus((prev) => {
+                if (prev === 'connecting') {
+                  setLiveErrorMessage(
+                    'Luồng phát từ máy chủ nguồn phản hồi chậm hoặc bị chặn trên trình duyệt. Bạn có thể sao chép URL để mở bằng VLC/IINA.'
+                  );
+                  return 'error';
+                }
+                return prev;
+              });
+            }
+          }, 5000);
+
+          hlsRef.current = hls;
+          hls.on(HlsModule.Events.MANIFEST_PARSED, () => {
+            if (cancelled) return;
+            const byLabel = new Map<string, {label: string; level: number}>();
+            hls?.levels.forEach((level, index) => {
+              if (level.height > 0) {
+                const label = qualityLabel(level.height);
+                const existing = byLabel.get(label);
+                if (!existing || hls!.levels[existing.level].height < level.height) {
+                  byLabel.set(label, {label, level: index});
+                }
+              }
+            });
+            const choices = Array.from(byLabel.values()).sort((a, b) => hls!.levels[a.level].height - hls!.levels[b.level].height);
+            setAvailableQualities([{label: 'Auto', level: -1}, ...choices]);
+            setCurrentQuality('Auto');
+            videoEl.muted = isMuted;
+            const playPromise = videoEl.play();
+            if (playPromise && typeof playPromise.catch === 'function') {
+              playPromise.catch(() => {
+                if (!cancelled) setIsPlaying(false);
+              });
+            }
+          });
+
+          hls.on(HlsModule.Events.LEVEL_SWITCHED, (_event, data) => {
+            const level = hls?.levels[data.level];
+            if (level?.height) setCurrentQuality(qualityLabel(level.height));
+          });
+
+          hls.on(HlsModule.Events.ERROR, (_event, data) => {
+            if (data.fatal && !cancelled) {
+              if (connectTimeout !== null) window.clearTimeout(connectTimeout);
+              hls?.destroy();
+              setLiveStatus('error');
+              setLiveErrorMessage(
+                'Luồng phát từ máy chủ nguồn hiện không phản hồi hoặc bị chặn CORS trên trình duyệt.'
+              );
+            }
+          });
+
+          hls.loadSource(streamUrl);
+          hls.attachMedia(videoEl);
+        } catch {
+          if (!cancelled) {
+            setLiveStatus('error');
+            setLiveErrorMessage('Không thể tải bộ giải mã HLS cho luồng phát này.');
+          }
+        }
+      };
+      void startHlsPlayback();
     }
 
     return () => {

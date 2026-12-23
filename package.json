@@ -9,7 +9,8 @@
     "test:worker": "tsx --test worker.test.ts worker.preview.test.ts src/utils/adminSources.test.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:ui": "node --experimental-test-module-mocks --import tsx --test src/App.test.tsx src/components/VideoPlayerModal.test.tsx src/utils/mediaCatalog.test.ts src/utils/m3uParser.test.ts src/utils/jsonCatalogParser.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -6,6 +6,8 @@ import {
   ClipboardPaste,
   Clock,
   Compass,
+  House,
+  Clapperboard,
   FolderOpen,
   QrCode,
   Radio,
@@ -23,9 +25,8 @@ import {HeroCarousel} from './components/HeroCarousel';
 import {LiveChannelCard} from './components/LiveChannelCard';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
+import {DiscoveryCategoryHub} from './components/DiscoveryCategoryHub';
 import {
-  CATEGORY_OPTIONS,
-  MEDIA_CATALOG,
   MediaCategory,
   MediaItem,
   SortMode,
@@ -40,10 +41,10 @@ import {
 } from './utils/m3uParser';
 import {resolveAppUrl} from './utils/assetUrl';
 
-type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved' | 'creators' | 'profile';
+type NavTab = 'home' | 'videos' | 'discover' | 'live' | 'player' | 'categories' | 'saved' | 'creators' | 'profile';
 
 type PublicCreator = {id:string;handle:string;display_name:string;bio:string;avatar_url:string|null;verified_at:string|null;is_live:number};
-type PublicLiveRoom = {id:string;title:string;description:string;aspect_ratio:string;started_at:string|null;playback_url:string;creator_handle:string;creator_name:string};
+type PublicLiveRoom = {id:string;title:string;description:string;aspect_ratio:string;started_at:string|null;playback_url:string;creator_handle:string;creator_name:string;avatar_url:string|null};
 type CreatorConsole = {creator:{id:string;handle:string;verificationStatus:string};room:{id:string;title:string;description:string;status:string;playback_url:string|null;started_at:string|null}|null;providerConfigured:boolean};
 type Member = {email:string;displayName:string|null};
 type LiveIngest = {roomId:string;provider:string;playbackUrl:string;ingest:{url:string;streamKey:string};providerStatus:string|null};
@@ -51,6 +52,15 @@ type LiveIngest = {roomId:string;provider:string;playbackUrl:string;ingest:{url:
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
 const PLAYLIST_ASSET_URL = resolveAppUrl('/assets/aistudio/playlist_cd52d4d2.m3u');
+
+function isValidHttpsPlaybackUrl(value: string | null | undefined): value is string {
+  try {
+    const url = new URL(value || '');
+    return url.protocol === 'https:' && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}
 
 function channelToMediaItem(ch: M3uChannel): MediaItem {
   return {
@@ -75,7 +85,7 @@ function channelToMediaItem(ch: M3uChannel): MediaItem {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('discover');
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [ageAllowed, setAgeAllowed] = useState(() => { try { return window.localStorage.getItem('vitamin_age_gate_v1') === 'accepted'; } catch { return false; } });
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const ageCheckboxRef = useRef<HTMLInputElement>(null);
@@ -168,7 +178,7 @@ export default function App() {
     } catch {
       // Ignore storage read errors
     }
-    return ['tokyo-lantern-rain'];
+    return [];
   });
 
   const [recentIds, setRecentIds] = useState<string[]>(() => {
@@ -371,25 +381,32 @@ export default function App() {
     setPasteM3uText('');
   };
 
+  // The public storefront must only render VOD records supplied by connected, approved sources.
+  // Local sample catalog entries and Live relay records are intentionally excluded.
   const fullVodCatalog = useMemo(
-    () => [...telegramLiveItems, ...telegramVodItems, ...customVodItems, ...MEDIA_CATALOG],
-    [telegramLiveItems, telegramVodItems, customVodItems]
+    () => [...telegramVodItems, ...customVodItems],
+    [telegramVodItems, customVodItems]
   );
 
   const featuredItems = useMemo(
-    () => MEDIA_CATALOG.filter((item) => item.featured),
-    []
+    () => fullVodCatalog.filter((item) => !item.isLive && Boolean(item.thumbnail?.trim())).slice(0, 5),
+    [fullVodCatalog]
   );
 
   const visibleVodItems = useMemo(
     () =>
-      filterAndSortMedia(fullVodCatalog, {
+      filterAndSortMedia(fullVodCatalog.filter((item) => !item.isLive && Boolean(item.thumbnail?.trim())), {
         category,
         query,
         sort,
         onlySavedIds: activeTab === 'saved' ? savedIds : undefined,
       }),
     [fullVodCatalog, category, query, sort, activeTab, savedIds]
+  );
+
+  const visiblePublicLiveRooms = useMemo(
+    () => publicLiveRooms.filter((room) => isValidHttpsPlaybackUrl(room.playback_url)),
+    [publicLiveRooms]
   );
 
   const liveGroups = useMemo(() => extractM3uGroups(liveChannels), [liveChannels]);
@@ -430,7 +447,7 @@ export default function App() {
     }
     return recentIds
       .map((id) => map.get(id))
-      .filter((item): item is MediaItem => Boolean(item))
+      .filter((item): item is MediaItem => Boolean(item && !item.isLive && item.thumbnail?.trim()))
       .slice(0, 6);
   }, [recentIds, fullVodCatalog, liveChannels]);
 
@@ -510,7 +527,7 @@ export default function App() {
   };
 
   const handleClosePlayer = () => {
-    handleSelectNavTab('discover');
+    handleSelectNavTab('videos');
   };
 
   const handleToggleSave = (id: string) => {
@@ -520,8 +537,9 @@ export default function App() {
   const handleSelectNavTab = (tab: NavTab) => {
     cancelPlaybackRequest();
     setActiveTab(tab);
-    if (tab === 'discover') {
+    if (tab === 'home' || tab === 'videos' || tab === 'discover') {
       setCategory('all');
+      setQuery('');
     }
   };
 
@@ -537,7 +555,7 @@ export default function App() {
               href="#main-content"
               onClick={(e) => {
                 e.preventDefault();
-                handleSelectNavTab('discover');
+                handleSelectNavTab('home');
                 setQuery('');
               }}
               className="inline-flex items-center gap-2 font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0"
@@ -570,7 +588,7 @@ export default function App() {
 
         <main id="main-content" className="px-4 pt-4">
           <div
-            key={activeTab === 'discover' ? `discover-${category}` : activeTab}
+            key={activeTab === 'videos' ? `videos-${category}-${query}` : activeTab}
             className={activeTab === 'player' ? 'space-y-4' : 'space-y-4 animate-tab-enter'}
           >
             {activeTab === 'player' ? (
@@ -622,8 +640,63 @@ export default function App() {
                 )}
                 {/* Live IPTV M3U Workspace */}
                 <section aria-label="Creator đang phát trực tiếp" className="space-y-3">
-                  <div className="flex items-center justify-between"><h2 className="font-display text-base font-semibold text-white">Creator đang phát</h2><span className="font-mono text-[11px] text-zinc-400">{publicLiveRooms.length} phòng</span></div>
-                  {publicLiveRooms.length===0 ? <p className="border border-white/15 p-3 text-xs text-zinc-400">Chưa có phòng Live được kết nối nguồn phát. Khi Creator có playback URL hợp lệ, phòng sẽ xuất hiện tại đây.</p> : <div className="grid grid-cols-2 gap-3">{publicLiveRooms.map((room)=>{const item:MediaItem={id:`room-${room.id}`,title:room.title,subtitle:`@ ${room.creator_handle}`,description:room.description,category:'documentary',categoryLabel:room.creator_name,durationSec:0,views:0,year:2026,resolution:'1080p',hlsTag:'HLS Live',director:room.creator_handle,thumbnail:null,accentGradient:'from-rose-950 via-black to-black',isLive:true,streamUrl:room.playback_url,groupTitle:room.creator_name};return <article key={room.id} className="border border-white/15 p-3"><p className="mb-2 border border-rose-400/40 px-2 py-1 text-[10px] text-rose-200">LIVE · @{room.creator_handle}</p><h3 className="line-clamp-2 text-sm font-semibold text-white">{room.title}</h3><p className="mt-1 line-clamp-2 text-xs text-zinc-400">{room.description}</p><button type="button" onClick={()=>openPlayer(item)} className="mt-3 min-h-[40px] w-full border border-white bg-white text-xs font-semibold text-black">Xem trực tiếp</button></article>;})}</div>}
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-display text-base font-semibold text-white">Creator đang phát</h2>
+                    <span className="font-mono text-[11px] text-zinc-400">{visiblePublicLiveRooms.length} phòng</span>
+                  </div>
+                  {visiblePublicLiveRooms.length === 0 ? (
+                    <p className="border border-white/15 p-3 text-xs text-zinc-400">
+                      Chưa có phòng Live có URL HTTPS hợp lệ. Phòng thiếu nguồn phát sẽ không được hiển thị như đang trực tiếp.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3">
+                      {visiblePublicLiveRooms.map((room) => {
+                        const item: MediaItem = {
+                          id: `room-${room.id}`,
+                          title: room.title,
+                          subtitle: `@ ${room.creator_handle}`,
+                          description: room.description,
+                          category: 'documentary',
+                          categoryLabel: room.creator_name,
+                          durationSec: 0,
+                          views: 0,
+                          year: 2026,
+                          resolution: '1080p',
+                          hlsTag: 'HLS Live',
+                          director: room.creator_handle,
+                          thumbnail: room.avatar_url,
+                          accentGradient: 'from-rose-950 via-black to-black',
+                          isLive: true,
+                          streamUrl: room.playback_url,
+                          groupTitle: room.creator_name,
+                        };
+                        return (
+                          <article key={room.id} className="overflow-hidden border border-white/15">
+                            <button type="button" onClick={() => openPlayer(item)} className="relative block aspect-[6/9] w-full overflow-hidden bg-gradient-to-br from-zinc-800 via-zinc-950 to-black text-left">
+                              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-3 text-center">
+                                <span className="flex h-16 w-16 items-center justify-center border border-white/25 bg-white/10 text-2xl font-semibold text-white">
+                                  {room.creator_name.slice(0, 1).toUpperCase()}
+                                </span>
+                                <span className="line-clamp-2 text-sm font-semibold text-white">{room.creator_name}</span>
+                              </div>
+                              {room.avatar_url && (
+                                <img src={room.avatar_url} alt={room.creator_name} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} className="absolute inset-0 h-full w-full object-cover" />
+                              )}
+                              <span className="absolute left-2 top-2 border border-rose-300/40 bg-black/85 px-2 py-1 text-[10px] font-semibold text-rose-200">LIVE · @{room.creator_handle}</span>
+                              <span className="absolute inset-0 flex items-center justify-center">
+                                <span className="flex h-10 w-10 items-center justify-center bg-white text-black"><Play className="h-4 w-4 fill-current" /></span>
+                              </span>
+                            </button>
+                            <div className="space-y-2 border-t border-white/10 p-3">
+                              <h3 className="line-clamp-2 text-sm font-semibold text-white">{room.title}</h3>
+                              <p className="line-clamp-2 text-xs text-zinc-400">{room.description}</p>
+                              <button type="button" onClick={() => openPlayer(item)} className="min-h-[40px] w-full border border-white bg-white text-xs font-semibold text-black">Xem trực tiếp</button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
                 </section>
                 {/* Existing licensed M3U live channel workspace */}
                 <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
@@ -853,10 +926,55 @@ export default function App() {
 
                 {publicCreators.filter((creator)=>`${creator.display_name} ${creator.handle} ${creator.bio}`.toLowerCase().includes(creatorQuery.trim().toLowerCase())).length===0 ? <p className="border border-white/15 p-4 text-sm text-zinc-400">Chưa có Creator đã xác minh phù hợp.</p> : publicCreators.filter((creator)=>`${creator.display_name} ${creator.handle} ${creator.bio}`.toLowerCase().includes(creatorQuery.trim().toLowerCase())).map((creator)=><article key={creator.id} className="border border-white/15 p-4"><div className="flex items-center gap-3">{creator.avatar_url ? <img src={creator.avatar_url} alt="" className="h-12 w-12 border border-white/20 object-cover"/> : <div className="flex h-12 w-12 items-center justify-center border border-white/20 text-lg font-semibold">{creator.display_name.slice(0,1).toUpperCase()}</div>}<div className="min-w-0 flex-1"><h2 className="truncate font-semibold text-white">{creator.display_name}</h2><p className="text-xs text-zinc-400">@{creator.handle}</p></div><span className={`border px-2 py-1 text-[10px] ${creator.is_live ? 'border-rose-400/40 text-rose-200' : 'border-white/15 text-zinc-400'}`}>{creator.is_live ? 'ĐANG LIVE' : 'OFFLINE'}</span></div><p className="mt-3 text-xs leading-5 text-zinc-400">{creator.bio || 'Creator VITAMIN.LIVE'}</p></article>)}
               </section>
+            ) : activeTab === 'home' ? (
+              <section aria-label="Trang chủ video" className="space-y-5">
+                <div className="space-y-1">
+                  <p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">VITAMIN.LIVE</p>
+                  <h1 className="font-display text-2xl font-bold tracking-tight text-white">Trang chủ</h1>
+                  <p className="text-sm text-zinc-400">Video nổi bật và nội dung mới được duyệt.</p>
+                </div>
+                <HeroCarousel items={featuredItems} savedIds={savedIds} onPlay={handleOpenMedia} onToggleSave={handleToggleSave} />
+                {recentItems.length > 0 && (
+                  <section aria-label="Đã xem gần đây" className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-300">Đã xem gần đây</h2>
+                      <button type="button" onClick={() => setRecentIds([])} className="text-xs text-zinc-400 hover:text-white">Xóa</button>
+                    </div>
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      {recentItems.map((recent) => (
+                        <button key={recent.id} type="button" onClick={() => handleOpenMedia(recent)} className="vercel-card inline-flex min-h-[38px] items-center gap-2 border border-white/[0.14] px-3 py-1.5 text-xs text-zinc-200 whitespace-nowrap shrink-0">
+                          <span className="h-1.5 w-1.5 bg-white" aria-hidden="true" />
+                          <span className="max-w-[150px] truncate">{recent.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                <section aria-label="Video mới cập nhật" className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div><p className="font-mono text-[10px] tracking-[0.16em] text-zinc-500">LATEST VIDEOS</p><h2 className="font-display text-lg font-semibold text-white">Video mới cập nhật</h2></div>
+                    <button type="button" onClick={() => handleSelectNavTab('videos')} className="min-h-[38px] border border-white/20 px-3 text-xs font-semibold text-white">Tất cả video</button>
+                  </div>
+                  {featuredItems.length === 0 ? (
+                    <div className="border border-white/15 p-5 text-sm text-zinc-400">Video đã được duyệt sẽ xuất hiện tại đây.</div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3">
+                      {featuredItems.slice(0, 4).map((item) => <MediaCard key={item.id} item={item} isSaved={savedIds.includes(item.id)} onPlay={handleOpenMedia} onToggleSave={handleToggleSave} />)}
+                    </div>
+                  )}
+                </section>
+                <button type="button" onClick={() => handleSelectNavTab('discover')} className="min-h-[44px] w-full border border-white/20 px-4 text-sm font-semibold text-white">Khám phá danh mục video</button>
+              </section>
+            ) : activeTab === 'discover' ? (
+              <section aria-label="Khám phá video" className="space-y-4">
+                <div className="space-y-1"><p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">DISCOVER</p><h1 className="font-display text-2xl font-bold text-white">Khám phá video</h1><p className="text-sm text-zinc-400">Chọn danh mục, thư viện hoặc bộ sưu tập để xem video.</p></div>
+                <DiscoveryCategoryHub onSelect={(term) => { setCategory('all'); setQuery(term); setActiveTab('videos'); }} />
+                <button type="button" onClick={() => handleSelectNavTab('videos')} className="min-h-[44px] w-full border border-white/20 px-4 text-sm font-semibold text-white">Mở toàn bộ video</button>
+              </section>
             ) : activeTab === 'profile' ? (
               <section className="space-y-4">
                 <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">ACCOUNT</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Hồ sơ</h1><p className="mt-1 text-sm text-zinc-400">{account === null ? 'Khách · chưa đăng nhập' : account === 'loading' ? 'Đang tải tài khoản…' : account === 'error' ? 'Không thể tải tài khoản.' : account.displayName || account.email}</p></div>
-                {account === null && <div className="border border-white/15 p-4"><p className="font-semibold text-white">Tài khoản VITAMIN.LIVE</p><p className="mt-1 text-xs text-zinc-400">Đăng nhập để đồng bộ hồ sơ và thiết bị.</p><a href={resolveAppUrl('/auth.html')} className="mt-3 flex min-h-[42px] items-center justify-center border border-violet-300/40 bg-violet-400/10 text-sm font-semibold text-violet-100">Đăng nhập / Đăng ký</a></div>}
+                {account === null && <p className="border border-white/15 p-4 text-xs text-zinc-400">Chế độ khách. Khu vực tài khoản người xem hiện không khả dụng.</p>}
                 {account && typeof account === 'object' && <p className="break-all text-sm text-zinc-300">{account.email}</p>}
                 <button type="button" onClick={()=>handleSelectNavTab('saved')} className="flex min-h-[44px] w-full items-center justify-between border border-white/15 px-3 text-sm text-white">Nội dung đã lưu <Bookmark className="h-4 w-4 text-violet-200"/></button>
                 <div className="border border-white/15 p-3"><p className="text-sm font-semibold text-white">Riêng tư & thiết bị</p><p className="mt-1 text-xs leading-5 text-zinc-400">Kiểm soát trạng thái online, phiên đăng nhập và nội dung hiển thị trên màn hình chuyển ứng dụng.</p></div>
@@ -864,16 +982,7 @@ export default function App() {
               </section>
             ) : (
               <>
-                {activeTab === 'discover' && !query && category === 'all' && (
-                  <HeroCarousel
-                    items={featuredItems}
-                    savedIds={savedIds}
-                    onPlay={handleOpenMedia}
-                    onToggleSave={handleToggleSave}
-                  />
-                )}
-
-                {activeTab === 'discover' && !query && category === 'all' && recentItems.length > 0 && (
+                {activeTab === 'videos' && recentItems.length > 0 && (
                   <section aria-label="Đã xem gần đây" className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-zinc-300">
@@ -1004,31 +1113,7 @@ export default function App() {
                     </div>
                   )}
 
-                  <div
-                    role="tablist"
-                    aria-label="Lọc theo danh mục"
-                    className="flex items-center gap-1.5 overflow-x-auto pb-1"
-                  >
-                    {CATEGORY_OPTIONS.map((opt) => {
-                      const active = category === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => setCategory(opt.id)}
-                          className={`min-h-[38px] rounded-none border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                            active
-                              ? 'border-white bg-white text-black'
-                              : 'border-white/[0.14] bg-[#080808] text-zinc-300 hover:border-white/35 hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {activeTab === 'categories' && <DiscoveryCategoryHub onSelect={(term) => { setCategory('all'); setQuery(term); setActiveTab('videos'); }} />}
                 </section>
 
                 {/* 2-Column 6:9 Portrait Grid */}
@@ -1039,7 +1124,7 @@ export default function App() {
                         ? 'Danh sách đã lưu'
                         : activeTab === 'categories'
                           ? 'Chủ đề tuyển chọn'
-                          : 'Tuyển chọn'}
+                          : 'Video'}
                     </h2>
                     <span className="font-mono text-xs text-zinc-400 tabular-nums">
                       {visibleVodItems.length + savedLiveChannels.length} mục
@@ -1102,31 +1187,29 @@ export default function App() {
           aria-label="Thanh điều hướng di động"
           className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
         >
-          <div className="grid h-14 grid-cols-6 items-center">
+          <div className="flex h-14 items-center justify-between overflow-x-auto">
             <button
               type="button"
               ref={homeButtonRef}
-              onClick={() => handleSelectNavTab('discover')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'discover' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
+              onClick={() => handleSelectNavTab('home')}
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'home' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
             >
               <span
                 aria-hidden="true"
                 className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'discover' ? 'scale-x-100' : 'scale-x-0'
+                  activeTab === 'home' ? 'scale-x-100' : 'scale-x-0'
                 }`}
               />
-              <Compass className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Khám phá</span>
+              <House className="h-4 w-4" />
+              <span className="text-[10px] font-medium whitespace-nowrap">Trang chủ</span>
             </button>
+            <button type="button" onClick={() => handleSelectNavTab('videos')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'videos' ? 'text-white' : 'text-zinc-500'}`}><span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'videos' ? 'scale-x-100' : 'scale-x-0'}`} /><Clapperboard className="h-4 w-4" /><span className="text-[10px] font-medium whitespace-nowrap">Video</span></button>
+            <button type="button" onClick={() => handleSelectNavTab('discover')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'discover' ? 'text-white' : 'text-zinc-500'}`}><span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'discover' ? 'scale-x-100' : 'scale-x-0'}`} /><Compass className="h-4 w-4" /><span className="text-[10px] font-medium whitespace-nowrap">Khám phá</span></button>
 
             <button
               type="button"
               onClick={() => handleSelectNavTab('live')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'live' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'live' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
             >
               <span
                 aria-hidden="true"
@@ -1140,18 +1223,8 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => handleSelectNavTab('player')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'player' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
-            >
-              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-white transition-transform duration-200 ${activeTab === 'player' ? 'scale-x-100' : 'scale-x-0'}`} />
-              <Play className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Phát</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => handleSelectNavTab('creators')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
                 activeTab === 'creators' ? 'text-violet-200' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
@@ -1168,7 +1241,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleSelectNavTab('saved')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
                 activeTab === 'saved' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
@@ -1181,7 +1254,7 @@ export default function App() {
               <Bookmark className="h-4 w-4" />
               <span className="text-[11px] font-medium whitespace-nowrap">Đã lưu</span>
             </button>
-            <button type="button" onClick={() => handleSelectNavTab('profile')} className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 ${activeTab === 'profile' ? 'text-violet-200' : 'text-zinc-500'}`}>
+            <button type="button" onClick={() => handleSelectNavTab('profile')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'profile' ? 'text-violet-200' : 'text-zinc-500'}`}>
               <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-violet-300 ${activeTab === 'profile' ? 'scale-x-100' : 'scale-x-0'}`} />
               <ShieldCheck className="h-4 w-4" /><span className="text-[11px] font-medium">Hồ sơ</span>
             </button>

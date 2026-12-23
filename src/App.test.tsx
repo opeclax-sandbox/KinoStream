@@ -32,10 +32,14 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   const html = renderToStaticMarkup(<App />);
 
   assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
+  assert.doesNotMatch(html, /Đêm Mưa Phố Đèn Lồng|Hải Trình Vịnh Băng Bắc Âu|Phiên Thu Âm Băng Từ Mộc/);
+  assert.doesNotMatch(html, /aria-label="Tiêu điểm nổi bật"/);
+  assert.doesNotMatch(html, /auth\.html|Đăng nhập \/ Đăng ký/);
   const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
-  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Đã lưu', 'Hồ sơ']) {
+  for (const label of ['Trang chủ', 'Video', 'Khám phá', 'Trực tiếp', 'Creator', 'Đã lưu', 'Hồ sơ']) {
     assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
   }
+  assert.match(html, /Video mới cập nhật/);
   assert.equal(analytics.callCount(), 1);
 });
 
@@ -46,7 +50,10 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
   await t.test('renders exactly one Analytics instance without browser storage', () => {
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /HGXXX Admin/);
+    assert.match(html, /VITAMIN\.LIVE Admin/);
+    assert.match(html, /Phê duyệt video/);
+    assert.doesNotMatch(html, /Tải video MP4 lên Cloudflare Stream|Nhập URL phát video trực tiếp|Nạp tệp nguồn \(JSON \/ M3U\)/);
+    assert.doesNotMatch(html, /Xóa nguồn|Nhập URL trực tiếp ở trên/);
     assert.equal(analytics.callCount(), 1);
   });
 
@@ -148,4 +155,16 @@ test('the player is an inline region on the storefront and a dialog in Admin', a
 
   const live = renderToStaticMarkup(<VideoPlayerModal {...props} embedded item={{...props.item, isLive: true}} />);
   assert.doesNotMatch(live, /id="video-seek"/);
+});
+
+
+test('media cards and hero banners never render without a real source thumbnail', async () => {
+  const {MediaCard} = await import('./components/MediaCard');
+  const {HeroCarousel} = await import('./components/HeroCarousel');
+  const {MEDIA_CATALOG} = await import('./utils/mediaCatalog');
+  const missingThumbnail = {...MEDIA_CATALOG[0], thumbnail: null};
+  const card = renderToStaticMarkup(<MediaCard item={missingThumbnail} isSaved={false} onPlay={() => {}} onToggleSave={() => {}} />);
+  const hero = renderToStaticMarkup(<HeroCarousel items={[missingThumbnail]} savedIds={[]} onPlay={() => {}} onToggleSave={() => {}} />);
+  assert.equal(card, '');
+  assert.equal(hero, '');
 });
