@@ -326,7 +326,8 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{return [];}}
       const provider=typeof item.provider==="string"?item.provider:"video";
       const streamUrl=typeof item.stream_url==="string"?item.stream_url:"";
-      const imageValues=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image];
+      const imageFields=["thumbnail_url","thumbnailUrl","thumbnail","poster_url","posterUrl","poster_image_url","posterImageUrl","poster","cover_url","coverUrl","cover_image_url","coverImageUrl","cover","image_url","imageUrl","artwork_url","artworkUrl","artwork","image"];
+      const imageValues=imageFields.flatMap((field)=>[item[field],metadata[field]]);
       const directThumbnail=imageValues.find((value)=>typeof value==="string"&&/^https:\/\//i.test(value.trim()));
       const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
       const streamMatch=/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl);
