@@ -290,7 +290,7 @@ test('account endpoints enforce profile limits, membership isolation, and creato
   const {db, signIn, request} = setup(t);
   const {cookie, user} = await signIn();
   for (const [path, method] of [
-    ['/api/auth/profile', 'PATCH'], ['/api/me/membership', 'GET'], ['/api/creator/apply', 'POST'],
+    ['/api/auth/profile', 'PATCH'], ['/api/me/membership', 'GET'],
   ]) {
     await assertError(await request(path, {method}), 401, 'unauthorized');
   }
@@ -311,13 +311,7 @@ test('account endpoints enforce profile limits, membership isolation, and creato
     items: [{tier: 'vip', status: 'active', starts_at: null, ends_at: null}], purchasesEnabled: false,
   });
 
-  const apply = () => request('/api/creator/apply', {method: 'POST', cookie});
-  await assertError(await apply(), 403, 'verified_age_required');
-  db.prepare("INSERT INTO age_verifications(id,user_id,provider,status,expires_at) VALUES ('age',?,'fixture','verified',datetime('now','-1 day'))").run(user.id);
-  await assertError(await apply(), 403, 'verified_age_required');
-  db.exec("UPDATE age_verifications SET expires_at=datetime('now','+1 day')");
-  await assertError(await apply(), 503, 'creator_application_not_open');
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM creator_profiles').get()?.count, 0);
+
 });
 
 test('platform status distinguishes a partial schema from a ready database', async (t) => {
@@ -335,29 +329,19 @@ test('platform status distinguishes a partial schema from a ready database', asy
   assert.equal(status.capabilities.payments, 'disabled');
 });
 
-test('public directories only return verified creators and their live rooms', async (t) => {
+test('Creator and Live public APIs are disabled without mutating retained records', async (t) => {
   const {db, request} = setup(t);
   db.exec(`
-    INSERT INTO app_users(id) VALUES ('u1'), ('u2'), ('u3'), ('u4');
+    INSERT INTO app_users(id) VALUES ('u1');
     INSERT INTO creator_profiles(id,user_id,handle,display_name,verification_status)
-      VALUES ('c1','u1','approved','Approved','verified'), ('c2','u2','pending','Pending','pending'), ('c3','u3','no-playback','No playback','verified'), ('c4','u4','insecure','Insecure','verified');
-    INSERT INTO live_rooms(id,creator_id,title,status,provider_room_ref,playback_url)
-      VALUES ('live','c1','On Air','live','internal-ref','https://playback.example.test/live.m3u8'),
-             ('ended','c1','Ended','ended',NULL,'https://playback.example.test/ended.m3u8'),
-             ('pending-live','c2','Unverified','live',NULL,'https://playback.example.test/pending.m3u8'),
-             ('no-playback','c3','No playback','live',NULL,NULL),
-             ('http-live','c4','Insecure','live',NULL,'http://playback.example.test/insecure.m3u8');
+      VALUES ('c1','u1','legacy','Legacy Creator','verified');
+    INSERT INTO live_rooms(id,creator_id,title,status) VALUES ('r1','c1','Legacy room','ended');
   `);
-  const creators = await request('/api/public/creators');
-  assert.equal(creators.status, 200);
-  assert.deepEqual((await creators.json()).items.map((item: {handle: string}) => item.handle).sort(), ['approved', 'insecure', 'no-playback']);
-  const rooms = await request('/api/public/live-rooms');
-  assert.equal(rooms.status, 200);
-  assert.deepEqual((await rooms.json()).items, [{
-    id: 'live', title: 'On Air', description: '', aspect_ratio: '9:16',
-    started_at: null, playback_url: 'https://playback.example.test/live.m3u8',
-    creator_handle: 'approved', creator_name: 'Approved', avatar_url: null,
-  }]);
+  await assertError(await request('/api/public/creators'), 404, 'not_found');
+  await assertError(await request('/api/public/live-rooms'), 404, 'not_found');
+  await assertError(await request('/api/creator/me'), 404, 'not_found');
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM creator_profiles').get()?.count, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM live_rooms').get()?.count, 1);
 });
 
 test('disabled features fail closed and API requests never fall through to assets', async (t) => {
@@ -895,69 +879,15 @@ test('admin source validation rejects HTML pages before import while keeping upl
   assert.equal(upstreamCalls, 2);
 });
 
-test('Live inputs support HLS, reuse the winning room, and disable ingest before ending', async (t) => {
+test('Creator Live write endpoints are disabled and cannot create provider inputs', async (t) => {
   const env = {...fixtures(t), STREAM_ACCOUNT_ID: 'fixture-account', STREAM_API_TOKEN: 'fixture-stream-token'};
-  const db = env.DB.sqlite;
-  db.exec(`
-    INSERT INTO app_users(id,email_normalized,role) VALUES('user-1','creator@example.test','creator');
-    INSERT INTO creator_profiles(id,user_id,handle,display_name,verification_status) VALUES('creator-1','user-1','creator','Creator','verified');
-    INSERT INTO age_verifications(id,user_id,provider,status) VALUES('age-1','user-1','fixture','verified');
-  `);
-  db.prepare("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES(?, 'user-1', datetime('now','+1 minute'))").run(digest('fixture-session'));
-  let created = 0;
-  const deleted: string[] = [];
-  let failDisable = true;
-  const disabled: string[] = [];
-  let release!: () => void;
-  const bothStarted = new Promise<void>((resolve) => { release = resolve; });
-  const input = (uid: string) => ({uid, playback: {hls: 'https://stream.example.test/' + uid}, rtmps: {url: 'rtmps://example.test/live', streamKey: 'fixture-' + uid}});
-  t.mock.method(globalThis,'fetch',async (url: string, init: RequestInit) => {
-    if (init.method === 'POST') {
-      const payload = JSON.parse(String(init.body));
-      assert.equal(payload.recording.mode, 'automatic');
-      assert.ok(!('deleteRecordingAfterDays' in payload));
-      const uid = 'input-' + ++created;
-      if (created === 2) release();
-      await bothStarted;
-      return Response.json({success: true, result: input(uid)});
-    }
-    const uid = new URL(url).pathname.split('/').at(-1)!;
-    if (init.method === 'DELETE') deleted.push(uid);
-    if (init.method === 'PUT') {
-      assert.deepEqual(JSON.parse(String(init.body)), {enabled: false});
-      assert.equal(db.prepare('SELECT status FROM live_rooms WHERE provider_room_ref=?').get(uid)?.status, 'scheduled');
-      if (failDisable) return Response.json({success: false}, {status: 502});
-      disabled.push(uid);
-    }
-    return Response.json({success: true, result: input(uid)});
-  });
-  const start = () => worker.fetch(new Request(origin + '/api/creator/live/start', {
-    method: 'POST', headers: {origin, cookie: '__Host-vitamin_live_session=fixture-session'},
-    body: JSON.stringify({title: 'Fixture live room'}),
+  const response = await worker.fetch(new Request(origin + '/api/creator/live/start', {
+    method: 'POST', headers: {origin, 'content-type': 'application/json'},
+    body: JSON.stringify({title: 'Should not create'}),
   }), env);
-  const [a,b] = await Promise.all([start(),start()]);
-  assert.deepEqual([a.status,b.status].sort(),[200,201]);
-  const roomId = (await a.json()).roomId;
-  assert.equal((await b.json()).roomId, roomId);
-  const rooms = db.prepare('SELECT id,provider_room_ref FROM live_rooms').all();
-  assert.equal(rooms.length,1);
-  assert.equal(rooms[0].id,roomId);
-  assert.deepEqual(deleted, ['input-1','input-2'].filter((uid) => uid !== rooms[0].provider_room_ref));
-
-  const end = () => worker.fetch(new Request(origin + '/api/creator/live/end', {
-    method: 'POST', headers: {origin, cookie: '__Host-vitamin_live_session=fixture-session'},
-    body: JSON.stringify({roomId}),
-  }), env);
-  const failed = await end();
-  assert.equal(failed.status, 503);
-  assert.deepEqual(await failed.json(), {error: 'stream_provider_unavailable'});
-  assert.equal(db.prepare('SELECT status FROM live_rooms WHERE id=?').get(roomId)?.status, 'scheduled');
-
-  failDisable = false;
-  const ended = await end();
-  assert.equal(ended.status, 200);
-  assert.deepEqual(disabled, [rooms[0].provider_room_ref]);
-  assert.equal(db.prepare('SELECT status FROM live_rooms WHERE id=?').get(roomId)?.status, 'ended');
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), {error: 'not_found'});
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS count FROM live_rooms').get()?.count, 0);
 });
 
 test('inactive accounts consume the OTP without getting a wallet or session', async (t) => {
