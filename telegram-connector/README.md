@@ -21,10 +21,6 @@ This container is the external Telegram/FFmpeg media worker. It is intentionally
 6. Add Telegram sources in the VITAMIN.LIVE Admin page, select the matching connector account key, then enable the source.
 7. Confirm a heartbeat, send a short authorized test video to the source, and verify the HLS manifest and segments.
 
-## Live relay
-
-The library pipeline is implemented here. A Telegram live/group-call source requires a dedicated group-call capture adapter (for example, a PyTgCalls-based process) that can supply a continuous media input to the streaming bridge. This container does not pretend that a Telegram video post is a live feed and does not mark a live session as active by itself. The bridge must emit signed `live.started`, `live.updated` and `live.ended` events after it has a real media input and HLS playback URL.
-
 ## Safety
 
 Only subscribe to sources the account is authorized to access. Obtain redistribution rights before public output. HLS objects are uploaded to the configured R2 bucket; use a private bucket and signed playback delivery if the content should not be public. Never commit `.env`, session strings, Telegram API credentials, R2 keys or webhook secrets.
@@ -44,7 +40,7 @@ Configure the persistent connector runtime with these variables in its secret ma
 - `R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`: scoped R2 S3 credentials.
 - `R2_PUBLIC_BASE_URL`: HTTPS media origin reachable by the player. Prefer private delivery or signed playback URLs where redistribution is not intended.
 
-The R2 bucket and D1 tables are provisioned for Preview. The connector is not considered live until its runtime is deployed, secrets are installed, a source is explicitly authorized and enabled, and a heartbeat plus a playable HLS test are verified.
+The R2 bucket and D1 tables are provisioned for Preview. The connector is considered ready only after its runtime is deployed, secrets are installed, a source is explicitly authorized and enabled, and a heartbeat plus a playable VOD test are verified.
 
 Preview deployment validation is intentionally isolated from the production branch; verify the Pages build and API health before provisioning connector secrets.
 
