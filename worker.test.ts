@@ -417,7 +417,21 @@ function fixtures(t: TestContext): Parameters<typeof worker.fetch>[1] & {DB: Ret
   return {...config, DB: database(t)};
 }
 
-test('public catalog includes pending and approved metadata while playback stays separately proxied', async (t) => {
+const verifiedCatalogEvidence = {
+  rights_status: 'approved',
+  publication_status: 'published',
+  distribution_rights_verified: true,
+  age_verified: true,
+  consent_verified: true,
+  distribution_evidence_ref: 'vault:license',
+  age_evidence_ref: 'vault:age',
+  consent_evidence_ref: 'vault:consent',
+  verification_method: 'server_evidence_verifier',
+  verification_attestation_id: 'attestation:approved',
+  valid_until: '2099-12-31T23:59:59.000Z',
+};
+
+test('public catalog exposes only approved, evidence-verified VOD while playback stays separately proxied', async (t) => {
   const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
     assert.equal(url.origin, env.AI_BOT_API_BASE);
@@ -427,7 +441,7 @@ test('public catalog includes pending and approved metadata while playback stays
     if (url.pathname === '/api/admin/video-sources') {
       assert.equal(new Headers(options.headers).get('authorization'), 'Bearer ' + env.ADMIN_TOKEN);
       return Response.json({items: [
-        {id: 'approved-1', title: 'Approved video', status: 'approved', playback_url: 'https://private.example.test/secret', metadata_json: JSON.stringify({poster_url: 'https://img.example.test/approved.jpg'})},
+        {id: 'approved-1', title: 'Approved video', status: 'approved', ...verifiedCatalogEvidence, playback_url: 'https://private.example.test/secret', metadata_json: JSON.stringify({poster_url: 'https://img.example.test/approved.jpg'})},
         {id: 'pending-1', title: 'Pending video', status: 'pending_review', playback_url: 'https://private.example.test/pending', thumbnail: 'https://img.example.test/pending.jpg'},
         {id: 'cloudflare-1', title: 'Cloudflare Stream video', status: 'pending_review', provider: 'cloudflare_stream', metadata_json: JSON.stringify({stream_uid: 'abcdef0123456789abcdef0123456789'})},
         {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
@@ -445,10 +459,8 @@ test('public catalog includes pending and approved metadata while playback stays
   assert.deepEqual(await catalog.json(), {
     items: [
       {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
-      {id: 'pending-1', title: 'Pending video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/pending.jpg', status: 'pending', created_at: null},
-      {id: 'cloudflare-1', title: 'Cloudflare Stream video', description: '', category: 'cinema', provider: 'cloudflare_stream', stream_type: 'Protected stream', thumbnail_url: 'https://videodelivery.net/abcdef0123456789abcdef0123456789/thumbnails/thumbnail.jpg?time=1s', status: 'pending', created_at: null},
     ],
-    total: 3,
+    total: 1,
   });
 
   const playback = await request('/api/video-sources/source-1/playback');
@@ -464,10 +476,10 @@ test('public catalog includes pending and approved metadata while playback stays
 test('public catalog proxy paginates beyond the upstream 500-row cap without duplicating videos', async (t) => {
   const env = fixtures(t);
   const firstPage = Array.from({length: 500}, (_, index) => ({
-    id: 'video-' + index, title: 'Video ' + index, status: 'pending_review',
+    id: 'video-' + index, title: 'Video ' + index, status: 'approved', ...verifiedCatalogEvidence,
   }));
   const secondPage = Array.from({length: 60}, (_, index) => ({
-    id: 'video-' + (500 + index), title: 'Video ' + (500 + index), status: 'pending_review',
+    id: 'video-' + (500 + index), title: 'Video ' + (500 + index), status: 'approved', ...verifiedCatalogEvidence,
   }));
   const offsets: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {

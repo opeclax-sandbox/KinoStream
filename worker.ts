@@ -268,16 +268,36 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
     }
     const items=sourceRows.flatMap((item)=>{
       const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
-      if(status==="rejected"||status==="blocked"||status==="removed")return [];
-      const approved=status==="approved";
-      const pending=status==="pending"||status==="pending_review"||status==="processing"||status==="review";
-      if(!approved&&!pending)return [];
       const id=typeof item.id==="string"?item.id:"";
       const title=typeof item.title==="string"?item.title.trim():"";
       if(!id||!title)return [];
       let metadata:Record<string,unknown>={};
       if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata=item.metadata as Record<string,unknown>;
       else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{/* Ignore malformed optional metadata. */}}
+      // Pending records may appear as non-playable catalogue entries. Never
+      // expose their source URL or any playback credential to the storefront.
+      if(status!=="approved"){
+        if(!["pending","pending_review","processing","under_review","awaiting_review"].includes(status))return [];
+        const pendingImages=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image];
+        const pendingCover=pendingImages.find((value)=>typeof value==="string"&&/^https:\/\//i.test(value.trim()));
+        return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider:typeof item.provider==="string"?item.provider:"video",thumbnail_url:typeof pendingCover==="string"?pendingCover.trim():null,status:"pending",created_at:typeof item.created_at==="string"?item.created_at:null}];
+      }
+      const rightsStatus=String(item.rights_status??metadata.rights_status??"").toLowerCase();
+      const publicationStatus=String(item.publication_status??metadata.publication_status??"").toLowerCase();
+      const evidenceRefs=[item.distribution_evidence_ref??metadata.distribution_evidence_ref,item.age_evidence_ref??metadata.age_evidence_ref,item.consent_evidence_ref??metadata.consent_evidence_ref];
+      const evidenceFlags=[item.distribution_rights_verified??metadata.distribution_rights_verified,item.age_verified??metadata.age_verified,item.consent_verified??metadata.consent_verified];
+      const validUntil=Date.parse(String(item.valid_until??metadata.valid_until??""));
+      const attestationId=item.verification_attestation_id??metadata.verification_attestation_id;
+      const verificationMethod=item.verification_method??metadata.verification_method;
+      if(!["approved","cleared","licensed"].includes(rightsStatus)||
+        !["published","public","active"].includes(publicationStatus)||
+        evidenceRefs.some((value)=>typeof value!=="string"||!value.trim())||
+        evidenceFlags.some((value)=>value!==true)||
+        verificationMethod!=="server_evidence_verifier"||
+        typeof attestationId!=="string"||!attestationId.trim()||
+        !Number.isFinite(validUntil)||validUntil<=Date.now())return [];
+      const safetyStatus=String(item.safety_classification??item.moderation_status??metadata.safety_classification??metadata.moderation_status??"").toUpperCase();
+      if(["BLOCKED_18+","CHILD_SEXUAL_EXPLOITATION","REJECTED","BLOCKED","UNSAFE"].includes(safetyStatus))return [];
       const provider=typeof item.provider==="string"?item.provider:"video";
       const streamUrl=typeof item.stream_url==="string"?item.stream_url:"";
       const imageValues=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image];
@@ -286,7 +306,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       const streamMatch=/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl);
       const cloudflareUid=/^[a-zA-Z0-9_-]{8,128}$/.test(streamUid)?streamUid:streamMatch?.[1]||"";
       const thumbnail=typeof directThumbnail==="string"?directThumbnail.trim():cloudflareUid?"https://videodelivery.net/"+encodeURIComponent(cloudflareUid)+"/thumbnails/thumbnail.jpg?time=1s":null;
-      return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider,stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:thumbnail,status:approved?"approved":"pending",created_at:typeof item.created_at==="string"?item.created_at:null}];
+      return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider,stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:thumbnail,status:"approved",created_at:typeof item.created_at==="string"?item.created_at:null}];
     });
     return json({items,total:items.length});
   }catch(error){

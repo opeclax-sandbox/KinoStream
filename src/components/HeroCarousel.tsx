@@ -1,7 +1,5 @@
 import {useEffect, useState} from 'react';
-import {Bookmark, ChevronLeft, ChevronRight, Pause, Play} from 'lucide-react';
-import {useState} from 'react';
-import {Bookmark, ChevronLeft, ChevronRight, Clapperboard, Play} from 'lucide-react';
+import {Bookmark, ChevronLeft, ChevronRight, Clapperboard, Pause, Play} from 'lucide-react';
 import {MediaItem, formatDuration} from '../utils/mediaCatalog';
 import {resolveAppUrl} from '../utils/assetUrl';
 
@@ -179,7 +177,7 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
                     />
                   </button>
                 );
-              }) : <span className="font-mono text-[10px] text-zinc-500 tabular-nums">{safeIndex + 1}/{items.length}</span>}
+              })}
             </div>
 
             <div className="flex items-center gap-1.5">

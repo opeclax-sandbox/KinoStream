@@ -5,8 +5,8 @@ const MAX_IMPORT_BODY_BYTES = 512 * 1024;
 const MAX_PROBED_RECORDS = 20;
 const PROBE_CONCURRENCY = 4;
 
-const MINOR_SIGNAL = /\\b(minor|underage|child|children|teen|teenager|adolescent)\\b|trẻ\\s*em|thiếu\\s*niên|vị\\s*thành\\s*niên|chưa\\s*đủ\\s*tuổi/i;
-const SEXUAL_SIGNAL = /\\b(sexual|sex|nude|nudity|porn|erotic|explicit|exploitation|abuse)\\b|khiêu\\s*dâm|tình\\s*dục|khỏa\\s*thân|gợi\\s*dục|xâm\\s*hại|bóc\\s*lột/i;
+const MINOR_SIGNAL = /\b(minor|underage|child|children|teen|teenager|adolescent)\b|trẻ\s*em|thiếu\s*niên|vị\s*thành\s*niên|chưa\s*đủ\s*tuổi/i;
+const SEXUAL_SIGNAL = /\b(sexual|sex|nude|nudity|porn|erotic|explicit|exploitation|abuse)\b|khiêu\s*dâm|tình\s*dục|khỏa\s*thân|gợi\s*dục|xâm\s*hại|bóc\s*lột/i;
 
 function hasChildSafetySignal(record: Record<string, unknown>): boolean {
   const classification = String(record.moderation_status ?? record.safety_classification ?? '').toUpperCase();
@@ -56,7 +56,7 @@ async function verifyEvidence(
     }, 503)};
   }
   try {
-    const upstream = await fetch(verifierUrl, {
+    const upstream = await fetch(parsedVerifierUrl, {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
