@@ -168,8 +168,3 @@ jobs:
           if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback-headers.txt; cat /tmp/worker-playback.json; exit 1; fi
           jq -e 'type == "object" and (.stream_url | type == "string")' /tmp/worker-playback.json >/dev/null
           echo "Worker catalog and playback proxy verified."
-
-      - name: Report optional Stream verification status
-        if: always() && steps.stream_api_check.outcome == 'failure'
-        run: |
-          echo "::warning::Cloudflare Stream API is not enabled or the configured token lacks access. Preview deployment and API route checks were still completed."
