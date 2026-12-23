@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://kinostream-preview.sexxx.workers.dev/api/:path*"
+    }
+  ]
+}
