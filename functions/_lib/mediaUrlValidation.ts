@@ -101,7 +101,7 @@ export async function validateMediaUrl(rawUrl: unknown): Promise<MediaProbeResul
       if (!/(mpegurl|vnd\.apple\.mpegurl|x-mpegurl)/i.test(contentType) && contentType !== "application/octet-stream" && contentType !== "text/plain") {
         return {valid: false, error: "HLS phải trả về MIME type playlist/mpegurl; nhận được " + (contentType || "không có MIME type") + "."};
       }
-      const body = await response.text();
+      const body = new TextDecoder().decode(await readPrefix(response, MAX_HLS_BYTES));
       if (!/^\uFEFF?\s*#EXTM3U(?:\r?\n|$)/.test(body)) {
         return {valid: false, error: "Nội dung URL không phải HLS manifest hợp lệ (#EXTM3U bị thiếu)."};
       }
