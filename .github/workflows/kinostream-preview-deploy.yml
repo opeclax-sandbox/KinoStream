@@ -221,6 +221,24 @@ jobs:
           check_status 405 GET /api/creator/live/end
           echo "Creator Live route dispatch and authentication/method guards verified."
 
+      - name: Install Playwright Chromium for Preview UI verification
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Verify public moderation and mobile storefront with Playwright
+        env:
+          KINOSTREAM_PREVIEW_URL: ${{ env.PREVIEW_URL }}
+        run: node scripts/preview-publication-smoke.mjs
+
+      - name: Upload mobile Preview verification screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kinostream-preview-moderation-mobile
+          path: artifacts/preview-moderation-mobile.png
+          if-no-files-found: ignore
+
       - name: Report optional Stream verification status
         if: always() && steps.stream_api_check.outcome == 'failure'
         run: |
