@@ -5,6 +5,23 @@ const MAX_IMPORT_BODY_BYTES = 512 * 1024;
 const MAX_PROBED_RECORDS = 20;
 const PROBE_CONCURRENCY = 4;
 
+const MINOR_SIGNAL = /\\b(minor|underage|child|children|teen|teenager|adolescent)\\b|trẻ\\s*em|thiếu\\s*niên|vị\\s*thành\\s*niên|chưa\\s*đủ\\s*tuổi/i;
+const SEXUAL_SIGNAL = /\\b(sexual|sex|nude|nudity|porn|erotic|explicit|exploitation|abuse)\\b|khiêu\\s*dâm|tình\\s*dục|khỏa\\s*thân|gợi\\s*dục|xâm\\s*hại|bóc\\s*lột/i;
+
+function hasChildSafetySignal(record: Record<string, unknown>): boolean {
+  const classification = String(record.moderation_status ?? record.safety_classification ?? '').toUpperCase();
+  if (classification === 'BLOCKED_18+' || classification === 'CHILD_SEXUAL_EXPLOITATION') return true;
+  if (record.minor_involved === true && (record.sexual_content === true || record.explicit_content === true)) return true;
+  const metadata = record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata)
+    ? record.metadata as Record<string, unknown> : {};
+  if (metadata.minor_involved === true && (metadata.sexual_content === true || metadata.explicit_content === true)) return true;
+  const text = [record.title, record.name, record.subtitle, record.description, record.tags,
+    metadata.title, metadata.description, metadata.tags]
+    .map((value) => Array.isArray(value) ? value.join(' ') : typeof value === 'string' ? value : '')
+    .join(' ');
+  return MINOR_SIGNAL.test(text) && SEXUAL_SIGNAL.test(text);
+}
+
 type ImportRecord = {
   external_id?: unknown;
   stream_url?: unknown;
@@ -123,6 +140,15 @@ async function validateImportPayload(bodyText: string): Promise<Response | null>
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const {provider, records} = payload as {provider?: unknown; records?: unknown};
   if (!Array.isArray(records) || records.length === 0) return null;
+  if (records.some((record) => record && typeof record === 'object' && !Array.isArray(record) &&
+    hasChildSafetySignal(record as Record<string, unknown>))) {
+    return json({
+      error: 'child_safety_blocked',
+      moderation_status: 'BLOCKED_18+',
+      urgent_human_review_required: true,
+      message: 'Nguồn bị giữ lại do tín hiệu an toàn trẻ em. Không nhập hoặc xuất bản; cần xử lý kiểm duyệt khẩn cấp theo quy trình có thẩm quyền.',
+    }, 422);
+  }
   if (provider === 'cloudflare_stream') {
     const attemptsToPublish = records.some((record) => {
       if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
