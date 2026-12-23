@@ -326,7 +326,7 @@ export default function AdminApp() {
       setDirectChecking(false);
     }
 
-    let evidence: {distribution: string; age: string; consent: string; validUntil: string} | null = null;
+    let evidence: {distribution: string; age: string; consent: string} | null = null;
     if (targetStatus === 'approved') {
       const distribution = window.prompt('Tham chiếu bằng chứng quyền phân phối:');
       if (!distribution) return;
@@ -334,12 +334,7 @@ export default function AdminApp() {
       if (!age) return;
       const consent = window.prompt('Tham chiếu bằng chứng đồng ý:');
       if (!consent) return;
-      const validUntil = window.prompt('Ngày hết hạn bằng chứng (ISO 8601, phải ở tương lai):');
-      if (!validUntil || !Number.isFinite(Date.parse(validUntil)) || Date.parse(validUntil) <= Date.now()) {
-        setNotice({type: 'error', message: 'Ngày hết hạn không hợp lệ hoặc không ở tương lai. Nguồn chưa được nhập.'});
-        return;
-      }
-      evidence = {distribution, age, consent, validUntil};
+      evidence = {distribution, age, consent};
     }
 
     try {
@@ -449,8 +444,7 @@ export default function AdminApp() {
     const distribution = window.prompt('Tham chiếu bằng chứng quyền phân phối:');
     const age = window.prompt('Tham chiếu bằng chứng xác minh độ tuổi:');
     const consent = window.prompt('Tham chiếu bằng chứng đồng ý:');
-    const validUntil = window.prompt('Ngày hết hạn bằng chứng (ISO 8601):');
-    if (!distribution || !age || !consent || !validUntil) {
+    if (!distribution || !age || !consent) {
       setNotice({type: 'error', message: 'Thiếu bằng chứng; nguồn vẫn chờ duyệt.'});
       return;
     }
