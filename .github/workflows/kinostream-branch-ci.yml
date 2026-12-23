@@ -42,3 +42,12 @@ jobs:
 
       - name: Build application
         run: npm run build
+
+      - name: Install Playwright test runner
+        run: npm install --no-save --package-lock=false @playwright/test
+
+      - name: Install Chromium for mobile E2E
+        run: npx playwright install --with-deps chromium
+
+      - name: Run mobile feed E2E tests
+        run: npm run test:e2e:mobile
