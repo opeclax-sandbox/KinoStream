@@ -334,22 +334,37 @@ async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>
 // Public catalog and per-source playback live on the HGXXX admin API. Proxy them
 // through this Worker so the browser only ever talks to one origin and no
 // workers.dev hostname is baked into the bundle.
-function isApprovedPublicSource(item:unknown):boolean{
+function hasApprovedStatus(item:unknown):boolean{
   if(!item||typeof item!=="object")return false;
   const record=item as Record<string,unknown>;
   const raw=record.moderation_status??record.moderationStatus??record.status;
   return typeof raw==="string"&&raw.trim().toLowerCase()==="approved";
 }
 async function loadApprovedCatalog(env:WorkerEnv):Promise<{payload:Record<string,unknown>;items:Record<string,unknown>[]}|null>{
-  if(!env.AI_BOT_API_BASE||!/^https:\/\//i.test(env.AI_BOT_API_BASE))return null;
-  const upstream=await fetch(new URL("/api/video-catalog",env.AI_BOT_API_BASE),{
-    method:"GET",redirect:"error",headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
-  });
-  if(!upstream.ok)throw new Error("catalog_upstream_unavailable");
-  const payload=await upstream.json() as unknown;
-  if(!payload||typeof payload!=="object"||!Array.isArray((payload as Record<string,unknown>).items))throw new Error("invalid_catalog_payload");
-  const record=payload as Record<string,unknown>;
-  const items=(record.items as unknown[]).filter(isApprovedPublicSource) as Record<string,unknown>[];
+  if(!env.AI_BOT_API_BASE||!/^https:\/\//i.test(env.AI_BOT_API_BASE)||!env.ADMIN_TOKEN)return null;
+  const [catalogResponse,approvedResponse]=await Promise.all([
+    fetch(new URL("/api/video-catalog",env.AI_BOT_API_BASE),{
+      method:"GET",redirect:"error",headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
+    }),
+    fetch(new URL("/api/admin/video-sources?status=approved",env.AI_BOT_API_BASE),{
+      method:"GET",redirect:"error",headers:{accept:"application/json","authorization":"Bearer "+env.ADMIN_TOKEN,"user-agent":"KinoStream-Worker/1.0"},
+    }),
+  ]);
+  if(!catalogResponse.ok||!approvedResponse.ok)throw new Error("catalog_moderation_upstream_unavailable");
+  const [catalogPayload,approvedPayload]=await Promise.all([
+    catalogResponse.json() as Promise<unknown>,
+    approvedResponse.json() as Promise<unknown>,
+  ]);
+  if(!catalogPayload||typeof catalogPayload!=="object"||!Array.isArray((catalogPayload as Record<string,unknown>).items))throw new Error("invalid_catalog_payload");
+  if(!approvedPayload||typeof approvedPayload!=="object"||!Array.isArray((approvedPayload as Record<string,unknown>).items))throw new Error("invalid_approved_source_payload");
+  const approvedRows=(approvedPayload as Record<string,unknown>).items as unknown[];
+  const approvedIds=new Set(approvedRows.filter(hasApprovedStatus).map(item=>(item as Record<string,unknown>).id).filter((id):id is string=>typeof id==="string"&&id.length>0));
+  const record=catalogPayload as Record<string,unknown>;
+  const items=(record.items as unknown[]).filter(item=>{
+    if(!item||typeof item!=="object")return false;
+    const source=item as Record<string,unknown>;
+    return typeof source.id==="string"&&approvedIds.has(source.id);
+  }) as Record<string,unknown>[];
   return {payload:record,items};
 }
 // Public catalog and playback are fail-closed: only records explicitly marked
