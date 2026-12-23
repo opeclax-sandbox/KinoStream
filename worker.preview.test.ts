@@ -70,7 +70,7 @@ test('public catalog and playback expose only explicitly approved sources', asyn
     upstreamCalls.push(url.pathname);
     if (url.pathname === '/api/video-catalog') {
       return Response.json({items: [
-        {id: 'approved-1', title: 'Approved title', thumbnail_url: 'https://cdn.example.test/approved.jpg'},
+        {id: 'approved-1', title: 'Approved title', thumbnail_url: null},
         {id: 'pending-1', title: 'Pending title', thumbnail_url: 'https://cdn.example.test/pending.jpg'},
         {id: 'blocked-1', title: 'Blocked title', thumbnail_url: 'https://cdn.example.test/blocked.jpg'},
         {id: 'unknown-1', title: 'Unknown status', thumbnail_url: 'https://cdn.example.test/unknown.jpg'},
