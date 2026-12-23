@@ -222,13 +222,7 @@ export function VideoPlayerModal({
           connectTimeout = window.setTimeout(() => {
             if (!cancelled) {
               hls?.destroy();
-              setPlaybackStatus((prev) => {
-                if (prev === 'connecting') {
-                  advanceSource();
-                  return 'connecting';
-                }
-                return prev;
-              });
+              advanceSource();
             }
           }, 5000);
 
