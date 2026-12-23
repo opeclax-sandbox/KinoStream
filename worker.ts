@@ -260,7 +260,9 @@ function hasSafePublicPoster(item:Record<string,unknown>,metadata:Record<string,
     .find((value)=>typeof value==="string"&&isSafePlaybackUrl(value));
   const streamMatch=typeof streamUrl==="string"?/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl.trim()):null;
   const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
-  return /^[a-zA-Z0-9_-]{8,128}$/.test(streamUid)||Boolean(streamMatch);
+  const isCloudflareStream=item.provider==="cloudflare_stream"||
+    (item.provider==="kinostream"&&metadata.origin==="cloudflare_stream");
+  return Boolean(streamMatch)||(isCloudflareStream&&/^[a-zA-Z0-9_-]{8,128}$/.test(streamUid));
 }
 function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
