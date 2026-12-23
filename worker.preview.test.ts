@@ -79,7 +79,7 @@ test('public catalog and playback expose only explicitly approved sources', asyn
     if (url.pathname === '/api/admin/video-sources') {
       assert.equal(url.searchParams.get('status'), 'approved');
       assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-admin-token');
-      return Response.json({items: [{id: 'approved-1', status: 'approved'}]});
+      return Response.json({items: [{id: 'approved-1', status: 'approved', thumbnail_url: 'https://cdn.example.test/admin-approved-cover.jpg'}]});
     }
     if (url.pathname === '/api/video-sources/approved-1/playback') {
       return Response.json({stream_url: 'https://playback.example.test/approved.m3u8'});
@@ -93,6 +93,7 @@ test('public catalog and playback expose only explicitly approved sources', asyn
   const data = await catalog.json();
   assert.deepEqual(data.items.map((item: {id: string}) => item.id), ['approved-1']);
   assert.ok(data.items.every((item: {moderation_status: string}) => item.moderation_status === 'approved'));
+  assert.equal(data.items[0].thumbnail_url, 'https://cdn.example.test/admin-approved-cover.jpg');
   assert.equal(JSON.stringify(data).includes('pending.jpg'), false);
   assert.equal(JSON.stringify(data).includes('Pending title'), false);
   assert.equal(data.total, 1);
