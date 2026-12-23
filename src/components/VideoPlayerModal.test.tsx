@@ -46,7 +46,7 @@ test('a streamable item renders inline video, with seeking only for on-demand pl
   assert.doesNotMatch(vod, /PREVIEW · STILL IMAGE/);
 });
 
-test('a streamable item exposes the verified backup source label in the player state', () => {
+test('a streamable item exposes the configured backup source label in the player state', () => {
   const html = renderPlayer({
     streamUrl: 'https://video.example.test/main.mp4',
     streamSources: [
