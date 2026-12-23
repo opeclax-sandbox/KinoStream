@@ -100,8 +100,7 @@ async function platformStatus(env: WorkerEnv): Promise<Response> {
     const found=new Set(rows.results.map(row=>row.name));
     return json({database:found.size===expected.length?"ready":"schema_incomplete",tablesReady:found.size,tablesExpected:expected.length,capabilities:{
       emailOtp:env.RESEND_API_KEY&&env.AUTH_EMAIL_FROM&&env.AUTH_SESSION_SECRET?"configured":"email_provider_secrets_required",
-      ageVerification:"provider_not_configured",creatorVerification:"manual_review_required",
-      liveStreaming:env.STREAM_API_TOKEN&&env.STREAM_ACCOUNT_ID?"cloudflare_stream_live":"stream_provider_secrets_required",liveChatAndReactions:"identity_and_realtime_service_required",
+      ageVerification:"provider_not_configured",
       gifts:"disabled",payments:"disabled",coinIssuance:"disabled",memberships:"not_activated",
     }},found.size===expected.length?200:503);
   } catch { return json({database:"unavailable",error:"database_not_ready"},503); }
