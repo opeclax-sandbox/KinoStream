@@ -662,10 +662,10 @@ export default function AdminApp() {
             <div className="space-y-1">
               <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
                 <Link2 className="h-4 w-4 text-white" aria-hidden="true" />
-                <span>Nhập URL phát video trực tiếp</span>
+                <span>Nhập URL nguồn video VOD</span>
               </h2>
               <p className="font-mono text-[11px] text-zinc-400">
-                Hỗ trợ .m3u8 (HLS), .mp4, .webm
+                Hỗ trợ HLS VOD, .mp4 và .webm
               </p>
             </div>
 
@@ -696,7 +696,7 @@ export default function AdminApp() {
                   type="url"
                   value={directUrl}
                   onChange={(e) => setDirectUrl(e.target.value)}
-                  placeholder="https://example.com/live/stream.m3u8"
+                  placeholder="https://example.com/vod/master.m3u8"
                   className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
                 />
               </div>
@@ -710,7 +710,7 @@ export default function AdminApp() {
                   type="text"
                   value={directTitle}
                   onChange={(e) => setDirectTitle(e.target.value)}
-                  placeholder="Ví dụ: Luồng sự kiện trực tiếp"
+                  placeholder="Ví dụ: Phim tài liệu tập 01"
                   className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
                 />
               </div>
