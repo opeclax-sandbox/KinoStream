@@ -290,7 +290,6 @@ export function parseAdminCandidateImport(
   blockedCount: number;
   invalidCount: number;
 } {
-  const lowerName = fileName.toLowerCase();
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
