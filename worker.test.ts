@@ -515,6 +515,7 @@ test('public catalog includes pending and approved metadata while playback stays
       return Response.json({items: [
         {id: 'approved-1', title: 'Approved video', status: 'approved', playback_url: 'https://private.example.test/secret', metadata_json: JSON.stringify({poster_url: 'https://img.example.test/approved.jpg'})},
         {id: 'pending-1', title: 'Pending video', status: 'pending_review', playback_url: 'https://private.example.test/pending', thumbnail: 'https://img.example.test/pending.jpg'},
+        {id: 'cloudflare-1', title: 'Cloudflare Stream video', status: 'pending_review', provider: 'cloudflare_stream', metadata_json: JSON.stringify({stream_uid: 'abcdef0123456789abcdef0123456789'})},
         {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
       ]});
     }
@@ -531,6 +532,7 @@ test('public catalog includes pending and approved metadata while playback stays
     items: [
       {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
       {id: 'pending-1', title: 'Pending video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/pending.jpg', status: 'pending', created_at: null},
+      {id: 'cloudflare-1', title: 'Cloudflare Stream video', description: '', category: 'cinema', provider: 'cloudflare_stream', stream_type: 'Protected stream', thumbnail_url: 'https://videodelivery.net/abcdef0123456789abcdef0123456789/thumbnails/thumbnail.jpg?time=1s', status: 'pending', created_at: null},
     ],
     total: 2,
   });
