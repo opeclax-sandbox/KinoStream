@@ -173,6 +173,8 @@ jobs:
           CATALOG_STATUS="$(curl --silent --show-error --output /tmp/upstream-catalog.json --write-out '%{http_code}' "$API_BASE/api/video-catalog")"
           echo "Upstream catalog HTTP status: $CATALOG_STATUS"
           if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/upstream-catalog.json; exit 1; fi
+          echo "Upstream catalog item count: $(jq '.items | length' /tmp/upstream-catalog.json)"
+          echo "Upstream catalog items with direct cover fields: $(jq '[.items[] | select((.thumbnail_url // .thumbnail // .poster_url // .poster // .cover_url // .cover // .image_url // .image) != null)] | length' /tmp/upstream-catalog.json)"
           SOURCE_ID="$(jq -r '.items[0].id // empty' /tmp/upstream-catalog.json)"
           if [[ -z "$SOURCE_ID" ]]; then echo "Upstream catalog contains no playable source IDs."; exit 1; fi
           PLAYBACK_STATUS="$(curl --silent --show-error --output /tmp/upstream-playback.json --write-out '%{http_code}' "$API_BASE/api/video-sources/$SOURCE_ID/playback")"
@@ -188,6 +190,8 @@ jobs:
           echo "Worker catalog HTTP status: $CATALOG_STATUS"
           if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/worker-catalog-headers.txt; cat /tmp/worker-catalog.json; exit 1; fi
           jq -e '.items | type == "array"' /tmp/worker-catalog.json >/dev/null
+          echo "Preview public catalog item count: $(jq '.items | length' /tmp/worker-catalog.json)"
+          echo "Preview public catalog items with cover URLs: $(jq '[.items[] | select(.thumbnail_url != null and .thumbnail_url != "")] | length' /tmp/worker-catalog.json)"
           SOURCE_ID="$(jq -r '.items[0].id // empty' /tmp/worker-catalog.json)"
           if [[ -z "$SOURCE_ID" ]]; then echo "Worker catalog contains no source IDs."; exit 1; fi
           PLAYBACK_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-playback-headers.txt --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
