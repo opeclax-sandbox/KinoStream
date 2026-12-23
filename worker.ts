@@ -337,8 +337,16 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{return [];}}
       const provider=typeof item.provider==="string"?item.provider:"video";
       const streamUrl=typeof item.stream_url==="string"?item.stream_url:"";
-      const imageValues=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image];
-      const directThumbnail=imageValues.find((value)=>typeof value==="string"&&/^https:\/\//i.test(value.trim()));
+      const imageValues=[
+        item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,item.artwork_url,
+        item.thumbnailUrl,item.posterUrl,item.coverUrl,item.imageUrl,item.artworkUrl,
+        metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image,metadata.artwork_url,
+        metadata.thumbnailUrl,metadata.posterUrl,metadata.coverUrl,metadata.imageUrl,metadata.artworkUrl,
+      ];
+      const directThumbnail=imageValues.find((value)=>{
+        if(typeof value!=="string"||!value.trim())return false;
+        try{return new URL(value.trim()).protocol==="https:";}catch{return false;}
+      });
       const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
       const streamMatch=/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl);
       const cloudflareUid=/^[a-zA-Z0-9_-]{8,128}$/.test(streamUid)?streamUid:streamMatch?.[1]||"";
