@@ -25,7 +25,6 @@ import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   CATEGORY_OPTIONS,
-  MEDIA_CATALOG,
   MediaCategory,
   MediaItem,
   SortMode,
@@ -168,7 +167,7 @@ export default function App() {
     } catch {
       // Ignore storage read errors
     }
-    return ['tokyo-lantern-rain'];
+    return [];
   });
 
   const [recentIds, setRecentIds] = useState<string[]>(() => {
@@ -371,19 +370,21 @@ export default function App() {
     setPasteM3uText('');
   };
 
+  // The public storefront must only render VOD records supplied by connected, approved sources.
+  // Local sample catalog entries and Live relay records are intentionally excluded.
   const fullVodCatalog = useMemo(
-    () => [...telegramLiveItems, ...telegramVodItems, ...customVodItems, ...MEDIA_CATALOG],
-    [telegramLiveItems, telegramVodItems, customVodItems]
+    () => [...telegramVodItems, ...customVodItems],
+    [telegramVodItems, customVodItems]
   );
 
   const featuredItems = useMemo(
-    () => MEDIA_CATALOG.filter((item) => item.featured),
-    []
+    () => fullVodCatalog.filter((item) => !item.isLive && Boolean(item.thumbnail?.trim())).slice(0, 5),
+    [fullVodCatalog]
   );
 
   const visibleVodItems = useMemo(
     () =>
-      filterAndSortMedia(fullVodCatalog, {
+      filterAndSortMedia(fullVodCatalog.filter((item) => !item.isLive && Boolean(item.thumbnail?.trim())), {
         category,
         query,
         sort,
@@ -430,7 +431,7 @@ export default function App() {
     }
     return recentIds
       .map((id) => map.get(id))
-      .filter((item): item is MediaItem => Boolean(item))
+      .filter((item): item is MediaItem => Boolean(item && !item.isLive && item.thumbnail?.trim()))
       .slice(0, 6);
   }, [recentIds, fullVodCatalog, liveChannels]);
 
