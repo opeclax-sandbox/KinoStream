@@ -1,7 +1,6 @@
 import {ChangeEvent, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   Bookmark,
-  Play,
   CheckCircle2,
   Clock,
   Compass,
@@ -13,6 +12,7 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Upload,
   X,
 } from 'lucide-react';
 import {DragShareFloat} from './components/DragShareFloat';
