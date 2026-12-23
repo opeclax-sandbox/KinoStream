@@ -49,7 +49,9 @@ test('the admin page renders Analytics before the API queue loads', async (t) =>
   await t.test('renders exactly one Analytics instance without browser storage', () => {
     const html = renderToStaticMarkup(<AdminApp />);
 
-    assert.match(html, /HGXXX Admin/);
+    assert.match(html, /VITAMIN\.LIVE Admin/);
+    assert.match(html, /Phê duyệt video/);
+    assert.doesNotMatch(html, /Tải video MP4 lên Cloudflare Stream|Nhập URL phát video trực tiếp|Nạp tệp nguồn \(JSON \/ M3U\)/);
     assert.equal(analytics.callCount(), 1);
   });
 
