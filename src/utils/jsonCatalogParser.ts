@@ -84,6 +84,8 @@ export function isCompliantCatalogEntry(entry: Record<string, unknown>): {
   if (
     evidenceFlags.some((flag) => flag !== true) ||
     evidenceRefs.some((ref) => typeof ref !== 'string' || !ref.trim()) ||
+    entry.verification_method !== 'server_evidence_verifier' ||
+    typeof entry.verification_attestation_id !== 'string' || !entry.verification_attestation_id.trim() ||
     !Number.isFinite(validUntil) ||
     validUntil <= Date.now()
   ) {
