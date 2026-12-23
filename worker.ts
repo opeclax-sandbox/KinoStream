@@ -231,7 +231,7 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const validUntil=Date.parse(String(item.valid_until??metadata.valid_until??""));
   const attestationId=item.verification_attestation_id??metadata.verification_attestation_id;
   const verificationMethod=item.verification_method??metadata.verification_method;
-  const safetyStatus=String(item.safety_classification??item.moderation_status??metadata.safety_classification??metadata.moderation_status??"").toUpperCase();
+  const safetyStatus=String(item.safety_status??item.safety_classification??metadata.safety_status??metadata.safety_classification??"").toUpperCase();
   return ["approved","cleared","licensed"].includes(rightsStatus)&&
     ["published","public","active"].includes(publicationStatus)&&
     evidenceRefs.every((value)=>typeof value==="string"&&Boolean(value.trim()))&&
@@ -239,7 +239,7 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
     verificationMethod==="server_evidence_verifier"&&
     typeof attestationId==="string"&&Boolean(attestationId.trim())&&
     Number.isFinite(validUntil)&&validUntil>Date.now()&&
-    !["BLOCKED_18+","CHILD_SEXUAL_EXPLOITATION","REJECTED","BLOCKED","UNSAFE"].includes(safetyStatus);
+    ["SAFE","APPROVED","CLEARED","LOW_RISK"].includes(safetyStatus);
 }
 
 async function findVerifiedVodSource(id:string,env:WorkerEnv):Promise<Record<string,unknown>|null>{
