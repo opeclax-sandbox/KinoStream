@@ -345,7 +345,8 @@ test('public directories only return verified creators and their live rooms', as
       VALUES ('live','c1','On Air','live','internal-ref','https://playback.example.test/live.m3u8'),
              ('ended','c1','Ended','ended',NULL,'https://playback.example.test/ended.m3u8'),
              ('pending-live','c2','Unverified','live',NULL,'https://playback.example.test/pending.m3u8'),
-             ('no-playback','c3','No playback','live',NULL,NULL);
+             ('no-playback','c3','No playback','live',NULL,NULL),
+             ('http-live','c1','Insecure','live',NULL,'http://playback.example.test/insecure.m3u8');
   `);
   const creators = await request('/api/public/creators');
   assert.equal(creators.status, 200);
@@ -355,7 +356,7 @@ test('public directories only return verified creators and their live rooms', as
   assert.deepEqual((await rooms.json()).items, [{
     id: 'live', title: 'On Air', description: '', aspect_ratio: '9:16',
     started_at: null, playback_url: 'https://playback.example.test/live.m3u8',
-    creator_handle: 'approved', creator_name: 'Approved',
+    creator_handle: 'approved', creator_name: 'Approved', avatar_url: null,
   }]);
 });
 
