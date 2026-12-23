@@ -263,7 +263,8 @@ export default function App() {
           id: item.id, title: item.title, subtitle: item.category || item.provider,
           description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
           categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
-          hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
+          hlsTag: item.stream_type || 'Protected stream', director: item.provider,
+          thumbnail: [item.thumbnail_url, item.thumbnail, item.poster_url, item.poster, item.cover_url, item.cover, item.image_url, item.image].find((value: unknown) => typeof value === 'string' && value.trim())?.trim() || null,
           accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
           approvalStatus: item.status === 'approved' ? 'approved' : 'pending',
         })));
@@ -876,7 +877,7 @@ export default function App() {
               <>
                 {activeTab === 'discover' && !query && category === 'all' && (
                   <HeroCarousel
-                    items={featuredItems}
+                    items={catalogLoaded && customVodItems.length > 0 ? customVodItems : featuredItems}
                     savedIds={savedIds}
                     onPlay={handleOpenMedia}
                     onToggleSave={handleToggleSave}
