@@ -6,6 +6,7 @@ on:
       - feat/free-live-video-preview
       - feat/vitamin-live-stream-provider
       - fix/same-origin-api-routes
+      - fix/moderation-publication-gate
   workflow_dispatch:
 
 permissions:
@@ -18,7 +19,7 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider' || github.ref == 'refs/heads/fix/same-origin-api-routes'
+    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider' || github.ref == 'refs/heads/fix/same-origin-api-routes' || github.ref == 'refs/heads/fix/moderation-publication-gate'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
