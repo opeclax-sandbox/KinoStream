@@ -98,3 +98,12 @@ test('live stream records are rejected from the VOD catalog even when API flags 
   assert.equal(isLiveMediaRecord({media_type: 'video', stream_type: 'hls', category: 'cinema'}), false);
   assert.equal(isLiveMediaRecord({title: 'Phim tài liệu', category: 'documentary'}), false);
 });
+
+
+test('live records are also excluded when live markers are nested in provider metadata', () => {
+  assert.equal(isLiveMediaRecord({metadata: {is_live: true}}), true);
+  assert.equal(isLiveMediaRecord({metadata_json: JSON.stringify({stream_type: 'live_stream'})}), true);
+  assert.equal(isLiveMediaRecord({live_status: 'on-air'}), true);
+  assert.equal(isLiveMediaRecord({metadata: {type: 'streaming'}}), true);
+  assert.equal(isLiveMediaRecord({metadata: {media_type: 'video', stream_type: 'hls'}}), false);
+});
