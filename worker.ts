@@ -219,7 +219,7 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
   if(status!=="approved")return false;
   const liveFlag=[item.isLive,item.is_live,item.live,item.is_live_stream].some((value)=>value===true||value===1||value==="1"||value==="true");
-  const liveType=[item.type,item.kind,item.media_type,item.content_type,item.stream_type,item.playback_type].some((value)=>typeof value==="string"&&["live","livestream","live_stream","live-stream","stream_live","telegram live"].includes(value.trim().toLowerCase().replace(/[\\s-]+/g,"_")));
+  const liveType=[item.type,item.kind,item.media_type,item.content_type,item.stream_type,item.playback_type].some((value)=>typeof value==="string"&&["live","livestream","live_stream","live-stream","stream_live","telegram live"].includes(value.trim().toLowerCase().replace(/[\s-]+/g,"_")));
   if(liveFlag||liveType)return false;
   let metadata:Record<string,unknown>={};
   if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata=item.metadata as Record<string,unknown>;
