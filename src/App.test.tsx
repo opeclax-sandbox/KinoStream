@@ -36,10 +36,10 @@ test('the Cloudflare storefront does not mount Vercel Analytics', async (t) => {
   assert.doesNotMatch(html, /aria-label="Tiêu điểm nổi bật"/);
   assert.doesNotMatch(html, /auth\.html|Đăng nhập \/ Đăng ký/);
   const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
-  for (const label of ['Trang chủ', 'Video', 'Khám phá', 'Creator', 'Đã lưu', 'Hồ sơ']) {
+  for (const label of ['Trang chủ', 'Video', 'Khám phá', 'Đã lưu', 'Hồ sơ']) {
     assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
   }
-  assert.doesNotMatch(navigation, /Trực tiếp|Telegram Live|Creator đang phát/);
+  assert.doesNotMatch(html, /Trực tiếp|Telegram Live|Creator đang phát|CREATOR LIVE STUDIO|Truyền hình M3U/);
   assert.match(html, /Video mới cập nhật/);
   assert.equal(analytics.callCount(), 0);
 });
@@ -154,8 +154,6 @@ test('the player is an inline region on the storefront and a dialog in Admin', a
   const modal = renderToStaticMarkup(<VideoPlayerModal {...props} />);
   assert.match(modal, /role="dialog" aria-modal="true"/);
 
-  const live = renderToStaticMarkup(<VideoPlayerModal {...props} embedded item={{...props.item, isLive: true}} />);
-  assert.doesNotMatch(live, /id="video-seek"/);
 });
 
 
