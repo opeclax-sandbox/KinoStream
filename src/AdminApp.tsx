@@ -249,7 +249,7 @@ export default function AdminApp() {
       const streamUrl = 'https://videodelivery.net/' + encodeURIComponent(uid) + '/manifest/video.m3u8';
       setVodProcessingStatus('Đã tải lên. Đang chờ Cloudflare Stream mã hóa…');
       let processingNoticeType: 'success' | 'error' = 'success';
-      let processingMessage = 'Video đã tải lên nhưng Cloudflare Stream chưa xác nhận xử lý hoàn tất. Video sẽ được công khai tự động khi sẵn sàng.';
+      let processingMessage = 'Video đã tải lên nhưng Cloudflare Stream chưa xác nhận xử lý hoàn tất. Video sẽ chưa công khai cho đến khi hoàn tất kiểm duyệt.';
       let streamReady = false;
       try {
         for (let attempt = 0; attempt < 60; attempt += 1) {
