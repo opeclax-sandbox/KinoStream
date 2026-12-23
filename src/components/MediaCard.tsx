@@ -28,6 +28,7 @@ export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps)
             <img
               src={resolveAppUrl(item.thumbnail!)}
               alt={item.title}
+              alt={`Ảnh bìa: ${item.title}`}
               loading="lazy"
               decoding="async"
               fetchPriority="low"
@@ -39,6 +40,10 @@ export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps)
             <div aria-label="Ảnh thumbnail chưa có" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-zinc-800/80 via-zinc-950 to-black p-3 text-center">
               <Film className="h-7 w-7 text-zinc-500" />
               <span className="text-[10px] font-medium text-zinc-400">Đang cập nhật ảnh</span>
+            <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-b from-zinc-900 to-black p-3 text-center">
+              <span className="border border-white/20 px-2 py-1 font-mono text-[9px] tracking-[0.18em] text-zinc-400">{item.categoryLabel}</span>
+              <span className="line-clamp-4 text-sm font-semibold leading-snug text-white">{item.title}</span>
+              <span className="text-[9px] text-zinc-500">Ảnh bìa nguồn chưa khả dụng</span>
             </div>
           )}
 

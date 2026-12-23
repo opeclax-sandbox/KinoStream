@@ -249,7 +249,7 @@ export default function AdminApp() {
       const streamUrl = 'https://videodelivery.net/' + encodeURIComponent(uid) + '/manifest/video.m3u8';
       setVodProcessingStatus('Đã tải lên. Đang chờ Cloudflare Stream mã hóa…');
       let processingNoticeType: 'success' | 'error' = 'success';
-      let processingMessage = 'Video đã tải lên nhưng Cloudflare Stream chưa xác nhận xử lý hoàn tất. Video sẽ được công khai tự động khi sẵn sàng.';
+      let processingMessage = 'Video đã tải lên nhưng Cloudflare Stream chưa xác nhận xử lý hoàn tất. Video sẽ chưa công khai cho đến khi hoàn tất kiểm duyệt.';
       let streamReady = false;
       try {
         for (let attempt = 0; attempt < 60; attempt += 1) {
@@ -284,10 +284,10 @@ export default function AdminApp() {
       if (streamReady) {
         const imported = await apiRequest('/api/admin/video-sources/import',{method:'POST',body:JSON.stringify({
           provider:'cloudflare_stream',
-          records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'approved',rights_status:'approved',publication_status:'published',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'published',rights_status:'approved'}}],
+          records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream; pending rights, age and consent review.',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'pending',rights_status:'pending_review',publication_status:'pending_review',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'pending_review',rights_status:'pending_review'}}],
         })});
-        if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi công khai.');
-        processingMessage = 'Video đã tải lên, mã hóa hoàn tất và được đưa vào catalog công khai tự động.';
+        if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi chờ kiểm duyệt.');
+        processingMessage = 'Video đã tải lên và mã hóa hoàn tất; bản ghi được đưa vào hàng chờ kiểm duyệt, chưa công khai.';
         await reloadSources();
       }
       setVodFile(null); setVodTitle('');
@@ -326,7 +326,7 @@ export default function AdminApp() {
       setDirectChecking(false);
     }
 
-    let evidence: {distribution: string; age: string; consent: string; validUntil: string} | null = null;
+    let evidence: {distribution: string; age: string; consent: string} | null = null;
     if (targetStatus === 'approved') {
       const distribution = window.prompt('Tham chiếu bằng chứng quyền phân phối:');
       if (!distribution) return;
@@ -334,12 +334,7 @@ export default function AdminApp() {
       if (!age) return;
       const consent = window.prompt('Tham chiếu bằng chứng đồng ý:');
       if (!consent) return;
-      const validUntil = window.prompt('Ngày hết hạn bằng chứng (ISO 8601, phải ở tương lai):');
-      if (!validUntil || !Number.isFinite(Date.parse(validUntil)) || Date.parse(validUntil) <= Date.now()) {
-        setNotice({type: 'error', message: 'Ngày hết hạn không hợp lệ hoặc không ở tương lai. Nguồn chưa được nhập.'});
-        return;
-      }
-      evidence = {distribution, age, consent, validUntil};
+      evidence = {distribution, age, consent};
     }
 
     try {
@@ -364,14 +359,17 @@ export default function AdminApp() {
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/rights', {
           method: 'PATCH',
           body: JSON.stringify({
-            distribution_rights_verified: true, age_verified: true, consent_verified: true,
             distribution_evidence_ref: evidence.distribution, age_evidence_ref: evidence.age,
-            consent_evidence_ref: evidence.consent, valid_until: evidence.validUntil,
+            consent_evidence_ref: evidence.consent,
           }),
         });
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/review', {
           method: 'PATCH',
-          body: JSON.stringify({action: 'approve', reason: 'Rights evidence references supplied by admin during source creation.'}),
+          body: JSON.stringify({
+            action: 'approve', reason: 'Evidence verification requested by admin.',
+            distribution_evidence_ref: evidence.distribution, age_evidence_ref: evidence.age,
+            consent_evidence_ref: evidence.consent,
+          }),
         });
       }
 
@@ -446,8 +444,7 @@ export default function AdminApp() {
     const distribution = window.prompt('Tham chiếu bằng chứng quyền phân phối:');
     const age = window.prompt('Tham chiếu bằng chứng xác minh độ tuổi:');
     const consent = window.prompt('Tham chiếu bằng chứng đồng ý:');
-    const validUntil = window.prompt('Ngày hết hạn bằng chứng (ISO 8601):');
-    if (!distribution || !age || !consent || !validUntil) {
+    if (!distribution || !age || !consent) {
       setNotice({type: 'error', message: 'Thiếu bằng chứng; nguồn vẫn chờ duyệt.'});
       return;
     }
@@ -455,14 +452,17 @@ export default function AdminApp() {
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
         method: 'PATCH',
         body: JSON.stringify({
-          distribution_rights_verified: true, age_verified: true, consent_verified: true,
           distribution_evidence_ref: distribution, age_evidence_ref: age,
-          consent_evidence_ref: consent, valid_until: validUntil,
+          consent_evidence_ref: consent,
         }),
       });
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
         method: 'PATCH',
-        body: JSON.stringify({action: 'approve', reason: 'Evidence references submitted by reviewer.'}),
+        body: JSON.stringify({
+          action: 'approve', reason: 'Evidence verification requested by reviewer.',
+          distribution_evidence_ref: distribution, age_evidence_ref: age,
+          consent_evidence_ref: consent,
+        }),
       });
       await reloadSources();
       if (signal.aborted) return;

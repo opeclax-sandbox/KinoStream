@@ -157,6 +157,7 @@ test('the player is an inline region on the storefront and a dialog in Admin', a
 
 
 test('real video cards and featured slots remain visible when thumbnails are missing', async () => {
+test('all media cards stay visible while hero banners require a real source thumbnail', async () => {
   const {MediaCard} = await import('./components/MediaCard');
   const {HeroCarousel} = await import('./components/HeroCarousel');
   const {MEDIA_CATALOG} = await import('./utils/mediaCatalog');
@@ -174,4 +175,7 @@ test('featured area keeps a visible empty video slot when no approved records ex
   const hero = renderToStaticMarkup(<HeroCarousel items={[]} savedIds={[]} onPlay={() => {}} onToggleSave={() => {}} />);
   assert.match(hero, /Video nổi bật/);
   assert.match(hero, /Video đã được duyệt sẽ hiển thị/);
+  assert.match(card, /Ảnh bìa nguồn chưa khả dụng/);
+  assert.match(card, /Đêm Mưa Phố Đèn Lồng/);
+  assert.equal(hero, '');
 });

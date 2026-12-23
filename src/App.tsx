@@ -172,7 +172,7 @@ export default function App() {
         id: item.id, title: item.title, subtitle: item.category || item.provider,
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
-        hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
+        hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || item.poster_url || item.cover_url || item.image_url || item.artwork_url || null,
         accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
       }))))
       .catch(() => setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
@@ -199,6 +199,7 @@ export default function App() {
   // Local sample catalog entries and non-video records are intentionally excluded.
   const fullVodCatalog = useMemo(
     () => [...telegramVodItems, ...customVodItems].filter((item) => !isLiveMediaRecord(item as unknown as Record<string, unknown>)),
+    () => [...telegramVodItems, ...customVodItems].filter((item) => !item.isLive),
     [telegramVodItems, customVodItems]
   );
 
@@ -218,6 +219,34 @@ export default function App() {
     [fullVodCatalog, category, query, sort, activeTab, savedIds]
   );
 
+  const visiblePublicLiveRooms = useMemo(
+    () => publicLiveRooms.filter((room) => isValidHttpsPlaybackUrl(room.playback_url)),
+    [publicLiveRooms]
+  );
+
+  const liveGroups = useMemo(() => extractM3uGroups(liveChannels), [liveChannels]);
+
+  const visibleLiveChannels = useMemo(
+    () =>
+      filterM3uChannels(liveChannels, {
+        group: liveGroup,
+        query: liveQuery,
+        httpsOnly: liveHttpsOnly,
+      }),
+    [liveChannels, liveGroup, liveQuery, liveHttpsOnly]
+  );
+
+  // Live channels are intentionally excluded from the public storefront and saved grid.
+  const savedLiveChannels: M3uChannel[] = [];
+
+  // The homepage and Video tab use the complete approved VOD catalog, not only
+  // records that happen to have a thumbnail URL. Missing artwork is identified
+  // honestly by MediaCard instead of silently hiding the video.
+  const homeVideoItems = useMemo(
+    () => fullVodCatalog.filter((item) => !item.isLive),
+    [fullVodCatalog]
+  );
+
   const recentItems = useMemo(() => {
     const map = new Map<string, MediaItem>();
     for (const item of fullVodCatalog) {
@@ -226,6 +255,7 @@ export default function App() {
     return recentIds
       .map((id) => map.get(id))
       .filter((item): item is MediaItem => Boolean(item))
+      .filter((item): item is MediaItem => Boolean(item && !item.isLive))
       .slice(0, 6);
   }, [recentIds, fullVodCatalog]);
 
@@ -409,7 +439,7 @@ export default function App() {
                 <div className="space-y-1">
                   <p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">VITAMIN.LIVE</p>
                   <h1 className="font-display text-2xl font-bold tracking-tight text-white">Trang chủ</h1>
-                  <p className="text-sm text-zinc-400">Video nổi bật và nội dung mới được duyệt.</p>
+                  <p className="text-sm text-zinc-400">Toàn bộ video đã được duyệt, kèm ảnh bìa thật từ nguồn nội dung.</p>
                 </div>
                 {recentItems.length > 0 && (
                   <section aria-label="Đã xem gần đây" className="space-y-2">
@@ -447,6 +477,11 @@ export default function App() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-zinc-300">Trang {homePage} / 1.000</span>
                       <span className="font-mono text-[10px] text-zinc-500">15 PHIM / TRANG</span>
+                  {homeVideoItems.length === 0 ? (
+                    <div className="border border-white/15 p-5 text-sm text-zinc-400">Chưa có video nào trong danh mục đã được duyệt.</div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3">
+                      {homeVideoItems.map((item) => <MediaCard key={item.id} item={item} isSaved={savedIds.includes(item.id)} onPlay={handleOpenMedia} onToggleSave={handleToggleSave} />)}
                     </div>
                     <div className="flex gap-2">
                       <button type="button" disabled={homePage <= 1} onClick={() => { const page = Math.max(1, homePage - 1); setHomePage(page); setHomePageInput(String(page)); }} className="min-h-[42px] border border-white/20 px-3 text-xs text-white disabled:opacity-30">Trước</button>
@@ -680,6 +715,52 @@ export default function App() {
           </div>
         </main>
 
+        {/* Persistent Bottom Mobile Tab Bar (Locked to 420px portrait shell across all screen widths) */}
+        <nav
+          aria-label="Thanh điều hướng di động"
+          className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
+        >
+          <div className="flex h-14 items-center justify-between overflow-x-auto">
+            <button
+              type="button"
+              ref={homeButtonRef}
+              onClick={() => handleSelectNavTab('home')}
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'home' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
+                  activeTab === 'home' ? 'scale-x-100' : 'scale-x-0'
+                }`}
+              />
+              <House className="h-4 w-4" />
+              <span className="text-[10px] font-medium whitespace-nowrap">Trang chủ</span>
+            </button>
+            <button type="button" onClick={() => handleSelectNavTab('videos')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'videos' ? 'text-white' : 'text-zinc-500'}`}><span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'videos' ? 'scale-x-100' : 'scale-x-0'}`} /><Clapperboard className="h-4 w-4" /><span className="text-[10px] font-medium whitespace-nowrap">Video</span></button>
+            <button type="button" onClick={() => handleSelectNavTab('discover')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'discover' ? 'text-white' : 'text-zinc-500'}`}><span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'discover' ? 'scale-x-100' : 'scale-x-0'}`} /><Compass className="h-4 w-4" /><span className="text-[10px] font-medium whitespace-nowrap">Khám phá</span></button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectNavTab('saved')}
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
+                activeTab === 'saved' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
+                  activeTab === 'saved' ? 'scale-x-100' : 'scale-x-0'
+                }`}
+              />
+              <Bookmark className="h-4 w-4" />
+              <span className="text-[11px] font-medium whitespace-nowrap">Đã lưu</span>
+            </button>
+            <button type="button" onClick={() => handleSelectNavTab('profile')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'profile' ? 'text-violet-200' : 'text-zinc-500'}`}>
+              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-violet-300 ${activeTab === 'profile' ? 'scale-x-100' : 'scale-x-0'}`} />
+              <ShieldCheck className="h-4 w-4" /><span className="text-[11px] font-medium">Hồ sơ</span>
+            </button>
+          </div>
+        </nav>
       </div>
 
       {playbackError && (

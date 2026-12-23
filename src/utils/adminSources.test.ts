@@ -101,6 +101,7 @@ test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pendi
   const parsed = parseAdminCandidateImport(JSON.stringify({items: [{
     id: 'manifest-only',
     title: 'Concert rehearsal',
+    category: 'music',
     manifest_url: 'https://example.com/rehearsal.m3u8',
   }]}), 'partner.json');
 
@@ -151,4 +152,15 @@ test('probeDirectStreamUrl sends verified URLs to the Worker and blocks HTML sou
   const unavailable = await probeDirectStreamUrl('https://example.com/doc.m3u8', {fetchImpl: offline});
   assert.equal(unavailable.valid, false);
   assert.equal(unavailable.error, 'probe_unavailable');
+});
+
+test('parseAdminCandidateImport rejects unknown categories instead of silently defaulting to cinema', () => {
+  const parsed = parseAdminCandidateImport(JSON.stringify({items: [{
+    id: 'unknown-category',
+    title: 'Unclassified source',
+    category: 'miscellaneous',
+    playback_url: 'https://example.com/unclassified.mp4',
+  }]}), 'partner.json');
+  assert.equal(parsed.records.length, 0);
+  assert.equal(parsed.invalidCount, 1);
 });

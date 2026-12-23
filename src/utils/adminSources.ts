@@ -339,6 +339,13 @@ export function parseAdminCandidateImport(
       return;
     }
 
+    const rawCategory = typeof obj.category === 'string' ? obj.category.trim().toLowerCase() : '';
+    const knownCategory = ['cinema', 'documentary', 'music', 'sports', 'culture'].includes(rawCategory) ||
+      ['doc', 'tài liệu', 'music', 'âm nhạc', 'sport', 'thể thao', 'culture', 'văn hóa'].some((term) => rawCategory.includes(term));
+    if (!knownCategory) {
+      invalidCount += 1;
+      return;
+    }
     const category = normalizeCategory(obj.category);
     const idRaw = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `import-${Date.now()}-${idx}`;
     const resolution: StreamQuality =
