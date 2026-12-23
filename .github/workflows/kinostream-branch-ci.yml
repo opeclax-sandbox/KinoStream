@@ -34,6 +34,10 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --legacy-peer-deps
 
+      - name: Install Playwright test runner
+        run: npm install --no-save --package-lock=false @playwright/test
+
+
       - name: Run unit and Preview tests
         run: npm run test:worker
 
@@ -42,9 +46,6 @@ jobs:
 
       - name: Build application
         run: npm run build
-
-      - name: Install Playwright test runner
-        run: npm install --no-save --package-lock=false @playwright/test
 
       - name: Install Chromium for mobile E2E
         run: npx playwright install --with-deps chromium
