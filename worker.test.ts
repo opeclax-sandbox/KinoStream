@@ -522,7 +522,7 @@ test('public catalog and playback expose only admin-approved IDs without shippin
     if (url.pathname === '/api/admin/video-sources') {
       assert.equal(url.searchParams.get('status'), 'approved');
       assert.equal(headers.get('authorization'), 'Bearer ' + env.ADMIN_TOKEN);
-      return Response.json({items: [{id: 'source-1', status: 'approved'}]});
+      return Response.json({items: [{id: 'source-1', status: 'approved', thumbnail_url: 'https://cdn.example.test/source-1-cover.jpg'}]});
     }
     if (url.pathname === '/api/video-sources/source-1/playback') {
       assert.equal(headers.get('authorization'), null);
@@ -536,7 +536,7 @@ test('public catalog and playback expose only admin-approved IDs without shippin
   assert.equal(catalog.status, 200);
   assert.equal(catalog.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await catalog.json(), {
-    items: [{id: 'source-1', title: 'Approved video', moderation_status: 'approved'}],
+    items: [{id: 'source-1', title: 'Approved video', thumbnail_url: 'https://cdn.example.test/source-1-cover.jpg', moderation_status: 'approved'}],
     path: '/api/video-catalog',
   });
 
