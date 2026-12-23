@@ -364,7 +364,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
     const catalog=await loadApprovedCatalog(env);
     if(!catalog)return json({error:"catalog_upstream_not_configured"},503);
     if(isCatalog){
-      return json({...catalog.payload,items:catalog.items},200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
+      return json({...catalog.payload,items:catalog.items,...(typeof catalog.payload.total==="number"?{total:catalog.items.length}:{})},200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
     }
     let id:string;
     try{id=decodeURIComponent(playbackMatch![1]);}catch{return json({error:"invalid_id"},400);}
