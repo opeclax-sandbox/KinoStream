@@ -260,7 +260,7 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   if(sources.some((source)=>liveFields.some((key)=>{
     const value=source[key];
     if(typeof value!=="string")return false;
-    const normalized=value.trim().toLowerCase().replace(/[\\s-]+/g,"_");
+    const normalized=value.trim().toLowerCase().replace(/[\s-]+/g,"_");
     return liveMarkers.has(normalized)||normalized.includes("telegram_live");
   })))return false;
   const rightsStatus=String(item.rights_status??metadata.rights_status??"").toLowerCase();
