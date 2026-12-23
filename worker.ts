@@ -215,6 +215,13 @@ async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>
   const rows=await env.DB.prepare("SELECT tier,status,starts_at,ends_at FROM memberships WHERE user_id=? ORDER BY created_at DESC LIMIT 10").bind(user.id).all();
   return json({items:rows.results,purchasesEnabled:false});
 }
+function isSafePlaybackUrl(value:unknown):value is string{
+  if(typeof value!=="string"||!value.trim())return false;
+  try{
+    const url=new URL(value.trim());
+    return url.protocol==="https:"&&Boolean(url.hostname)&&!url.username&&!url.password;
+  }catch{return false;}
+}
 function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
   if(status!=="approved")return false;
@@ -301,7 +308,8 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{method:"GET",redirect:"error",headers});
       if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return json({error:"playback_unavailable"},upstream.status===404?404:502);}
       const payload=await upstream.json() as Record<string,unknown>;
-      if(typeof payload.stream_url!=="string"||!/^https:\/\//i.test(payload.stream_url))return json({error:"playback_unavailable"},502);
+      if(!isSafePlaybackUrl(payload.stream_url))return json({error:"playback_unavailable"},502);
+      payload.stream_url=payload.stream_url.trim();
       return json(payload,200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
     }
     const sourceRows:Array<Record<string,unknown>>=[];
