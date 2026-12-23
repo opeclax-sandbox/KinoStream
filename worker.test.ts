@@ -513,8 +513,8 @@ test('public catalog includes pending and approved metadata while playback stays
     if (url.pathname === '/api/admin/video-sources') {
       assert.equal(new Headers(options.headers).get('authorization'), 'Bearer ' + env.ADMIN_TOKEN);
       return Response.json({items: [
-        {id: 'approved-1', title: 'Approved video', status: 'approved', playback_url: 'https://private.example.test/secret'},
-        {id: 'pending-1', title: 'Pending video', status: 'pending_review', playback_url: 'https://private.example.test/pending'},
+        {id: 'approved-1', title: 'Approved video', status: 'approved', playback_url: 'https://private.example.test/secret', metadata_json: JSON.stringify({poster_url: 'https://img.example.test/approved.jpg'})},
+        {id: 'pending-1', title: 'Pending video', status: 'pending_review', playback_url: 'https://private.example.test/pending', thumbnail: 'https://img.example.test/pending.jpg'},
         {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
       ]});
     }
@@ -529,8 +529,8 @@ test('public catalog includes pending and approved metadata while playback stays
   assert.equal(catalog.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await catalog.json(), {
     items: [
-      {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: null, status: 'approved', created_at: null},
-      {id: 'pending-1', title: 'Pending video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: null, status: 'pending', created_at: null},
+      {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
+      {id: 'pending-1', title: 'Pending video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected stream', thumbnail_url: 'https://img.example.test/pending.jpg', status: 'pending', created_at: null},
     ],
     total: 2,
   });
