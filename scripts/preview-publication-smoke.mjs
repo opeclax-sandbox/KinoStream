@@ -42,6 +42,12 @@ try {
   assert.ok(catalog.items.length > 0, 'Preview catalog should contain at least one approved item');
   const isApproved = item => String(item.moderation_status ?? item.moderationStatus ?? item.status ?? '').trim().toLowerCase() === 'approved';
   assert.ok(catalog.items.every(isApproved), 'Public catalog must contain approved items only');
+  console.log(JSON.stringify({catalogFieldAudit: catalog.items.map(item => ({
+    id: item.id,
+    fields: Object.keys(item).sort(),
+    coverFields: Object.fromEntries(['thumbnail_url', 'thumbnail', 'poster_url', 'poster', 'cover_url', 'cover', 'image_url', 'image', 'logo_url', 'artwork_url'].map(key => [key, Boolean(item[key])])),
+    metadataFields: item.metadata && typeof item.metadata === 'object' ? Object.keys(item.metadata).sort() : [],
+  }))}));
 
   const videoButton = page.locator('nav button').filter({hasText: /^Video$/}).first();
   assert.equal(await videoButton.count(), 1, 'Public navigation should contain one Video button');
