@@ -56,7 +56,7 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
             key={activeItem.id}
             src={resolveAppUrl(activeItem.thumbnail!)}
             alt={activeItem.title}
-            referrerPolicy="no-referrer"
+            referrerPolicy="strict-origin-when-cross-origin"
             onError={() => setFailedImages((prev) => ({...prev, [activeItem.id]: true}))}
             className="animate-modal-backdrop-in absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out"
           />
