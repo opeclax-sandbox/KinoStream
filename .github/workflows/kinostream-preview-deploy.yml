@@ -7,6 +7,7 @@ on:
       - feat/vitamin-live-stream-provider
       - fix/same-origin-api-routes
       - fix/hide-live-tiles-preview
+      - fix/home-all-videos-real-posters
   workflow_dispatch:
 
 permissions:
@@ -19,7 +20,7 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider' || github.ref == 'refs/heads/fix/same-origin-api-routes' || github.ref == 'refs/heads/fix/hide-live-tiles-preview'
+    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider' || github.ref == 'refs/heads/fix/same-origin-api-routes' || github.ref == 'refs/heads/fix/hide-live-tiles-preview' || github.ref == 'refs/heads/fix/home-all-videos-real-posters'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
