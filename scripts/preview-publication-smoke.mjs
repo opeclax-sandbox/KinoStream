@@ -8,11 +8,17 @@ const browser = await chromium.launch({headless: true});
 const page = await browser.newPage({viewport: {width: 390, height: 844}, deviceScaleFactor: 1});
 const pageErrors = [];
 const htmlApiResponses = [];
+const consoleErrors = [];
+page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
 page.on('pageerror', error => pageErrors.push({message: error.message, stack: error.stack}));
-page.on('response', response => {
+page.on('response', async response => {
   const contentType = response.headers()['content-type'] || '';
-  if (response.request().resourceType() === 'fetch' && contentType.includes('text/html')) {
-    htmlApiResponses.push({url: response.url(), status: response.status(), contentType});
+  const resourceType = response.request().resourceType();
+  if (['fetch', 'xhr', 'script'].includes(resourceType)) {
+    const body = await response.text().catch(() => '');
+    if (body.trimStart().startsWith('<')) {
+      htmlApiResponses.push({url: response.url(), status: response.status(), contentType, resourceType, bodyPreview: body.slice(0, 100)});
+    }
   }
 });
 try {
@@ -50,7 +56,7 @@ try {
     assert.equal(playback.status(), 200, 'Approved source playback must remain available');
   }
 
-  console.log(JSON.stringify({pageErrors, htmlApiResponses}));
+  console.log(JSON.stringify({pageErrors, htmlApiResponses, consoleErrors}));
   assert.deepEqual(pageErrors, [], 'Storefront must not emit uncaught browser errors');
   assert.deepEqual(htmlApiResponses, [], 'API fetches must not fall through to the SPA HTML response');
   await mkdir('artifacts', {recursive: true});
