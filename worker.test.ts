@@ -501,6 +501,47 @@ test('playback rejects malformed HTTPS URLs and URLs containing embedded credent
   }
 });
 
+test('playback accepts verified source lists without a primary URL and filters unsafe backups', async (t) => {
+  const env = fixtures(t);
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/api/admin/video-sources') return Response.json({items: [
+      {id: 'approved-1', title: 'Approved video', status: 'approved', ...verifiedCatalogEvidence},
+    ]});
+    return Response.json({sources: [
+      {url: 'https://backup.example.test/first.m3u8', type: 'application/vnd.apple.mpegurl', label: 'Backup 1'},
+      {url: 'http://unsafe.example.test/video.mp4', label: 'Insecure'},
+      {url: 'https://user:secret@unsafe.example.test/video.mp4', label: 'Credentials'},
+      {url: 'https://backup.example.test/first.m3u8', label: 'Duplicate'},
+      {url: 'https://backup.example.test/second.mp4', label: 'Backup 2'},
+      {url: 'not-a-url'},
+    ]});
+  });
+  const response = await worker.fetch(new Request(origin + '/api/video-sources/approved-1/playback'), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {sources: [
+    {url: 'https://backup.example.test/first.m3u8', type: 'application/vnd.apple.mpegurl', label: 'Backup 1'},
+    {url: 'https://backup.example.test/second.mp4', label: 'Backup 2'},
+  ]});
+});
+
+test('playback rejects a response with no safe primary or backup source', async (t) => {
+  const env = fixtures(t);
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/api/admin/video-sources') return Response.json({items: [
+      {id: 'approved-1', title: 'Approved video', status: 'approved', ...verifiedCatalogEvidence},
+    ]});
+    return Response.json({stream_url: 'javascript:alert(1)', sources: [
+      {url: 'http://unsafe.example.test/video.mp4'},
+      {url: 'https://user:secret@unsafe.example.test/video.mp4'},
+    ]});
+  });
+  const response = await worker.fetch(new Request(origin + '/api/video-sources/approved-1/playback'), env);
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), {error: 'playback_unavailable'});
+});
+
 test('playback refuses a source that is not in the verified public VOD catalog', async (t) => {
   const env = fixtures(t);
   let playbackCalls = 0;
