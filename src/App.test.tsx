@@ -25,7 +25,7 @@ function mockBrowserStorage(t: TestContext, getItem: Storage['getItem']) {
   });
 }
 
-test('the storefront renders exactly one Analytics instance on initial load', async (t) => {
+test('the Cloudflare storefront does not mount Vercel Analytics', async (t) => {
   const analytics = mockAnalytics(t);
 
   const {default: App} = await import('./App');
@@ -41,7 +41,7 @@ test('the storefront renders exactly one Analytics instance on initial load', as
   }
   assert.doesNotMatch(navigation, /Trực tiếp|Telegram Live|Creator đang phát/);
   assert.match(html, /Video mới cập nhật/);
-  assert.equal(analytics.callCount(), 1);
+  assert.equal(analytics.callCount(), 0);
 });
 
 test('the admin page renders Analytics before the API queue loads', async (t) => {
