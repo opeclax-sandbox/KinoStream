@@ -64,10 +64,10 @@ test('parseCompliantJsonCatalog imports approved SFW items and skips unapproved 
   assert.equal(result.skippedInvalid, 1);
 });
 
-test('parseCompliantJsonCatalog parses SAMPLE_COMPLIANT_JSON_CATALOG cleanly', () => {
+test('parseCompliantJsonCatalog keeps the sample catalog pending until real evidence is verified', () => {
   const result = parseCompliantJsonCatalog(JSON.stringify(SAMPLE_COMPLIANT_JSON_CATALOG));
-  assert.equal(result.items.length, 2);
-  assert.equal(result.skippedUnapproved, 0);
+  assert.equal(result.items.length, 0);
+  assert.equal(result.skippedUnapproved, 2);
   assert.equal(result.skippedUnsafe, 0);
   assert.equal(result.skippedInvalid, 0);
 });
