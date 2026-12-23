@@ -6,6 +6,8 @@ import {
   ClipboardPaste,
   Clock,
   Compass,
+  House,
+  Clapperboard,
   FolderOpen,
   QrCode,
   Radio,
@@ -39,7 +41,7 @@ import {
 } from './utils/m3uParser';
 import {resolveAppUrl} from './utils/assetUrl';
 
-type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved' | 'creators' | 'profile';
+type NavTab = 'home' | 'videos' | 'discover' | 'live' | 'player' | 'categories' | 'saved' | 'creators' | 'profile';
 
 type PublicCreator = {id:string;handle:string;display_name:string;bio:string;avatar_url:string|null;verified_at:string|null;is_live:number};
 type PublicLiveRoom = {id:string;title:string;description:string;aspect_ratio:string;started_at:string|null;playback_url:string;creator_handle:string;creator_name:string;avatar_url:string|null};
@@ -83,7 +85,7 @@ function channelToMediaItem(ch: M3uChannel): MediaItem {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('discover');
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [ageAllowed, setAgeAllowed] = useState(() => { try { return window.localStorage.getItem('vitamin_age_gate_v1') === 'accepted'; } catch { return false; } });
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const ageCheckboxRef = useRef<HTMLInputElement>(null);
@@ -525,7 +527,7 @@ export default function App() {
   };
 
   const handleClosePlayer = () => {
-    handleSelectNavTab('discover');
+    handleSelectNavTab('videos');
   };
 
   const handleToggleSave = (id: string) => {
@@ -535,8 +537,9 @@ export default function App() {
   const handleSelectNavTab = (tab: NavTab) => {
     cancelPlaybackRequest();
     setActiveTab(tab);
-    if (tab === 'discover') {
+    if (tab === 'home' || tab === 'videos' || tab === 'discover') {
       setCategory('all');
+      if (tab === 'home' || tab === 'discover') setQuery('');
     }
   };
 
@@ -552,7 +555,7 @@ export default function App() {
               href="#main-content"
               onClick={(e) => {
                 e.preventDefault();
-                handleSelectNavTab('discover');
+                handleSelectNavTab('home');
                 setQuery('');
               }}
               className="inline-flex items-center gap-2 font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0"
@@ -585,7 +588,7 @@ export default function App() {
 
         <main id="main-content" className="px-4 pt-4">
           <div
-            key={activeTab === 'discover' ? `discover-${category}` : activeTab}
+            key={activeTab === 'videos' ? `videos-${category}-${query}` : activeTab}
             className={activeTab === 'player' ? 'space-y-4' : 'space-y-4 animate-tab-enter'}
           >
             {activeTab === 'player' ? (
@@ -923,6 +926,51 @@ export default function App() {
 
                 {publicCreators.filter((creator)=>`${creator.display_name} ${creator.handle} ${creator.bio}`.toLowerCase().includes(creatorQuery.trim().toLowerCase())).length===0 ? <p className="border border-white/15 p-4 text-sm text-zinc-400">Chưa có Creator đã xác minh phù hợp.</p> : publicCreators.filter((creator)=>`${creator.display_name} ${creator.handle} ${creator.bio}`.toLowerCase().includes(creatorQuery.trim().toLowerCase())).map((creator)=><article key={creator.id} className="border border-white/15 p-4"><div className="flex items-center gap-3">{creator.avatar_url ? <img src={creator.avatar_url} alt="" className="h-12 w-12 border border-white/20 object-cover"/> : <div className="flex h-12 w-12 items-center justify-center border border-white/20 text-lg font-semibold">{creator.display_name.slice(0,1).toUpperCase()}</div>}<div className="min-w-0 flex-1"><h2 className="truncate font-semibold text-white">{creator.display_name}</h2><p className="text-xs text-zinc-400">@{creator.handle}</p></div><span className={`border px-2 py-1 text-[10px] ${creator.is_live ? 'border-rose-400/40 text-rose-200' : 'border-white/15 text-zinc-400'}`}>{creator.is_live ? 'ĐANG LIVE' : 'OFFLINE'}</span></div><p className="mt-3 text-xs leading-5 text-zinc-400">{creator.bio || 'Creator VITAMIN.LIVE'}</p></article>)}
               </section>
+            ) : activeTab === 'home' ? (
+              <section aria-label="Trang chủ video" className="space-y-5">
+                <div className="space-y-1">
+                  <p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">VITAMIN.LIVE</p>
+                  <h1 className="font-display text-2xl font-bold tracking-tight text-white">Trang chủ</h1>
+                  <p className="text-sm text-zinc-400">Video nổi bật và nội dung mới được duyệt.</p>
+                </div>
+                <HeroCarousel items={featuredItems} savedIds={savedIds} onPlay={handleOpenMedia} onToggleSave={handleToggleSave} />
+                {recentItems.length > 0 && (
+                  <section aria-label="Đã xem gần đây" className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-300">Đã xem gần đây</h2>
+                      <button type="button" onClick={() => setRecentIds([])} className="text-xs text-zinc-400 hover:text-white">Xóa</button>
+                    </div>
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      {recentItems.map((recent) => (
+                        <button key={recent.id} type="button" onClick={() => handleOpenMedia(recent)} className="vercel-card inline-flex min-h-[38px] items-center gap-2 border border-white/[0.14] px-3 py-1.5 text-xs text-zinc-200 whitespace-nowrap shrink-0">
+                          <span className="h-1.5 w-1.5 bg-white" aria-hidden="true" />
+                          <span className="max-w-[150px] truncate">{recent.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                <section aria-label="Video mới cập nhật" className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div><p className="font-mono text-[10px] tracking-[0.16em] text-zinc-500">LATEST VIDEOS</p><h2 className="font-display text-lg font-semibold text-white">Video mới cập nhật</h2></div>
+                    <button type="button" onClick={() => handleSelectNavTab('videos')} className="min-h-[38px] border border-white/20 px-3 text-xs font-semibold text-white">Tất cả video</button>
+                  </div>
+                  {featuredItems.length === 0 ? (
+                    <div className="border border-white/15 p-5 text-sm text-zinc-400">Video đã được duyệt sẽ xuất hiện tại đây.</div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3">
+                      {featuredItems.slice(0, 4).map((item) => <MediaCard key={item.id} item={item} isSaved={savedIds.includes(item.id)} onPlay={handleOpenMedia} onToggleSave={handleToggleSave} />)}
+                    </div>
+                  )}
+                </section>
+                <button type="button" onClick={() => handleSelectNavTab('discover')} className="min-h-[44px] w-full border border-white/20 px-4 text-sm font-semibold text-white">Khám phá danh mục video</button>
+              </section>
+            ) : activeTab === 'discover' ? (
+              <section aria-label="Khám phá video" className="space-y-4">
+                <div className="space-y-1"><p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">DISCOVER</p><h1 className="font-display text-2xl font-bold text-white">Khám phá video</h1><p className="text-sm text-zinc-400">Chọn danh mục, thư viện hoặc bộ sưu tập để xem video.</p></div>
+                <DiscoveryCategoryHub onSelect={(term) => { setCategory('all'); setQuery(term); setActiveTab('videos'); }} />
+                <button type="button" onClick={() => handleSelectNavTab('videos')} className="min-h-[44px] w-full border border-white/20 px-4 text-sm font-semibold text-white">Mở toàn bộ video</button>
+              </section>
             ) : activeTab === 'profile' ? (
               <section className="space-y-4">
                 <div><p className="text-[10px] font-semibold tracking-[0.2em] text-violet-200">ACCOUNT</p><h1 className="mt-1 font-display text-2xl font-bold text-white">Hồ sơ</h1><p className="mt-1 text-sm text-zinc-400">{account === null ? 'Khách · chưa đăng nhập' : account === 'loading' ? 'Đang tải tài khoản…' : account === 'error' ? 'Không thể tải tài khoản.' : account.displayName || account.email}</p></div>
@@ -934,16 +982,7 @@ export default function App() {
               </section>
             ) : (
               <>
-                {activeTab === 'discover' && !query && category === 'all' && (
-                  <HeroCarousel
-                    items={featuredItems}
-                    savedIds={savedIds}
-                    onPlay={handleOpenMedia}
-                    onToggleSave={handleToggleSave}
-                  />
-                )}
-
-                {activeTab === 'discover' && !query && category === 'all' && recentItems.length > 0 && (
+                {activeTab === 'videos' && recentItems.length > 0 && (
                   <section aria-label="Đã xem gần đây" className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-zinc-300">
@@ -1074,15 +1113,7 @@ export default function App() {
                     </div>
                   )}
 
-                  {(activeTab === 'discover' || activeTab === 'categories') && (
-                    <DiscoveryCategoryHub
-                      onSelect={(term) => {
-                        setCategory('all');
-                        setQuery(term);
-                        setActiveTab('discover');
-                      }}
-                    />
-                  )}
+                  {activeTab === 'categories' && <DiscoveryCategoryHub onSelect={(term) => { setCategory('all'); setQuery(term); setActiveTab('videos'); }} />}
                 </section>
 
                 {/* 2-Column 6:9 Portrait Grid */}
@@ -1093,7 +1124,7 @@ export default function App() {
                         ? 'Danh sách đã lưu'
                         : activeTab === 'categories'
                           ? 'Chủ đề tuyển chọn'
-                          : 'Tuyển chọn'}
+                          : 'Video'}
                     </h2>
                     <span className="font-mono text-xs text-zinc-400 tabular-nums">
                       {visibleVodItems.length + savedLiveChannels.length} mục
@@ -1156,31 +1187,29 @@ export default function App() {
           aria-label="Thanh điều hướng di động"
           className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
         >
-          <div className="grid h-14 grid-cols-6 items-center">
+          <div className="flex h-14 items-center justify-between overflow-x-auto">
             <button
               type="button"
               ref={homeButtonRef}
-              onClick={() => handleSelectNavTab('discover')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'discover' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
+              onClick={() => handleSelectNavTab('home')}
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'home' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
             >
               <span
                 aria-hidden="true"
                 className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'discover' ? 'scale-x-100' : 'scale-x-0'
+                  activeTab === 'home' ? 'scale-x-100' : 'scale-x-0'
                 }`}
               />
-              <Compass className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Khám phá</span>
+              <House className="h-4 w-4" />
+              <span className="text-[10px] font-medium whitespace-nowrap">Trang chủ</span>
             </button>
+            <button type="button" onClick={() => handleSelectNavTab('videos')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'videos' ? 'text-white' : 'text-zinc-500'}`}><span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'videos' ? 'scale-x-100' : 'scale-x-0'}`} /><Clapperboard className="h-4 w-4" /><span className="text-[10px] font-medium whitespace-nowrap">Video</span></button>
+            <button type="button" onClick={() => handleSelectNavTab('discover')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'discover' ? 'text-white' : 'text-zinc-500'}`}><span aria-hidden="true" className={`absolute top-0 h-[2px] w-7 bg-white ${activeTab === 'discover' ? 'scale-x-100' : 'scale-x-0'}`} /><Compass className="h-4 w-4" /><span className="text-[10px] font-medium whitespace-nowrap">Khám phá</span></button>
 
             <button
               type="button"
               onClick={() => handleSelectNavTab('live')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'live' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'live' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
             >
               <span
                 aria-hidden="true"
@@ -1194,18 +1223,8 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => handleSelectNavTab('player')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'player' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
-            >
-              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-white transition-transform duration-200 ${activeTab === 'player' ? 'scale-x-100' : 'scale-x-0'}`} />
-              <Play className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Phát</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => handleSelectNavTab('creators')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
                 activeTab === 'creators' ? 'text-violet-200' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
@@ -1222,7 +1241,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleSelectNavTab('saved')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
+              className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
                 activeTab === 'saved' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
@@ -1235,7 +1254,7 @@ export default function App() {
               <Bookmark className="h-4 w-4" />
               <span className="text-[11px] font-medium whitespace-nowrap">Đã lưu</span>
             </button>
-            <button type="button" onClick={() => handleSelectNavTab('profile')} className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 ${activeTab === 'profile' ? 'text-violet-200' : 'text-zinc-500'}`}>
+            <button type="button" onClick={() => handleSelectNavTab('profile')} className={`relative min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 ${activeTab === 'profile' ? 'text-violet-200' : 'text-zinc-500'}`}>
               <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-violet-300 ${activeTab === 'profile' ? 'scale-x-100' : 'scale-x-0'}`} />
               <ShieldCheck className="h-4 w-4" /><span className="text-[11px] font-medium">Hồ sơ</span>
             </button>
