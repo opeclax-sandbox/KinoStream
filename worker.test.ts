@@ -596,14 +596,18 @@ test('admin session gates the original source operations and keeps the upstream 
   for (const [suffix, method, body] of [
     ['', 'GET', undefined],
     ['/import', 'POST', '{"records":[]}'],
-    ['/source-1/rights', 'PATCH', '{"distribution_rights_verified":true}'],
-    ['/source-1/review', 'PATCH', '{"action":"approve"}'],
   ] as const) {
     const response = await request(adminPath + suffix, {method, headers, body});
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {items: [], path: adminPath + suffix});
     assert.equal(upstream.mock.calls.at(-1)?.arguments[1]?.body, body);
   }
+  assert.equal((await request(adminPath + '/source-1/rights', {
+    method: 'PATCH', headers, body: JSON.stringify({distribution_rights_verified: true}),
+  })).status, 400);
+  assert.equal((await request(adminPath + '/source-1/review', {
+    method: 'PATCH', headers, body: JSON.stringify({action: 'approve'}),
+  })).status, 400);
   const logout = await request('/api/session/logout', {method: 'POST', headers});
   assert.match(logout.headers.get('set-cookie') ?? '', /Max-Age=0/);
 });
@@ -891,8 +895,9 @@ test('admin source validation rejects HTML pages before import while keeping upl
       {external_id: 'cf-uid', title: 'Uploaded', stream_url: 'https://upload.example.test/cf-uid/manifest/video.m3u8', status: 'approved', publication_status: 'published'},
     ]}),
   });
-  assert.equal(uploaded.status, 200);
-  assert.equal(upstreamCalls, 2);
+  assert.equal(uploaded.status, 409);
+  assert.equal((await uploaded.json()).error, 'evidence_verification_required');
+  assert.equal(upstreamCalls, 1);
 });
 
 test('Live inputs support HLS, reuse the winning room, and disable ingest before ending', async (t) => {
@@ -984,4 +989,105 @@ test('inactive accounts consume the OTP without getting a wallet or session', as
   }
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM wallet_accounts').get()?.count,0);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM user_sessions').get()?.count,0);
+});
+
+test('admin proxy refuses browser-asserted evidence and approval without server verification', async (t) => {
+  const env = fixtures(t);
+  const token = await issueSession(env);
+  const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
+  const request = (path: string, body: unknown) => worker.fetch(new Request(origin + path, {
+    method: 'PATCH', headers, body: JSON.stringify(body),
+  }), env);
+
+  const rights = await request(adminPath + '/source-1/rights', {
+    distribution_rights_verified: true,
+    age_verified: true,
+    consent_verified: true,
+    distribution_evidence_ref: 'fake:license',
+    age_evidence_ref: 'fake:age',
+    consent_evidence_ref: 'fake:consent',
+    valid_until: '2099-12-31T23:59:59.000Z',
+  });
+  assert.equal(rights.status, 503);
+  assert.equal((await rights.json()).error, 'evidence_verifier_not_configured');
+
+  const review = await request(adminPath + '/source-1/review', {
+    action: 'approve',
+    reason: 'Evidence refs supplied by browser',
+  });
+  assert.equal(review.status, 400);
+  assert.equal((await review.json()).error, 'evidence_references_required');
+});
+
+test('admin approval requires a positive server evidence attestation', async (t) => {
+  const env = {
+    ...fixtures(t),
+    EVIDENCE_VERIFIER_URL: 'https://evidence.example.test/verify',
+    EVIDENCE_VERIFIER_TOKEN: 'fixture-evidence-verifier-token',
+  };
+  const token = await issueSession(env);
+  const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
+  const calls: Array<{url: string; body: Record<string, unknown>; authorization: string | null}> = [];
+  t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, init?: RequestInit) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    calls.push({url, body, authorization: new Headers(init?.headers).get('authorization')});
+    if (url === env.EVIDENCE_VERIFIER_URL) {
+      return Response.json({
+        verified: true,
+        attestation_id: 'attestation-verified-001',
+        expires_at: '2099-12-31T23:59:59.000Z',
+        checks: {distribution_rights: 'verified', age: 'verified', consent: 'verified'},
+      });
+    }
+    return Response.json({saved: true});
+  });
+  const evidence = {
+    distribution_evidence_ref: 'vault:license-123',
+    age_evidence_ref: 'vault:age-check-456',
+    consent_evidence_ref: 'vault:consent-789',
+  };
+  const rights = await worker.fetch(new Request(origin + adminPath + '/source-1/rights', {
+    method: 'PATCH', headers, body: JSON.stringify(evidence),
+  }), env);
+  assert.equal(rights.status, 200);
+  const rightsBody = calls.find((call) => call.url === env.AI_BOT_API_BASE + adminPath + '/source-1/rights')?.body;
+  assert.equal(rightsBody?.distribution_rights_verified, true);
+  assert.equal(rightsBody?.age_verified, true);
+  assert.equal(rightsBody?.consent_verified, true);
+  assert.equal(rightsBody?.verification_attestation_id, 'attestation-verified-001');
+
+  const review = await worker.fetch(new Request(origin + adminPath + '/source-1/review', {
+    method: 'PATCH', headers, body: JSON.stringify({...evidence, action: 'approve'}),
+  }), env);
+  assert.equal(review.status, 200);
+  const reviewBody = calls.find((call) => call.url === env.AI_BOT_API_BASE + adminPath + '/source-1/review')?.body;
+  assert.equal(reviewBody?.action, 'approve');
+  assert.equal(reviewBody?.verification_attestation_id, 'attestation-verified-001');
+  assert.ok(calls.filter((call) => call.url === env.EVIDENCE_VERIFIER_URL)
+    .every((call) => call.authorization === 'Bearer ' + env.EVIDENCE_VERIFIER_TOKEN));
+});
+
+test('admin import blocks child-safety signals before calling the catalog upstream', async (t) => {
+  const env = fixtures(t);
+  const token = await issueSession(env);
+  const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
+  let upstreamCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    upstreamCalls += 1;
+    return Response.json({source_ids: ['should-not-be-created']});
+  });
+  const response = await worker.fetch(new Request(origin + adminPath + '/import', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({provider: 'kinostream', records: [{
+      external_id: 'unsafe-candidate',
+      title: 'Minor sexual exploitation allegation',
+      category: 'documentary',
+      stream_url: 'https://media.example.test/item.m3u8',
+    }]}),
+  }), env);
+  assert.equal(response.status, 422);
+  assert.equal((await response.json()).moderation_status, 'BLOCKED_18+');
+  assert.equal(upstreamCalls, 0);
 });

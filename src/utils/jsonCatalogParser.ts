@@ -26,6 +26,16 @@ const CATEGORY_LABELS: Record<Exclude<MediaCategory, 'all'>, string> = {
 const BLOCKED_TERMS_PATTERN =
   /(\bporn\b|\bxxx\b|\bnsfw\b|\bhentai\b|\bincest\b|\brape\b|迷奸|强奸|乱伦|色情|成人片|无码|偷拍|中出)/i;
 
+const MINOR_CONTEXT_PATTERN = /\b(minor|underage|child|children|teen|teenager|adolescent)\b|trẻ\s*em|thiếu\s*niên|vị\s*thành\s*niên|chưa\s*đủ\s*tuổi/i;
+const SEXUAL_CONTEXT_PATTERN = /\b(sexual|sex|nude|nudity|porn|erotic|explicit|exploitation|abuse)\b|khiêu\s*dâm|tình\s*dục|khỏa\s*thân|gợi\s*dục|xâm\s*hại|bóc\s*lột/i;
+
+function hasChildSexualSafetySignal(entry: Record<string, unknown>, text: string): boolean {
+  const moderation = String(entry.moderation_status ?? entry.safety_classification ?? '').toUpperCase();
+  if (moderation === 'BLOCKED_18+' || moderation === 'CHILD_SEXUAL_EXPLOITATION') return true;
+  if (entry.minor_involved === true && (entry.sexual_content === true || entry.explicit_content === true)) return true;
+  return MINOR_CONTEXT_PATTERN.test(text) && SEXUAL_CONTEXT_PATTERN.test(text);
+}
+
 function normalizeCategory(raw: unknown): Exclude<MediaCategory, 'all'> {
   if (typeof raw === 'string') {
     const lower = raw.trim().toLowerCase();
@@ -53,17 +63,43 @@ function normalizeResolution(raw: unknown): StreamQuality {
 
 export function isCompliantCatalogEntry(entry: Record<string, unknown>): {
   ok: boolean;
-  reason?: 'unapproved' | 'unsafe';
+  reason?: 'unapproved' | 'unsafe' | 'needs_review' | 'blocked_18_plus';
 } {
   const rights = typeof entry.rights_status === 'string' ? entry.rights_status.trim().toLowerCase() : '';
   const pub =
     typeof entry.publication_status === 'string' ? entry.publication_status.trim().toLowerCase() : '';
 
-  if (rights && rights !== 'approved' && rights !== 'cleared' && rights !== 'licensed') {
+  // Missing or ambiguous approval metadata is not proof of permission to publish.
+  if (!['approved', 'cleared', 'licensed'].includes(rights)) {
     return {ok: false, reason: 'unapproved'};
   }
-  if (pub && pub !== 'published' && pub !== 'public' && pub !== 'active') {
+  if (!['published', 'public', 'active'].includes(pub)) {
     return {ok: false, reason: 'unapproved'};
+  }
+  const category = typeof entry.category === 'string' ? entry.category.trim().toLowerCase() : '';
+  if (!VALID_CATEGORIES.has(category as Exclude<MediaCategory, 'all'>)) {
+    return {ok: false, reason: 'needs_review'};
+  }
+  const evidenceRefs = [
+    entry.distribution_evidence_ref,
+    entry.age_evidence_ref,
+    entry.consent_evidence_ref,
+  ];
+  const evidenceFlags = [
+    entry.distribution_rights_verified,
+    entry.age_verified,
+    entry.consent_verified,
+  ];
+  const validUntil = typeof entry.valid_until === 'string' ? Date.parse(entry.valid_until) : NaN;
+  if (
+    evidenceFlags.some((flag) => flag !== true) ||
+    evidenceRefs.some((ref) => typeof ref !== 'string' || !ref.trim()) ||
+    entry.verification_method !== 'server_evidence_verifier' ||
+    typeof entry.verification_attestation_id !== 'string' || !entry.verification_attestation_id.trim() ||
+    !Number.isFinite(validUntil) ||
+    validUntil <= Date.now()
+  ) {
+    return {ok: false, reason: 'needs_review'};
   }
 
   const textForSafety = [
@@ -77,6 +113,9 @@ export function isCompliantCatalogEntry(entry: Record<string, unknown>): {
     .filter((v): v is string => typeof v === 'string')
     .join(' ');
 
+  if (hasChildSexualSafetySignal(entry, textForSafety)) {
+    return {ok: false, reason: 'blocked_18_plus'};
+  }
   if (BLOCKED_TERMS_PATTERN.test(textForSafety)) {
     return {ok: false, reason: 'unsafe'};
   }
@@ -130,7 +169,7 @@ export function parseCompliantJsonCatalog(rawText: string): JsonImportResult {
 
     const compliance = isCompliantCatalogEntry(entry);
     if (!compliance.ok) {
-      if (compliance.reason === 'unsafe') {
+      if (compliance.reason === 'unsafe' || compliance.reason === 'blocked_18_plus') {
         skippedUnsafe += 1;
       } else {
         skippedUnapproved += 1;
@@ -212,8 +251,8 @@ export function parseCompliantJsonCatalog(rawText: string): JsonImportResult {
   };
 }
 
-export const SAMPLE_COMPLIANT_JSON_CATALOG = {
-  catalog: 'KinoStream Safe Catalog Sample',
+export const SAMPLE_PENDING_REVIEW_JSON_CATALOG = {
+  catalog: 'KinoStream Pending Review Sample',
   items: [
     {
       id: 'sample-sunset-harbor',
@@ -226,8 +265,8 @@ export const SAMPLE_COMPLIANT_JSON_CATALOG = {
       year: 2026,
       resolution: '1080p',
       director: 'Minh Nhật',
-      rights_status: 'approved',
-      publication_status: 'published',
+      rights_status: 'pending_review',
+      publication_status: 'pending_review',
       playback_url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
       thumbnail: null,
     },
@@ -242,8 +281,8 @@ export const SAMPLE_COMPLIANT_JSON_CATALOG = {
       year: 2026,
       resolution: '1080p',
       director: 'Thu Hà',
-      rights_status: 'approved',
-      publication_status: 'published',
+      rights_status: 'pending_review',
+      publication_status: 'pending_review',
       playback_url: null,
       thumbnail: null,
     },
