@@ -47,7 +47,9 @@ async function verifyEvidence(
 ): Promise<{attestation?: EvidenceAttestation; response?: Response}> {
   const verifierUrl = (env as PagesContext['env'] & {EVIDENCE_VERIFIER_URL?: string}).EVIDENCE_VERIFIER_URL;
   const verifierToken = (env as PagesContext['env'] & {EVIDENCE_VERIFIER_TOKEN?: string}).EVIDENCE_VERIFIER_TOKEN;
-  if (!verifierUrl || !/^https:\\/\\//i.test(verifierUrl) || !verifierToken) {
+  let parsedVerifierUrl: URL | null = null;
+  try { if (verifierUrl) parsedVerifierUrl = new URL(verifierUrl); } catch { /* invalid verifier URL */ }
+  if (!parsedVerifierUrl || parsedVerifierUrl.protocol !== 'https:' || !verifierToken) {
     return {response: json({
       error: 'evidence_verifier_not_configured',
       message: 'Chưa cấu hình dịch vụ xác minh bằng chứng phía máy chủ. Bản ghi tiếp tục ở trạng thái chờ duyệt.',
