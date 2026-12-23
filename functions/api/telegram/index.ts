@@ -51,6 +51,7 @@ async function verifyConnectorRequest(context:Context):Promise<boolean>{
 }
 export async function onRequestGet(context:Context):Promise<Response>{
   const path=new URL(context.request.url).pathname;
+  if(path==="/api/telegram/live"||path==="/api/public/telegram/live")return json({error:"not_found"},404);
   if(path==="/api/telegram/connector/sources"||path==="/api/telegram/connector/outputs"){
     if(!(await verifyConnectorRequest(context)))return json({error:"invalid_connector_signature"},401);
     try{
@@ -114,6 +115,7 @@ export async function onRequestPost(context:Context):Promise<Response>{
 export async function onRequestPatch(context:Context):Promise<Response>{
   const denied=await admin(context,true);if(denied)return denied;
   const path=new URL(context.request.url).pathname;
+  if(path.startsWith("/api/telegram/live/"))return json({error:"not_found"},404);
   let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
   const sourceMatch=path.match(/^\/api\/telegram\/sources\/([^/]+)$/);
   const reviewMatch=path.match(/^\/api\/telegram\/media\/([^/]+)\/review$/);
@@ -176,7 +178,7 @@ async function ingestWebhook(context:Context):Promise<Response>{
   if(!eventId||!sourceId||!eventType)return json({error:"invalid_event"},400);
   const source=await context.env.DB.prepare("SELECT id,enabled,ingest_mode FROM telegram_sources WHERE id=? AND status!='revoked' LIMIT 1").bind(sourceId).first<{id:string;enabled:number;ingest_mode:string}>();
   if(!source||!source.enabled)return json({error:"source_not_enabled"},403);
-  const supported=["source.heartbeat","source.error","media.discovered","media.ready","live.started","live.updated","live.ended"];
+  const supported=["source.heartbeat","source.error","media.discovered","media.ready"];
   if(!supported.includes(eventType))return json({error:"unsupported_event_type"},400);
   if(eventType==="media.discovered"||eventType==="media.ready"){
     if(!text(body.telegramMessageRef,180)||!text(body.title,240))return json({error:"invalid_media"},400);
