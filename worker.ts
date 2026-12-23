@@ -334,38 +334,50 @@ async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>
 // Public catalog and per-source playback live on the HGXXX admin API. Proxy them
 // through this Worker so the browser only ever talks to one origin and no
 // workers.dev hostname is baked into the bundle.
+function isApprovedPublicSource(item:unknown):boolean{
+  if(!item||typeof item!=="object")return false;
+  const record=item as Record<string,unknown>;
+  const raw=record.moderation_status??record.moderationStatus??record.status;
+  return typeof raw==="string"&&raw.trim().toLowerCase()==="approved";
+}
+async function loadApprovedCatalog(env:WorkerEnv):Promise<{payload:Record<string,unknown>;items:Record<string,unknown>[]}|null>{
+  if(!env.AI_BOT_API_BASE||!/^https:\/\//i.test(env.AI_BOT_API_BASE))return null;
+  const upstream=await fetch(new URL("/api/video-catalog",env.AI_BOT_API_BASE),{
+    method:"GET",redirect:"error",headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
+  });
+  if(!upstream.ok)throw new Error("catalog_upstream_unavailable");
+  const payload=await upstream.json() as unknown;
+  if(!payload||typeof payload!=="object"||!Array.isArray((payload as Record<string,unknown>).items))throw new Error("invalid_catalog_payload");
+  const record=payload as Record<string,unknown>;
+  const items=(record.items as unknown[]).filter(isApprovedPublicSource) as Record<string,unknown>[];
+  return {payload:record,items};
+}
+// Public catalog and playback are fail-closed: only records explicitly marked
+// approved by the upstream moderation system may expose metadata or playback.
 async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Response>{
   const path=new URL(request.url).pathname;
   const isCatalog=path==="/api/video-catalog";
-  const playbackMatch=path.match(/^\/api\/video-sources\/([^/]+)\/playback$/);
+  const playbackMatch=path.match(/^\\/api\\/video-sources\\/([^/]+)\\/playback$/);
   if(!isCatalog&&!playbackMatch)return json({error:"not_found"},404);
   if(!env.AI_BOT_API_BASE||!/^https:\/\//i.test(env.AI_BOT_API_BASE))return json({error:"catalog_upstream_not_configured"},503);
-  let upstreamPath="/api/video-catalog";
-  if(playbackMatch){
-    let id:string;
-    try{id=decodeURIComponent(playbackMatch[1]);}catch{return json({error:"invalid_id"},400);}
-    if(!id||id.length>256||/[/\\]/.test(id)||id==="."||id==="..")return json({error:"invalid_id"},400);
-    upstreamPath="/api/video-sources/"+encodeURIComponent(id)+"/playback";
-  }
   try{
-    const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{
-      method:"GET",
-      redirect:"error",
-      headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
+    const catalog=await loadApprovedCatalog(env);
+    if(!catalog)return json({error:"catalog_upstream_not_configured"},503);
+    if(isCatalog){
+      return json({...catalog.payload,items:catalog.items},200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
+    }
+    let id:string;
+    try{id=decodeURIComponent(playbackMatch![1]);}catch{return json({error:"invalid_id"},400);}
+    if(!id||id.length>256||/[/\\\\]/.test(id)||id==="."||id==="..")return json({error:"invalid_id"},400);
+    if(!catalog.items.some(item=>item.id===id))return json({error:"source_not_approved"},404);
+    const upstream=await fetch(new URL("/api/video-sources/"+encodeURIComponent(id)+"/playback",env.AI_BOT_API_BASE),{
+      method:"GET",redirect:"error",headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
     });
-    if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},upstream.status===404?404:502);}
-    return new Response(upstream.body,{
-      status:200,
-      headers:{
-        "content-type":"application/json; charset=utf-8",
-        "cache-control":"no-store",
-        "x-content-type-options":"nosniff",
-      },
-    });
+    if(!upstream.ok){console.error("KinoStream approved playback upstream returned non-OK response",{status:upstream.status});return json({error:"playback_unavailable"},upstream.status===404?404:502);}
+    return new Response(upstream.body,{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
   }catch(error){
     const errorName=error instanceof Error?error.name:"UnknownError";
-    const errorMessage=(error instanceof Error?error.message:"Unknown error").replace(new RegExp("https?://[^ ]+","g"),"<upstream-url>").split(String.fromCharCode(10)).join(" ").split(String.fromCharCode(13)).join(" ").slice(0,160);
-    console.error("KinoStream upstream API request failed",{errorName,errorMessage,path:upstreamPath});
+    console.error("KinoStream public catalog request failed",{errorName});
     return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},502);
   }
 }
