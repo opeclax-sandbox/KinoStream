@@ -596,14 +596,18 @@ test('admin session gates the original source operations and keeps the upstream 
   for (const [suffix, method, body] of [
     ['', 'GET', undefined],
     ['/import', 'POST', '{"records":[]}'],
-    ['/source-1/rights', 'PATCH', '{"distribution_rights_verified":true}'],
-    ['/source-1/review', 'PATCH', '{"action":"approve"}'],
   ] as const) {
     const response = await request(adminPath + suffix, {method, headers, body});
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {items: [], path: adminPath + suffix});
     assert.equal(upstream.mock.calls.at(-1)?.arguments[1]?.body, body);
   }
+  assert.equal((await request(adminPath + '/source-1/rights', {
+    method: 'PATCH', headers, body: JSON.stringify({distribution_rights_verified: true}),
+  })).status, 400);
+  assert.equal((await request(adminPath + '/source-1/review', {
+    method: 'PATCH', headers, body: JSON.stringify({action: 'approve'}),
+  })).status, 400);
   const logout = await request('/api/session/logout', {method: 'POST', headers});
   assert.match(logout.headers.get('set-cookie') ?? '', /Max-Age=0/);
 });
@@ -1004,13 +1008,13 @@ test('admin proxy refuses browser-asserted evidence and approval without server 
     consent_evidence_ref: 'fake:consent',
     valid_until: '2099-12-31T23:59:59.000Z',
   });
-  assert.equal(rights.status, 409);
-  assert.equal((await rights.json()).error, 'evidence_verification_required');
+  assert.equal(rights.status, 503);
+  assert.equal((await rights.json()).error, 'evidence_verifier_not_configured');
 
   const review = await request(adminPath + '/source-1/review', {
     action: 'approve',
     reason: 'Evidence refs supplied by browser',
   });
-  assert.equal(review.status, 409);
-  assert.equal((await review.json()).error, 'evidence_verification_required');
+  assert.equal(review.status, 400);
+  assert.equal((await review.json()).error, 'evidence_references_required');
 });
