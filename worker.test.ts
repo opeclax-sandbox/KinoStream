@@ -465,7 +465,7 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
 
   const playback = await request('/api/video-sources/approved-1/playback');
   assert.equal(playback.status, 200);
-  assert.deepEqual(await playback.json(), {items: [], path: '/api/video-sources/source-1/playback'});
+  assert.deepEqual(await playback.json(), {stream_url: 'https://media.example.test/approved.m3u8'});
   assert.equal(upstream.mock.callCount(), 3);
 
   assert.equal((await request('/api/video-sources/%2E%2E%2Fsecret/playback')).status, 400);
