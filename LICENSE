@@ -1,0 +1,43 @@
+# Giấy phép nội bộ triển khai Preview
+
+Bản dự thảo, ngày 23/12/2026
+
+## 1. Tính chất văn bản
+
+Văn bản này chỉ là phê duyệt nội bộ cho việc thử nghiệm kỹ thuật. Đây không phải giấy phép của cơ quan nhà nước, không cấp quyền đối với bất kỳ video nào và không làm cho việc phát hành nội dung khiêu dâm trở thành hợp pháp.
+
+## 2. Phạm vi được phép
+
+- Chỉ triển khai trên môi trường Preview, không thay đổi Production, dữ liệu hay tên miền thật.
+- Preview phải đặt sau mật khẩu hoặc đăng nhập, chỉ cho người thử nghiệm được chỉ định, và chặn công cụ tìm kiếm lập chỉ mục.
+- Cổng xác nhận 18+ chỉ là thử nghiệm, không được coi là xác minh tuổi.
+- Chỉ có vị trí quảng cáo trống, chưa gắn nhà cung cấp.
+
+## 3. Hiển thị video
+
+- Video chờ duyệt: hiện tiêu đề, mô tả và trạng thái khóa phát. Ảnh bìa dùng ảnh thay thế trung tính, không dùng ảnh từ video.
+- Video đã duyệt: chỉ phát khi có đủ ba bằng chứng ở mục 4.
+- Thiếu, hết hạn hoặc bị rút một bằng chứng thì khóa phát ngay.
+- Tiêu đề, mô tả hoặc hình ảnh có dấu hiệu liên quan đến người dưới 18 tuổi thì ẩn toàn bộ và báo người phụ trách.
+
+## 4. Bằng chứng bắt buộc
+
+- Quyền phân phối: hợp đồng hoặc văn bản cho phép của chủ sở hữu, ghi rõ video, phạm vi và thời hạn.
+- Tuổi: giấy tờ tùy thân của từng người tham gia, chứng minh đủ 18 tuổi tại thời điểm quay.
+- Đồng ý: văn bản đồng ý của từng người cho cả việc quay và việc phân phối, kèm cách rút lại.
+
+## 5. Gỡ bỏ và dừng thử nghiệm
+
+Có đầu mối tiếp nhận yêu cầu gỡ. Video bị khiếu nại được khóa trước, xem xét sau. Người phê duyệt có quyền dừng Preview bất cứ lúc nào.
+
+## 6. Điều kiện trước khi lên Production
+
+Cần một phê duyệt riêng, tư vấn pháp lý tại mọi nơi cung cấp dịch vụ, và dịch vụ xác minh tuổi thực tế.
+
+## 7. Phê duyệt
+
+Người đề nghị: \_\_\_\_\_\_\_\_\_\_\_\_
+
+Người phê duyệt: \_\_\_\_\_\_\_\_\_\_\_\_
+
+Thời hạn hiệu lực: từ \_\_\_\_\_\_ đến \_\_\_\_\_\_
