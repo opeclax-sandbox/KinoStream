@@ -258,7 +258,7 @@ function hasSafePublicPoster(item:Record<string,unknown>,metadata:Record<string,
   if(images.some(isSafePlaybackUrl))return true;
   const streamUrl=[item.stream_url,item.playback_url,item.manifest_url,metadata.stream_url,metadata.playback_url,metadata.manifest_url]
     .find((value)=>typeof value==="string"&&isSafePlaybackUrl(value));
-  const streamMatch=typeof streamUrl==="string"?/^https:\/\/videodelivery\\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\\.m3u8(?:[?#].*)?$/i.exec(streamUrl.trim()):null;
+  const streamMatch=typeof streamUrl==="string"?/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl.trim()):null;
   const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
   return /^[a-zA-Z0-9_-]{8,128}$/.test(streamUid)||Boolean(streamMatch);
 }
@@ -403,7 +403,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       ];
       const directThumbnail=imageValues.find((value)=>{
         if(typeof value!=="string"||!value.trim())return false;
-        try{return new URL(value.trim()).protocol==="https:";}catch{return false;}
+        return isSafePlaybackUrl(value);
       });
       const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
       const streamMatch=/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl);
