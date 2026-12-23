@@ -12,7 +12,10 @@ interface MediaCardProps {
 
 export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const showImage = Boolean(item.thumbnail) && !imgFailed;
+  const showImage = Boolean(item.thumbnail?.trim()) && !imgFailed;
+
+  // A missing or failed real thumbnail must not leave a black/sample-looking card.
+  if (!showImage) return null;
 
   return (
     <article className="group vercel-card flex flex-col overflow-hidden rounded-none border border-white/[0.12] transition-colors duration-200 hover:border-white/35">
@@ -27,7 +30,10 @@ export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps)
             <img
               src={resolveAppUrl(item.thumbnail!)}
               alt={item.title}
-              referrerPolicy="no-referrer"
+              loading="lazy"
+              decoding="async"
+              fetchPriority="low"
+              sizes="(max-width: 420px) 50vw, 210px"
               onError={() => setImgFailed(true)}
               className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
             />
