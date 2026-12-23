@@ -1018,3 +1018,52 @@ test('admin proxy refuses browser-asserted evidence and approval without server 
   assert.equal(review.status, 400);
   assert.equal((await review.json()).error, 'evidence_references_required');
 });
+
+test('admin approval requires a positive server evidence attestation', async (t) => {
+  const env = {
+    ...fixtures(t),
+    EVIDENCE_VERIFIER_URL: 'https://evidence.example.test/verify',
+    EVIDENCE_VERIFIER_TOKEN: 'fixture-evidence-verifier-token',
+  };
+  const token = await issueSession(env);
+  const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
+  const calls: Array<{url: string; body: Record<string, unknown>; authorization: string | null}> = [];
+  t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, init?: RequestInit) => {
+    const url = String(input);
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    calls.push({url, body, authorization: new Headers(init?.headers).get('authorization')});
+    if (url === env.EVIDENCE_VERIFIER_URL) {
+      return Response.json({
+        verified: true,
+        attestation_id: 'attestation-verified-001',
+        expires_at: '2099-12-31T23:59:59.000Z',
+        checks: {distribution_rights: 'verified', age: 'verified', consent: 'verified'},
+      });
+    }
+    return Response.json({saved: true});
+  });
+  const evidence = {
+    distribution_evidence_ref: 'vault:license-123',
+    age_evidence_ref: 'vault:age-check-456',
+    consent_evidence_ref: 'vault:consent-789',
+  };
+  const rights = await worker.fetch(new Request(origin + adminPath + '/source-1/rights', {
+    method: 'PATCH', headers, body: JSON.stringify(evidence),
+  }), env);
+  assert.equal(rights.status, 200);
+  const rightsBody = calls.find((call) => call.url === env.AI_BOT_API_BASE + adminPath + '/source-1/rights')?.body;
+  assert.equal(rightsBody?.distribution_rights_verified, true);
+  assert.equal(rightsBody?.age_verified, true);
+  assert.equal(rightsBody?.consent_verified, true);
+  assert.equal(rightsBody?.verification_attestation_id, 'attestation-verified-001');
+
+  const review = await worker.fetch(new Request(origin + adminPath + '/source-1/review', {
+    method: 'PATCH', headers, body: JSON.stringify({...evidence, action: 'approve'}),
+  }), env);
+  assert.equal(review.status, 200);
+  const reviewBody = calls.find((call) => call.url === env.AI_BOT_API_BASE + adminPath + '/source-1/review')?.body;
+  assert.equal(reviewBody?.action, 'approve');
+  assert.equal(reviewBody?.verification_attestation_id, 'attestation-verified-001');
+  assert.ok(calls.filter((call) => call.url === env.EVIDENCE_VERIFIER_URL)
+    .every((call) => call.authorization === 'Bearer ' + env.EVIDENCE_VERIFIER_TOKEN));
+});
