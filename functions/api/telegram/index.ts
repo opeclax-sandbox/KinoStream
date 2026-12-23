@@ -51,8 +51,8 @@ export async function onRequestGet(context:Context):Promise<Response>{
     if(!(await verifyConnectorRequest(context)))return json({error:"invalid_connector_signature"},401);
     try{
       const rows=path.endsWith("/sources")
-        ? await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode FROM telegram_sources WHERE enabled=1 AND status!='revoked' ORDER BY created_at ASC").all()
-        : await context.env.DB.prepare("SELECT id,name,output_type,target_ref FROM telegram_outputs WHERE enabled=1 AND status IN ('configured','active') ORDER BY created_at ASC").all();
+        ? await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,'library' AS ingest_mode FROM telegram_sources WHERE enabled=1 AND status!='revoked' ORDER BY created_at ASC").all()
+        : await context.env.DB.prepare("SELECT id,name,output_type,target_ref FROM telegram_outputs WHERE enabled=1 AND status IN ('configured','active') AND output_type IN ('external_hls','external_api') ORDER BY created_at ASC").all();
       return json({items:rows.results});
     }catch{return json({error:"database_error"},503);}
   }
@@ -60,7 +60,7 @@ export async function onRequestGet(context:Context):Promise<Response>{
     if(path==="/api/public/telegram/media")return publicMedia(context);
     const denied=await admin(context);if(denied)return denied;
     if(path==="/api/telegram/sources"){
-      const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode,enabled,status,last_seen_at,last_error_code,created_at,updated_at FROM telegram_sources ORDER BY created_at DESC").all();
+      const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,'library' AS ingest_mode,enabled,status,last_seen_at,last_error_code,created_at,updated_at FROM telegram_sources ORDER BY created_at DESC").all();
       return json({items:rows.results});
     }
     if(path==="/api/telegram/media"){
@@ -68,7 +68,7 @@ export async function onRequestGet(context:Context):Promise<Response>{
       return json({items:rows.results});
     }
     if(path==="/api/telegram/outputs"){
-      const rows=await context.env.DB.prepare("SELECT id,name,output_type,target_ref,status,enabled,created_at,updated_at FROM telegram_outputs ORDER BY created_at ASC").all();
+      const rows=await context.env.DB.prepare("SELECT id,name,output_type,target_ref,status,enabled,created_at,updated_at FROM telegram_outputs WHERE output_type IN ('external_hls','external_api') ORDER BY created_at ASC").all();
       return json({items:rows.results});
     }
     return json({error:"not_found"},404);
@@ -131,7 +131,7 @@ export async function onRequestPatch(context:Context):Promise<Response>{
       if(enabled===null&&body.targetRef===undefined)return json({error:"enabled_or_target_required"},400);
       if(body.targetRef!==undefined){
         const row=await context.env.DB.prepare("SELECT output_type FROM telegram_outputs WHERE id=?").bind(id).first<{output_type:string}>();
-        if(!row)return json({error:"not_found"},404);
+        if(!row||!["external_hls","external_api"].includes(row.output_type))return json({error:"not_found"},404);
         if((row.output_type==="external_hls"||row.output_type==="external_api")&&targetRef&&!SAFE_URL(targetRef))return json({error:"https_target_required"},400);
                 await context.env.DB.prepare("UPDATE telegram_outputs SET target_ref=?,status=CASE WHEN enabled=1 THEN 'configured' ELSE status END,updated_at=datetime('now') WHERE id=?").bind(targetRef,id).run();
       }
