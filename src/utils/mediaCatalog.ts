@@ -40,7 +40,6 @@ export interface MediaItem {
   thumbnail: string | null;
   accentGradient: string;
   featured?: boolean;
-  isLive?: boolean;
   streamUrl?: string;
   groupTitle?: string;
 }
