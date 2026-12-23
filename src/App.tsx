@@ -87,6 +87,8 @@ export default function App() {
 
   const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
   const [telegramVodItems, setTelegramVodItems] = useState<MediaItem[]>([]);
+  const [publicCreators, setPublicCreators] = useState<PublicCreator[]>([]);
+  const [creatorQuery, setCreatorQuery] = useState('');
   // Same-origin by default: the Preview Worker proxies /api/video-catalog and
   // /api/video-sources/:id/playback upstream, so no workers.dev hostname ships
   // in the bundle. Override only for a standalone build against another API.
