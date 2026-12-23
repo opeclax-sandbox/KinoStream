@@ -123,7 +123,7 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('featured');
 
-  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
+  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);\n  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [telegramVodItems, setTelegramVodItems] = useState<MediaItem[]>([]);
   const [telegramLiveItems, setTelegramLiveItems] = useState<MediaItem[]>([]);
   // Same-origin by default: the Preview Worker proxies /api/video-catalog and
@@ -256,14 +256,19 @@ export default function App() {
     });
     fetch(apiBase + '/api/video-catalog')
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('HGXXX catalog unavailable')))
-      .then((payload) => !cancelled && setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
-        id: item.id, title: item.title, subtitle: item.category || item.provider,
-        description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
-        categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
-        hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
-        accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
-      }))))
-      .catch(() => setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
+      .then((payload) => {
+        if (cancelled) return;
+        setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
+          id: item.id, title: item.title, subtitle: item.category || item.provider,
+          description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
+          categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
+          hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
+          accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
+          approvalStatus: item.status === 'approved' ? 'approved' : 'pending',
+        })));
+        setCatalogLoaded(true);
+      })
+      .catch(() => setJsonNotice({type: 'error', message: 'Không tải được danh mục video từ HGXXX.'}));
     fetch('/api/public/telegram/media')
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('Telegram media unavailable')))
       .then((payload) => setTelegramVodItems((payload.items || []).map((item: any): MediaItem => ({
@@ -372,7 +377,7 @@ export default function App() {
   };
 
   const fullVodCatalog = useMemo(
-    () => [...telegramLiveItems, ...telegramVodItems, ...customVodItems, ...MEDIA_CATALOG],
+    () => [...telegramLiveItems, ...telegramVodItems, ...(catalogLoaded ? customVodItems : MEDIA_CATALOG)],
     [telegramLiveItems, telegramVodItems, customVodItems]
   );
 
