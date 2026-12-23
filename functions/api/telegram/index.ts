@@ -33,7 +33,7 @@ async function admin(context:Context,write=false):Promise<Response|null>{
   return requireSession(context);
 }
 async function publicMedia(context:Context):Promise<Response>{
-  const rows=await context.env.DB.prepare("SELECT id,title,description,mime_type,duration_seconds,thumbnail_url,playback_url,playback_type,published_at FROM telegram_media_items WHERE moderation_status='approved' AND rights_status='authorized' AND ingest_status='ready' AND playback_url IS NOT NULL ORDER BY published_at DESC LIMIT 100").all();
+  const rows=await context.env.DB.prepare("SELECT id,title,description,mime_type,duration_seconds,thumbnail_url,playback_url,playback_type,published_at FROM telegram_media_items WHERE moderation_status='approved' AND rights_status='authorized' AND ingest_status='ready' AND playback_url IS NOT NULL AND EXISTS(SELECT 1 FROM telegram_sources s WHERE s.id=telegram_media_items.source_id AND s.ingest_mode='library') ORDER BY published_at DESC LIMIT 100").all();
   return json({items:rows.results});
 }
 async function verifyConnectorRequest(context:Context):Promise<boolean>{
@@ -51,7 +51,7 @@ export async function onRequestGet(context:Context):Promise<Response>{
   if(path==="/api/telegram/connector/sources"){
     if(!(await verifyConnectorRequest(context)))return json({error:"invalid_connector_signature"},401);
     try{
-      const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode FROM telegram_sources WHERE enabled=1 AND status!='revoked' ORDER BY created_at ASC").all();
+      const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode FROM telegram_sources WHERE enabled=1 AND status!='revoked' AND ingest_mode='library' ORDER BY created_at ASC").all();
       return json({items:rows.results});
     }catch{return json({error:"database_error"},503);}
   }
@@ -59,11 +59,11 @@ export async function onRequestGet(context:Context):Promise<Response>{
     if(path==="/api/public/telegram/media")return publicMedia(context);
     const denied=await admin(context);if(denied)return denied;
     if(path==="/api/telegram/sources"){
-      const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode,enabled,status,last_seen_at,last_error_code,created_at,updated_at FROM telegram_sources ORDER BY created_at DESC").all();
+      const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode,enabled,status,last_seen_at,last_error_code,created_at,updated_at FROM telegram_sources WHERE ingest_mode='library' ORDER BY created_at DESC").all();
       return json({items:rows.results});
     }
     if(path==="/api/telegram/media"){
-      const rows=await context.env.DB.prepare("SELECT m.*,s.label AS source_label FROM telegram_media_items m JOIN telegram_sources s ON s.id=m.source_id ORDER BY m.created_at DESC LIMIT 250").all();
+      const rows=await context.env.DB.prepare("SELECT m.*,s.label AS source_label FROM telegram_media_items m JOIN telegram_sources s ON s.id=m.source_id WHERE s.ingest_mode='library' ORDER BY m.created_at DESC LIMIT 250").all();
       return json({items:rows.results});
     }
     return json({error:"not_found"},404);
@@ -129,7 +129,7 @@ async function ingestWebhook(context:Context):Promise<Response>{
   const eventId=text(body.eventId,120),sourceId=text(body.sourceId,80),eventType=text(body.eventType,60);
   if(!eventId||!sourceId||!eventType)return json({error:"invalid_event"},400);
   const source=await context.env.DB.prepare("SELECT id,enabled,ingest_mode FROM telegram_sources WHERE id=? AND status!='revoked' LIMIT 1").bind(sourceId).first<{id:string;enabled:number;ingest_mode:string}>();
-  if(!source||!source.enabled)return json({error:"source_not_enabled"},403);
+  if(!source||!source.enabled||source.ingest_mode!=="library")return json({error:"source_not_enabled"},403);
   const supported=["source.heartbeat","source.error","media.discovered","media.ready"];
   if(!supported.includes(eventType))return json({error:"unsupported_event_type"},400);
   if(eventType==="media.discovered"||eventType==="media.ready"){
