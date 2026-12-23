@@ -1,82 +1,48 @@
 # VITAMIN.LIVE
 
-Mobile-first video discovery and live-channel product prototype, based on the VITAMIN.LIVE product strategy and wireframe.
+Mobile-first, video-on-demand (VOD) discovery and playback application.
 
-<!-- coderabbit-ai-generated:v1 -->
+## Product scope
 
-<!-- coderabbit-ai-generated-section:v1:5d11f9df4a8e326b2590604661c6223c71f22b96a49041491d3fadc283c4b6c1 -->
+- Public VOD home page, category browsing, search, saved videos and recently viewed items.
+- Approved video catalog with cover-art metadata and protected playback URLs.
+- Admin video upload, direct HLS/MP4 source validation, moderation, rights review and publication controls.
+- Creator profile directory, separate from video playback and moderation.
+- Telegram video-source connector for importing VOD records into the moderation queue.
+- Account, session and age-verification gates.
+- Responsive mobile interface.
 
-## Product navigation
+## Architecture
 
-- **Discover:** HGXXX catalog, search, filters and saved items. Public VOD playback requires authorization from HGXXX; JSON files are directed to Admin for moderation.
-- **Live:** M3U playlist loading and import, channel filters, HLS playback and free viewing of connected Creator Live rooms in Preview. Interactive vertical rooms remain a product direction.
-- **Player:** HLS and MP4 playback in a dedicated tab, with VOD seeking, fullscreen and QR sharing. HLS quality selection is available when the stream exposes multiple levels. The player offers a stream URL for external playback when the browser cannot open it.
-- **Creators:** verified creator discovery and Preview live studio.
-- **Saved:** videos saved for later.
-- **Profile:** account entry, saved content, privacy/device information and membership entry points.
+- React, TypeScript and Vite for the client.
+- Cloudflare Worker for same-origin API routing and protected catalog/playback proxying.
+- Cloudflare D1 for application data and moderation state.
+- Cloudflare Stream direct upload for VOD files; the upload token is configured as a Worker secret.
+- Telegram connector imports video records only. New source records are restricted to the `library` ingest mode.
+- Historical database migrations are retained. Existing historical records and schema are not deleted as part of the VOD-only conversion.
 
-<!-- /coderabbit-ai-generated:v1 -->
+## Preview
 
-## Safety and compliance boundaries
-- The age dialog is a self-declaration only. It is not age or identity verification.
-- Do not expose sensitive previews before market-specific age verification is implemented.
-- Creator data and badges shown in the UI are illustrative unless verified by a trusted backend.
-- Checkout, payment collection, coin balances and coin issuance are disabled in Preview.
-- Live chat, reactions, gifts and real-time creator rooms require a live-streaming and moderation backend.
-- The Preview Worker supports email OTP and member sessions when its mail provider and session secret are configured. OAuth is not connected.
-- Stripcash Hub remains a readiness surface; no Stripcash API connection is assumed.
+- Active implementation branch: `remove/live-entirely`
+- Stable Preview: https://kinostream-preview.sexxx.workers.dev
+- Preview uses the dedicated `kinostream-preview-db` database.
+- Preview deployments do not merge to `main` or deploy Production.
 
-## Monetization references (not activated)
-- VIP: proposed 99,000–149,000 VND/month.
-- Premium: proposed 249,000–399,000 VND/month.
-- Coin packages: 29,000 / 59,000 / 149,000 / 299,000 / 599,000 VND.
-- Coin conversion, taxes, fees, payout split and refund policy remain undecided. These are not live offers.
+## API behavior
 
-## Required production work
-1. Market-specific age verification and content access policy.
-2. Live room service, chat, reactions, gifts and live moderation.
-3. Creator identity/consent/rights verification and creator dashboard.
-4. Secure checkout, signed webhooks, idempotency, immutable ledger, reconciliation, refunds and chargeback handling.
-5. Daily/monthly spending limits, anomaly alerts, self-exclusion and privacy-safe notifications.
-6. Legal, app-store and payment-provider review for the launch market.
+- Public catalog: `GET /api/video-catalog`
+- Approved playback: `GET /api/video-sources/:id/playback`
+- Telegram video moderation: `/api/telegram/media`
+- Retired streaming endpoints return HTTP 404.
+- Unapproved or unknown video IDs cannot obtain playback URLs.
 
-## Roadmap
-1. Core platform: age checks, discovery, public live, profile/search, report/block/mute and basic ledger design.
-2. Controlled monetization: membership, secure checkout, coin wallet, gifts, creator dashboard, spend controls and refund support.
-3. Community and optimization: streaks, supporter badges, fan levels, creator analytics, recommendations, experiments and advanced moderation.
+## Verification
 
-<!-- coderabbit-ai-generated:v1 -->
+```bash
+npm run test:worker
+npm run test:ui
+npm run lint
+npm run build
+```
 
-<!-- coderabbit-ai-generated-section:v1:5ea946140a7803f60d3583009ec8bd6694d2a8b9e55aa4de0ad3297146b38fe4 -->
-
-<!-- coderabbit-ai-generated-section:v1:012322470c557f29ae5469ba1709646c0d962b397b25a464e8c6c669dc0d3da4 -->
-
-## Pages and integration status
-
-| Page | Current behavior |
-| --- | --- |
-| `/` | Public catalog, M3U channels, embedded playback and sharing. |
-| `/admin.html` | Per-record HGXXX Preview moderation, pending source intake and authorized HTTPS stream preview. |
-| `/auth.html` | [Preview email OTP sign-in](docs/vitamin-live-account-auth.md), when the Worker and its email provider are configured. |
-| `/stripcash.html` | [Integration readiness](docs/stripcash-integration.md); no live Stripcash integration. |
-
-Vite builds all four HTML entry points. The Preview Worker is implemented in `worker.ts`; `functions/` contains the admin session and moderation proxy handlers. These routes are separate from member email OTP. Admin signs in with the configured Preview password. The Worker session proxy handles source intake and per-record moderation, keeping the upstream token in Worker secrets. See the [Admin API integration notes](docs/ai-bot-admin-api-integration.md).
-
-## Local development and validation
-
-CI uses Node.js 22. Install the locked dependencies with `npm ci --legacy-peer-deps`, then run `npm run dev` for the app on port 3000. Run `npm run lint` for the TypeScript check or `npm run build` to generate `dist/`. Use `npm run preview` to serve the static build locally. A static build does not exercise deployed Worker routes or upstream APIs.
-
-## Deployment
-- Work is developed on `integration/kinostream-composed`.
-- Preview Worker: https://kinostream-preview.opeclax-ai.workers.dev
-- Production and DNS are intentionally unchanged.
-- Technical identifiers and existing server secrets remain unchanged; secrets must stay server-side.
-
-<!-- /coderabbit-ai-generated:v1 -->
-
-
-## Telegram Video Source (Preview feature branch)
-
-The multi-source Telegram ingest control plane is being developed on `feature/telegram-video-source`. It adds a mobile-first management page at `/telegram.html`, source/media/output APIs, and the D1 migration `0003_telegram_video_source.sql`.
-
-See [Telegram Video Source architecture and activation checklist](docs/telegram-video-source.md). This is not a production integration: Telegram MTProto/FFmpeg connector runtime, streaming bridge provisioning, Preview migration and Preview deployment remain separate steps. Telegram sessions and RTMP credentials must stay in external secret stores. Public playback is gated on moderation approval, explicit rights authorization and successful media processing.
+The Preview deployment workflow also checks the public catalog, approved playback, retired endpoints and the mobile storefront with Playwright.
