@@ -357,7 +357,7 @@ async function loadApprovedCatalog(env:WorkerEnv):Promise<{payload:Record<string
 async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Response>{
   const path=new URL(request.url).pathname;
   const isCatalog=path==="/api/video-catalog";
-  const playbackMatch=path.match(/^\\/api\\/video-sources\\/([^/]+)\\/playback$/);
+  const playbackMatch=path.match(/^\/api\/video-sources\/([^/]+)\/playback$/);
   if(!isCatalog&&!playbackMatch)return json({error:"not_found"},404);
   if(!env.AI_BOT_API_BASE||!/^https:\/\//i.test(env.AI_BOT_API_BASE))return json({error:"catalog_upstream_not_configured"},503);
   try{
@@ -368,7 +368,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
     }
     let id:string;
     try{id=decodeURIComponent(playbackMatch![1]);}catch{return json({error:"invalid_id"},400);}
-    if(!id||id.length>256||/[/\\\\]/.test(id)||id==="."||id==="..")return json({error:"invalid_id"},400);
+    if(!id||id.length>256||/[/\\]/.test(id)||id==="."||id==="..")return json({error:"invalid_id"},400);
     if(!catalog.items.some(item=>item.id===id))return json({error:"source_not_approved"},404);
     const upstream=await fetch(new URL("/api/video-sources/"+encodeURIComponent(id)+"/playback",env.AI_BOT_API_BASE),{
       method:"GET",redirect:"error",headers:{accept:"application/json","user-agent":"KinoStream-Worker/1.0"},
