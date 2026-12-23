@@ -27,7 +27,7 @@ export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps)
             <img
               src={resolveAppUrl(item.thumbnail!)}
               alt={item.title}
-              referrerPolicy="no-referrer"
+              referrerPolicy="strict-origin-when-cross-origin"
               onError={() => setImgFailed(true)}
               className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
             />
