@@ -42,6 +42,7 @@ try {
   assert.ok(catalog.items.length > 0, 'Preview catalog should contain at least one approved item');
   const isApproved = item => String(item.moderation_status ?? item.moderationStatus ?? item.status ?? '').trim().toLowerCase() === 'approved';
   assert.ok(catalog.items.every(isApproved), 'Public catalog must contain approved items only');
+  assert.ok(catalog.items.every(item => typeof item.thumbnail_url === 'string' && item.thumbnail_url.trim()), 'Every approved public video should expose its approved cover image URL');
   console.log(JSON.stringify({catalogFieldAudit: catalog.items.map(item => ({
     id: item.id,
     fields: Object.keys(item).sort(),
