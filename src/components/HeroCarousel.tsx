@@ -18,10 +18,14 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
     return null;
   }
 
-  const safeIndex = activeIndex % items.length;
-  const activeItem = items[safeIndex];
+  // Keep only source-backed thumbnails; failed images are removed from the carousel.
+  const availableItems = items.filter((item) => Boolean(item.thumbnail?.trim()) && !failedImages[item.id]);
+  if (availableItems.length === 0) return null;
+
+  const safeIndex = activeIndex % availableItems.length;
+  const activeItem = availableItems[safeIndex];
   const isSaved = savedIds.includes(activeItem.id);
-  const showImage = Boolean(activeItem.thumbnail) && !failedImages[activeItem.id];
+  const showImage = Boolean(activeItem.thumbnail?.trim());
 
   const handlePrev = () => {
     setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
@@ -42,7 +46,10 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
             key={activeItem.id}
             src={resolveAppUrl(activeItem.thumbnail!)}
             alt={activeItem.title}
-            referrerPolicy="no-referrer"
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
+            sizes="(max-width: 420px) 100vw, 420px"
             onError={() => setFailedImages((prev) => ({...prev, [activeItem.id]: true}))}
             className="animate-modal-backdrop-in absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out"
           />
