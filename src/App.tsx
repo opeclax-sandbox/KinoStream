@@ -123,7 +123,8 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('featured');
 
-  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);\n  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [telegramVodItems, setTelegramVodItems] = useState<MediaItem[]>([]);
   const [telegramLiveItems, setTelegramLiveItems] = useState<MediaItem[]>([]);
   // Same-origin by default: the Preview Worker proxies /api/video-catalog and
@@ -376,7 +377,10 @@ export default function App() {
     setPasteM3uText('');
   };
 
-  const fullVodCatalog = useMemo(\n    () => [...telegramLiveItems, ...telegramVodItems, ...(catalogLoaded ? customVodItems : MEDIA_CATALOG)],\n    [telegramLiveItems, telegramVodItems, customVodItems, catalogLoaded]\n  );
+  const fullVodCatalog = useMemo(
+    () => [...telegramLiveItems, ...telegramVodItems, ...(catalogLoaded ? customVodItems : MEDIA_CATALOG)],
+    [telegramLiveItems, telegramVodItems, customVodItems, catalogLoaded]
+  );
 
   const featuredItems = useMemo(
     () => MEDIA_CATALOG.filter((item) => item.featured),
@@ -466,7 +470,11 @@ export default function App() {
     setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
   };
 
-  const handleOpenMedia = async (item: MediaItem) => {\n    if (item.approvalStatus === 'pending') {\n      setPlaybackError('Video đang trong quá trình chờ Admin duyệt.');\n      return;\n    }
+  const handleOpenMedia = async (item: MediaItem) => {
+    if (item.approvalStatus === 'pending') {
+      setPlaybackError('Video đang trong quá trình chờ Admin duyệt.');
+      return;
+    }
     const telegramItem = [...telegramVodItems, ...telegramLiveItems].find((source) => source.id === item.id);
     if (telegramItem) {
       if (!telegramItem.streamUrl) {
@@ -705,7 +713,9 @@ export default function App() {
                         rows={4}
                         value={pasteM3uText}
                         onChange={(e) => setPasteM3uText(e.target.value)}
-                        placeholder={'#EXTM3U\n#EXTINF:-1 group-title="Thể thao",Kênh Demo\nhttps://example.com/live.m3u8'}
+                        placeholder={'#EXTM3U
+#EXTINF:-1 group-title="Thể thao",Kênh Demo
+https://example.com/live.m3u8'}
                         className="w-full rounded-none border border-white/[0.14] bg-black p-3 font-mono text-xs text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
                       />
                       <div className="grid grid-cols-2 gap-2">
