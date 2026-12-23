@@ -53,17 +53,41 @@ function normalizeResolution(raw: unknown): StreamQuality {
 
 export function isCompliantCatalogEntry(entry: Record<string, unknown>): {
   ok: boolean;
-  reason?: 'unapproved' | 'unsafe';
+  reason?: 'unapproved' | 'unsafe' | 'needs_review';
 } {
   const rights = typeof entry.rights_status === 'string' ? entry.rights_status.trim().toLowerCase() : '';
   const pub =
     typeof entry.publication_status === 'string' ? entry.publication_status.trim().toLowerCase() : '';
 
-  if (rights && rights !== 'approved' && rights !== 'cleared' && rights !== 'licensed') {
+  // Missing or ambiguous approval metadata is not proof of permission to publish.
+  if (!['approved', 'cleared', 'licensed'].includes(rights)) {
     return {ok: false, reason: 'unapproved'};
   }
-  if (pub && pub !== 'published' && pub !== 'public' && pub !== 'active') {
+  if (!['published', 'public', 'active'].includes(pub)) {
     return {ok: false, reason: 'unapproved'};
+  }
+  const category = typeof entry.category === 'string' ? entry.category.trim().toLowerCase() : '';
+  if (!VALID_CATEGORIES.has(category as Exclude<MediaCategory, 'all'>)) {
+    return {ok: false, reason: 'needs_review'};
+  }
+  const evidenceRefs = [
+    entry.distribution_evidence_ref,
+    entry.age_evidence_ref,
+    entry.consent_evidence_ref,
+  ];
+  const evidenceFlags = [
+    entry.distribution_rights_verified,
+    entry.age_verified,
+    entry.consent_verified,
+  ];
+  const validUntil = typeof entry.valid_until === 'string' ? Date.parse(entry.valid_until) : NaN;
+  if (
+    evidenceFlags.some((flag) => flag !== true) ||
+    evidenceRefs.some((ref) => typeof ref !== 'string' || !ref.trim()) ||
+    !Number.isFinite(validUntil) ||
+    validUntil <= Date.now()
+  ) {
+    return {ok: false, reason: 'needs_review'};
   }
 
   const textForSafety = [
@@ -228,6 +252,13 @@ export const SAMPLE_COMPLIANT_JSON_CATALOG = {
       director: 'Minh Nhật',
       rights_status: 'approved',
       publication_status: 'published',
+      distribution_rights_verified: true,
+      age_verified: true,
+      consent_verified: true,
+      distribution_evidence_ref: 'sample:distribution-license',
+      age_evidence_ref: 'sample:age-review',
+      consent_evidence_ref: 'sample:consent-record',
+      valid_until: '2099-12-31T23:59:59.000Z',
       playback_url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
       thumbnail: null,
     },
