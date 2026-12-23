@@ -152,3 +152,14 @@ test('probeDirectStreamUrl sends verified URLs to the Worker and blocks HTML sou
   assert.equal(unavailable.valid, false);
   assert.equal(unavailable.error, 'probe_unavailable');
 });
+
+test('parseAdminCandidateImport rejects unknown categories instead of silently defaulting to cinema', () => {
+  const parsed = parseAdminCandidateImport(JSON.stringify({items: [{
+    id: 'unknown-category',
+    title: 'Unclassified source',
+    category: 'miscellaneous',
+    playback_url: 'https://example.com/unclassified.mp4',
+  }]}), 'partner.json');
+  assert.equal(parsed.records.length, 0);
+  assert.equal(parsed.invalidCount, 1);
+});
