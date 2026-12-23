@@ -133,8 +133,10 @@ export function VideoPlayerModal({
     const streamUrl = activeStreamUrl;
     const advanceSource = () => {
       const nextIndex = nextPlaybackSourceIndex(sourceIndex, streamSources.length);
+      setIsPlaying(false);
       if (nextIndex !== null) {
         setSourceIndex(nextIndex);
+        setCurrentSec(0);
         setPlaybackStatus('connecting');
         setPlaybackErrorMessage('Nguồn hiện tại không phát được. Đang thử nguồn dự phòng tiếp theo…');
       } else {
