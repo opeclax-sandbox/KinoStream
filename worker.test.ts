@@ -446,6 +446,9 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
         {id: 'pending-1', title: 'Pending video', status: 'pending_review', playback_url: 'https://private.example.test/pending', thumbnail: 'https://img.example.test/pending.jpg'},
         {id: 'cloudflare-1', title: 'Cloudflare Stream video', status: 'pending_review', provider: 'cloudflare_stream', metadata_json: JSON.stringify({stream_uid: 'abcdef0123456789abcdef0123456789'})},
         {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
+        {id: 'nested-live-1', title: 'Nested live flag', status: 'approved', ...verifiedCatalogEvidence, metadata_json: JSON.stringify({is_live: true})},
+        {id: 'nested-live-2', title: 'Nested room type', status: 'approved', ...verifiedCatalogEvidence, metadata: {room_type: 'live_stream'}},
+        {id: 'nested-live-3', title: 'Nested streaming type', status: 'approved', ...verifiedCatalogEvidence, metadata: {type: 'streaming'}},
       ]});
     }
     assert.equal(url.pathname, '/api/video-sources/approved-1/playback');
