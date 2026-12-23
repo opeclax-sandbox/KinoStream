@@ -287,10 +287,8 @@ export default function AdminApp() {
           records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'pending',rights_status:'pending_review',publication_status:'pending_review',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'pending_review',rights_status:'pending_review'}}],
         })});
         if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi công khai.');
-        processingMessage = 'Video đã tải lên và mã hóa hoàn tất; video đã xuất hiện trong danh mục công khai ở trạng thái chờ Admin duyệt.';
-          records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream; pending rights, age and consent review.',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'pending',rights_status:'pending_review',publication_status:'pending_review',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'pending_review',rights_status:'pending_review'}}],
-        })});
-        if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi chờ kiểm duyệt.');
+        processingMessage = 'Video đã tải lên và mã hóa hoàn tất; bản ghi đang chờ Admin duyệt và chưa được công khai.';
+        await reloadSources();
         processingMessage = 'Video đã tải lên và mã hóa hoàn tất; bản ghi được đưa vào hàng chờ kiểm duyệt, chưa công khai.';
         await reloadSources();
       }
@@ -595,11 +593,7 @@ export default function AdminApp() {
                 Quản lý video & phê duyệt
               </h1>
               <p className="mt-1 text-sm leading-relaxed text-zinc-400">
-                Toàn bộ video trong danh mục, gồm video đã duyệt và video đang chờ duyệt. Video chờ duyệt vẫn hiển thị công khai nhưng chưa được phát.
-                Phê duyệt video
-              </h1>
-              <p className="mt-1 text-sm leading-relaxed text-zinc-400">
-                Chỉ quản trị viên được phép xem xét và phê duyệt video trước khi công khai.
+                Quản lý toàn bộ nguồn video. Chỉ video đã duyệt, đủ bằng chứng quyền phân phối và xác minh an toàn mới được công khai.
               </p>
             </div>
 
@@ -668,10 +662,10 @@ export default function AdminApp() {
             <div className="space-y-1">
               <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
                 <Link2 className="h-4 w-4 text-white" aria-hidden="true" />
-                <span>Nhập URL phát video trực tiếp</span>
+                <span>Nhập URL nguồn video VOD</span>
               </h2>
               <p className="font-mono text-[11px] text-zinc-400">
-                Hỗ trợ .m3u8 (HLS), .mp4, .webm
+                Hỗ trợ HLS VOD, .mp4 và .webm
               </p>
             </div>
 
@@ -702,7 +696,7 @@ export default function AdminApp() {
                   type="url"
                   value={directUrl}
                   onChange={(e) => setDirectUrl(e.target.value)}
-                  placeholder="https://example.com/live/stream.m3u8"
+                  placeholder="https://example.com/vod/master.m3u8"
                   className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
                 />
               </div>
@@ -716,7 +710,7 @@ export default function AdminApp() {
                   type="text"
                   value={directTitle}
                   onChange={(e) => setDirectTitle(e.target.value)}
-                  placeholder="Ví dụ: Luồng sự kiện trực tiếp"
+                  placeholder="Ví dụ: Phim tài liệu tập 01"
                   className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
                 />
               </div>
