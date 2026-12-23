@@ -184,7 +184,7 @@ export default function App() {
         durationSec: Number(item.duration_seconds || 0), views: 0, year: new Date().getFullYear(),
         resolution: '1080p', hlsTag: item.playback_type || 'HLS', director: 'Telegram',
         thumbnail: item.thumbnail_url || null, accentGradient: 'from-zinc-800 via-[#202026] to-black',
-        streamUrl: item.playback_url || undefined, isLive: false,
+        streamUrl: item.playback_url || undefined,
       }))))
       .catch(() => setTelegramVodItems([]));
     return () => { cancelled = true; };
@@ -196,20 +196,20 @@ export default function App() {
   };
 
   // The public storefront must only render VOD records supplied by connected, approved sources.
-  // Local sample catalog entries and Live relay records are intentionally excluded.
+  // Local sample catalog entries and non-video records are intentionally excluded.
   const fullVodCatalog = useMemo(
-    () => [...telegramVodItems, ...customVodItems].filter((item) => !item.isLive && !isLiveMediaRecord(item as unknown as Record<string, unknown>)),
+    () => [...telegramVodItems, ...customVodItems].filter((item) => !isLiveMediaRecord(item as unknown as Record<string, unknown>)),
     [telegramVodItems, customVodItems]
   );
 
   const homePageItems = useMemo(
-    () => fullVodCatalog.filter((item) => !item.isLive).slice((homePage - 1) * 15, homePage * 15),
+    () => fullVodCatalog.slice((homePage - 1) * 15, homePage * 15),
     [fullVodCatalog, homePage]
   );
 
   const visibleVodItems = useMemo(
     () =>
-      filterAndSortMedia(fullVodCatalog.filter((item) => !item.isLive), {
+      filterAndSortMedia(fullVodCatalog, {
         category,
         query,
         sort,
@@ -225,7 +225,7 @@ export default function App() {
     }
     return recentIds
       .map((id) => map.get(id))
-      .filter((item): item is MediaItem => Boolean(item && !item.isLive))
+      .filter((item): item is MediaItem => Boolean(item))
       .slice(0, 6);
   }, [recentIds, fullVodCatalog]);
 
