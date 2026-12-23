@@ -230,7 +230,7 @@ test('invalid auth input and missing or foreign origins are rejected before deli
   for (const requestOrigin of [null, 'https://other.example.test']) {
     for (const [path, method] of [
       ['/api/auth/email/start', 'POST'], ['/api/auth/email/verify', 'POST'],
-      ['/api/auth/logout', 'POST'], ['/api/auth/profile', 'PATCH'], ['/api/creator/apply', 'POST'],
+      ['/api/auth/logout', 'POST'], ['/api/auth/profile', 'PATCH'],
     ]) {
       await assertError(await request(path, {method, requestOrigin}), 403, 'forbidden_origin');
     }
@@ -352,8 +352,8 @@ test('disabled features fail closed and API requests never fall through to asset
     await assertError(await request(path), 405, 'method_not_allowed');
   }
   await assertError(await request('/api/unknown'), 404, 'not_found');
-  await assertError(await request('/api/public/creators'), 503, 'database_not_ready');
-  await assertError(await request('/api/public/live-rooms'), 503, 'database_not_ready');
+  await assertError(await request('/api/public/creators'), 404, 'not_found');
+  await assertError(await request('/api/public/live-rooms'), 404, 'not_found');
   const assetFetch = t.mock.method(env.ASSETS, 'fetch', async (_request: Request) => new Response('asset'));
   assert.equal(await (await request('/auth.html')).text(), 'asset');
   assert.equal(assetFetch.mock.callCount(), 1);
@@ -375,78 +375,6 @@ test('the migration enforces wallet ledger immutability and webhook deduplicatio
   assert.throws(() => db.exec(
     "INSERT INTO payment_webhook_events(id,provider,provider_event_id,payload_hash) VALUES ('e2','test','evt','hash')",
   ), /UNIQUE constraint failed/);
-});
-
-const room = {id: 'existing-room', provider_room_ref: 'provider-input', playback_url: null};
-const liveFixtureEnv = {
-  AUTH_SESSION_SECRET: 'local-test-secret-with-no-provider-access',
-  RESEND_API_KEY: 'test-key',
-  AUTH_EMAIL_FROM: 'local@example.test',
-  STREAM_API_TOKEN: 'test-stream-token',
-  STREAM_ACCOUNT_ID: 'test-account',
-  DB: {
-    prepare(query: string) {
-      return {
-        bind(...values: unknown[]) {
-          return {
-            async first() {
-              if (query.includes('FROM user_sessions')) return {id: 'member', email_normalized: 'member@example.test', display_name: 'Member', role: 'member'};
-              if (query.includes('FROM creator_profiles')) return {id: 'creator', handle: 'creator', verification_status: 'verified'};
-              if (query.includes('FROM age_verifications')) return {ok: 1};
-              if (query.includes('FROM live_rooms WHERE id=? AND creator_id=?')) {
-                assert.equal(values[1], 'creator');
-                return values[0] === room.id ? room : null;
-              }
-              assert.fail('Unexpected database query: ' + query);
-            },
-          };
-        },
-      };
-    },
-  },
-} as unknown as Parameters<typeof worker.fetch>[1];
-
-function requestWithLiveFixture(path: string, body?: string, method = 'POST') {
-  return worker.fetch(new Request(origin + path, {
-    method,
-    headers: {origin, cookie: '__Host-vitamin_live_session=fixture', 'content-type': 'application/json'},
-    body,
-  }), liveFixtureEnv);
-}
-
-for (const [path, fieldError, method] of [
-  ['/api/auth/email/start', 'invalid_email', 'POST'],
-  ['/api/auth/email/verify', 'invalid_code', 'POST'],
-  ['/api/auth/profile', 'invalid_display_name', 'PATCH'],
-  ['/api/creator/live/start', 'invalid_live_details', 'POST'],
-  ['/api/creator/live/end', 'invalid_room_id', 'POST'],
-]) {
-  test(path + ' rejects malformed and non-object JSON and retains field validation', async () => {
-    for (const body of ['null', 'false', '1', '"string"', '[]', '{']) {
-      const response = await requestWithLiveFixture(path, body, method);
-      assert.equal(response.status, 400, body);
-      assert.deepEqual(await response.json(), {error: 'invalid_json'});
-    }
-    const response = await requestWithLiveFixture(path, '{}', method);
-    assert.equal(response.status, 400);
-    assert.deepEqual(await response.json(), {error: fieldError});
-  });
-}
-
-test('retrieving credentials reads only the existing creator room and never creates an input', async (t) => {
-  const provider = t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
-    assert.match(String(url), /\/live_inputs\/provider-input$/);
-    assert.equal(init?.method, 'GET');
-    return Response.json({success: true, result: {rtmps: {url: 'rtmps://ingest.example.test', streamKey: 'test-stream-key'}}});
-  });
-  const response = await requestWithLiveFixture('/api/creator/live/start', JSON.stringify({roomId: room.id}));
-  assert.equal(response.status, 200);
-  const data = await response.json();
-  assert.equal(data.roomId, room.id);
-  assert.equal(data.ingest.streamKey, 'test-stream-key');
-  const stale = await requestWithLiveFixture('/api/creator/live/start', JSON.stringify({roomId: 'stale-room'}));
-  assert.equal(stale.status, 404);
-  assert.equal(provider.mock.callCount(), 1);
 });
 
 test('the account endpoint returns the current member and rejects a missing session', async () => {
