@@ -449,7 +449,7 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
     }
     assert.equal(url.pathname, '/api/video-sources/approved-1/playback');
     assert.equal(new Headers(options.headers).get('authorization'), null);
-    return Response.json({items: [], path: url.pathname});
+    return Response.json({stream_url: 'https://media.example.test/approved.m3u8'});
   });
   const request = (path: string, options?: RequestInit) => worker.fetch(new Request(origin + path, options), env);
 
