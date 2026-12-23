@@ -484,6 +484,23 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
   assert.equal(upstream.mock.callCount(), 3);
 });
 
+test('playback rejects malformed HTTPS URLs and URLs containing embedded credentials', async (t) => {
+  for (const streamUrl of ['https://', 'https://user:password@media.example.test/video.m3u8', 'javascript:alert(1)']) {
+    const env = fixtures(t);
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/admin/video-sources') return Response.json({items: [
+        {id: 'approved-1', title: 'Approved video', status: 'approved', ...verifiedCatalogEvidence},
+      ]});
+      return Response.json({stream_url: streamUrl});
+    });
+    const response = await worker.fetch(new Request(origin + '/api/video-sources/approved-1/playback'), env);
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), {error: 'playback_unavailable'});
+    t.mock.reset();
+  }
+});
+
 test('playback refuses a source that is not in the verified public VOD catalog', async (t) => {
   const env = fixtures(t);
   let playbackCalls = 0;
