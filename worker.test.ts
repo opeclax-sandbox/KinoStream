@@ -985,3 +985,31 @@ test('inactive accounts consume the OTP without getting a wallet or session', as
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM wallet_accounts').get()?.count,0);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM user_sessions').get()?.count,0);
 });
+
+test('admin proxy refuses browser-asserted evidence and approval without server verification', async (t) => {
+  const env = fixtures(t);
+  const token = await issueSession(env);
+  const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
+  const request = (path: string, body: unknown) => worker.fetch(new Request(origin + path, {
+    method: 'PATCH', headers, body: JSON.stringify(body),
+  }), env);
+
+  const rights = await request(adminPath + '/source-1/rights', {
+    distribution_rights_verified: true,
+    age_verified: true,
+    consent_verified: true,
+    distribution_evidence_ref: 'fake:license',
+    age_evidence_ref: 'fake:age',
+    consent_evidence_ref: 'fake:consent',
+    valid_until: '2099-12-31T23:59:59.000Z',
+  });
+  assert.equal(rights.status, 409);
+  assert.equal((await rights.json()).error, 'evidence_verification_required');
+
+  const review = await request(adminPath + '/source-1/review', {
+    action: 'approve',
+    reason: 'Evidence refs supplied by browser',
+  });
+  assert.equal(review.status, 409);
+  assert.equal((await review.json()).error, 'evidence_verification_required');
+});
