@@ -61,9 +61,22 @@ async function validateImportPayload(bodyText: string): Promise<Response | null>
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const {provider, records} = payload as {provider?: unknown; records?: unknown};
   if (!Array.isArray(records) || records.length === 0) return null;
-  // Cloudflare Stream uploads are verified through the provider status API before import;
-  // keep that automatic publishing path free of an extra blocking probe.
-  if (provider === 'cloudflare_stream') return null;
+  if (provider === 'cloudflare_stream') {
+    const attemptsToPublish = records.some((record) => {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
+      const item = record as Record<string, unknown>;
+      return item.status === 'approved' || item.publication_status === 'published' ||
+        (item.metadata && typeof item.metadata === 'object' &&
+          (item.metadata as Record<string, unknown>).publication_status === 'published');
+    });
+    if (attemptsToPublish) {
+      return json({
+        error: 'evidence_verification_required',
+        message: 'Upload đã xử lý xong nhưng vẫn phải chờ kiểm duyệt quyền phân phối, độ tuổi và sự đồng ý. Không thể tự động xuất bản chỉ dựa trên trạng thái Cloudflare Stream.',
+      }, 409);
+    }
+    return null;
+  }
 
   const candidates: Array<{index: number; externalId?: string; url: string}> = [];
   records.slice(0, MAX_PROBED_RECORDS).forEach((record, index) => {
@@ -162,6 +175,29 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
     if (path === base + '/import') {
       const rejection = await validateImportPayload(bodyText);
       if (rejection) return rejection;
+    }
+    if (recordAction?.[2] === 'rights') {
+      let payload: unknown;
+      try { payload = JSON.parse(bodyText); } catch { return json({error: 'invalid_json'}, 400); }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
+      const item = payload as Record<string, unknown>;
+      if (item.distribution_rights_verified === true || item.age_verified === true || item.consent_verified === true) {
+        return json({
+          error: 'evidence_verification_required',
+          message: 'Không chấp nhận cờ xác minh do trình duyệt tự gửi. Cần dịch vụ máy chủ kiểm tra bằng chứng trước khi ghi nhận trạng thái đã xác minh.',
+        }, 409);
+      }
+    }
+    if (recordAction?.[2] === 'review') {
+      let payload: unknown;
+      try { payload = JSON.parse(bodyText); } catch { return json({error: 'invalid_json'}, 400); }
+      if (payload && typeof payload === 'object' && !Array.isArray(payload) &&
+        (payload as Record<string, unknown>).action === 'approve') {
+        return json({
+          error: 'evidence_verification_required',
+          message: 'Tạm khóa phê duyệt tại Worker: chưa có hợp đồng xác minh bằng chứng phía máy chủ. Bản ghi vẫn ở trạng thái chờ duyệt.',
+        }, 409);
+      }
     }
   }
 
