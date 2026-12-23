@@ -43,15 +43,19 @@ jobs:
           [[ -n "$SESSION_SECRET" ]] || missing+=(KINOSTREAM_SESSION_SECRET)
           [[ -n "$API_BASE" ]] || missing+=(KINOSTREAM_AI_BOT_API_BASE)
           [[ -n "$ADMIN_TOKEN" ]] || missing+=(KINOSTREAM_ADMIN_TOKEN)
-          [[ -n "$EVIDENCE_VERIFIER_URL" ]] || missing+=(KINOSTREAM_EVIDENCE_VERIFIER_URL)
-          [[ -n "$EVIDENCE_VERIFIER_TOKEN" ]] || missing+=(KINOSTREAM_EVIDENCE_VERIFIER_TOKEN)
           if (( ${#missing[@]} )); then
             printf 'Missing GitHub Actions secrets: %s\n' "${missing[*]}"
             exit 1
           fi
           (( ${#SESSION_SECRET} >= 32 )) || { echo "KINOSTREAM_SESSION_SECRET must be at least 32 characters."; exit 1; }
           case "$API_BASE" in https://*) ;; *) echo "KINOSTREAM_AI_BOT_API_BASE must use HTTPS."; exit 1 ;; esac
-          case "$EVIDENCE_VERIFIER_URL" in https://*) ;; *) echo "KINOSTREAM_EVIDENCE_VERIFIER_URL must use HTTPS."; exit 1 ;; esac
+          if [[ -n "$EVIDENCE_VERIFIER_URL" || -n "$EVIDENCE_VERIFIER_TOKEN" ]]; then
+            [[ -n "$EVIDENCE_VERIFIER_URL" && -n "$EVIDENCE_VERIFIER_TOKEN" ]] || {
+              echo "Configure both KINOSTREAM_EVIDENCE_VERIFIER_URL and KINOSTREAM_EVIDENCE_VERIFIER_TOKEN together."
+              exit 1
+            }
+            case "$EVIDENCE_VERIFIER_URL" in https://*) ;; *) echo "KINOSTREAM_EVIDENCE_VERIFIER_URL must use HTTPS."; exit 1 ;; esac
+          fi
           if [[ -n "$AUTH_SESSION_SECRET" || -n "$RESEND_API_KEY" || -n "$AUTH_EMAIL_FROM" ]]; then
             [[ -n "$AUTH_SESSION_SECRET" && ${#AUTH_SESSION_SECRET} -ge 32 && -n "$RESEND_API_KEY" && -n "$AUTH_EMAIL_FROM" ]] || {
               echo "Email OTP requires all three KINOSTREAM_AUTH_SESSION_SECRET, KINOSTREAM_RESEND_API_KEY and KINOSTREAM_AUTH_EMAIL_FROM secrets."
@@ -124,7 +128,7 @@ jobs:
           put_secret ADMIN_TOKEN "$ADMIN_TOKEN"
           put_secret EVIDENCE_VERIFIER_URL "$EVIDENCE_VERIFIER_URL"
           put_secret EVIDENCE_VERIFIER_TOKEN "$EVIDENCE_VERIFIER_TOKEN"
-          for pair in "STREAM_API_TOKEN:$STREAM_API_TOKEN" "AUTH_SESSION_SECRET:$AUTH_SESSION_SECRET" "RESEND_API_KEY:$RESEND_API_KEY" "AUTH_EMAIL_FROM:$AUTH_EMAIL_FROM"; do
+          for pair in "STREAM_API_TOKEN:$STREAM_API_TOKEN" "EVIDENCE_VERIFIER_URL:$EVIDENCE_VERIFIER_URL" "EVIDENCE_VERIFIER_TOKEN:$EVIDENCE_VERIFIER_TOKEN" "AUTH_SESSION_SECRET:$AUTH_SESSION_SECRET" "RESEND_API_KEY:$RESEND_API_KEY" "AUTH_EMAIL_FROM:$AUTH_EMAIL_FROM"; do
             key="${pair%%:*}"
             value="${pair#*:}"
             if [[ -n "$value" ]]; then put_secret "$key" "$value"; fi
