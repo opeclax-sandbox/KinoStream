@@ -286,6 +286,10 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
     const normalized=value.trim().toLowerCase().replace(/[\s-]+/g,"_");
     return liveMarkers.has(normalized)||normalized.includes("telegram_live");
   })))return false;
+  const identityText=[item.title,item.description,metadata.title,metadata.description].filter((value)=>typeof value==="string").join(" ");
+  if(/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(identityText))return false;
+  const sourceUrls=[item.stream_url,item.source_url,item.manifest_url,metadata.stream_url,metadata.source_url,metadata.manifest_url];
+  if(sourceUrls.some((value)=>typeof value==="string"&&/\/live-bvc\/|\/live\//i.test(value)))return false;
   const rightsStatus=String(item.rights_status??metadata.rights_status??"").toLowerCase();
   const publicationStatus=String(item.publication_status??metadata.publication_status??"").toLowerCase();
   const evidenceRefs=[item.distribution_evidence_ref??metadata.distribution_evidence_ref,item.age_evidence_ref??metadata.age_evidence_ref,item.consent_evidence_ref??metadata.consent_evidence_ref];
@@ -293,15 +297,25 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const validUntil=Date.parse(String(item.valid_until??metadata.valid_until??""));
   const attestationId=item.verification_attestation_id??metadata.verification_attestation_id;
   const verificationMethod=item.verification_method??metadata.verification_method;
-  const safetyStatus=String(item.safety_status??item.safety_classification??metadata.safety_status??metadata.safety_classification??"").toUpperCase();
-  return ["approved","cleared","licensed"].includes(rightsStatus)&&
-    ["published","public","active"].includes(publicationStatus)&&
+  const rawManual=item.manual_attestation??metadata.manual_attestation;
+  const manual=rawManual&&typeof rawManual==="object"&&!Array.isArray(rawManual)?rawManual as Record<string,unknown>:{};
+  const manualAttested=verificationMethod==="manual_admin_attestation"&&
+    manual.distribution_rights===true&&manual.adult_age===true&&manual.informed_consent===true&&manual.content_safety===true&&
+    typeof manual.reviewer_id==="string"&&Boolean(manual.reviewer_id.trim())&&
+    typeof manual.reviewed_at==="string"&&Number.isFinite(Date.parse(manual.reviewed_at))&&
+    typeof manual.audit_id==="string"&&manual.audit_id===attestationId;
+  const serverAttested=verificationMethod==="server_evidence_verifier"&&
     evidenceRefs.every((value)=>typeof value==="string"&&Boolean(value.trim()))&&
-    evidenceFlags.every((value)=>value===true)&&
-    verificationMethod==="server_evidence_verifier"&&
     typeof attestationId==="string"&&Boolean(attestationId.trim())&&
-    Number.isFinite(validUntil)&&validUntil>Date.now()&&
-    ["SAFE","APPROVED","CLEARED","LOW_RISK"].includes(safetyStatus);
+    Number.isFinite(validUntil)&&validUntil>Date.now();
+  const safetyStatus=String(item.safety_status??item.safety_classification??metadata.safety_status??metadata.safety_classification??"").toUpperCase();
+  const safetyCleared=["SAFE","APPROVED","CLEARED","LOW_RISK"].includes(safetyStatus)||
+    (manualAttested&&safetyStatus==="ADMIN_REVIEWED_SAFE");
+  return ["approved","cleared","licensed","verified"].includes(rightsStatus)&&
+    ["published","public","active"].includes(publicationStatus)&&
+    (manualAttested||serverAttested)&&
+    evidenceFlags.every((value)=>value===true)&&
+    safetyCleared;
 }
 
 async function findVerifiedVodSource(id:string,env:WorkerEnv):Promise<Record<string,unknown>|null>{
