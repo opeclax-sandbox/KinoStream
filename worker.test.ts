@@ -450,9 +450,11 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
         {id: 'nested-live-2', title: 'Nested room type', status: 'approved', ...verifiedCatalogEvidence, metadata: {room_type: 'live_stream'}},
         {id: 'nested-live-3', title: 'Nested streaming type', status: 'approved', ...verifiedCatalogEvidence, metadata: {type: 'streaming'}},
         {id: 'empty-object-live-1', title: 'Empty object cannot mask live JSON', status: 'approved', ...verifiedCatalogEvidence, metadata: {}, metadata_json: JSON.stringify({is_live: true})},
-        {id: 'nested-poster-1', title: 'Nested poster asset', status: 'approved', ...verifiedCatalogEvidence, metadata: {}, metadata_json: JSON.stringify({artwork_url: 'https://img.example.test/nested-artwork.jpg'})},
-        {id: 'nested-poster-2', title: 'Camel case poster asset', status: 'approved', ...verifiedCatalogEvidence, metadata: {posterUrl: 'https://img.example.test/camel-poster.jpg'}},
-        {id: 'invalid-poster-1', title: 'Invalid poster URL', status: 'approved', ...verifiedCatalogEvidence, metadata: {poster_url: 'javascript:alert(1)'}},
+        {id: 'nested-poster-1', title: 'Nested poster asset', status: 'approved', ...verifiedCatalogEvidence, playback_url: 'https://media.example.test/nested.m3u8', metadata: {}, metadata_json: JSON.stringify({artwork_url: 'https://img.example.test/nested-artwork.jpg'})},
+        {id: 'nested-poster-2', title: 'Camel case poster asset', status: 'approved', ...verifiedCatalogEvidence, playback_url: 'https://media.example.test/camel.m3u8', metadata: {posterUrl: 'https://img.example.test/camel-poster.jpg'}},
+        {id: 'invalid-poster-1', title: 'Invalid poster URL', status: 'approved', ...verifiedCatalogEvidence, playback_url: 'https://media.example.test/invalid-poster.m3u8', metadata: {poster_url: 'javascript:alert(1)'}},
+        {id: 'missing-playback-1', title: 'Missing playback URL', status: 'approved', ...verifiedCatalogEvidence, metadata: {poster_url: 'https://img.example.test/no-playback.jpg'}},
+        {id: 'missing-poster-1', title: 'Missing poster image', status: 'approved', ...verifiedCatalogEvidence, playback_url: 'https://media.example.test/no-poster.m3u8'},
       ]});
     }
     assert.equal(url.pathname, '/api/video-sources/approved-1/playback');
@@ -469,9 +471,8 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
       {id: 'approved-1', title: 'Approved video', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/approved.jpg', status: 'approved', created_at: null},
       {id: 'nested-poster-1', title: 'Nested poster asset', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/nested-artwork.jpg', status: 'approved', created_at: null},
       {id: 'nested-poster-2', title: 'Camel case poster asset', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: 'https://img.example.test/camel-poster.jpg', status: 'approved', created_at: null},
-      {id: 'invalid-poster-1', title: 'Invalid poster URL', description: '', category: 'cinema', provider: 'video', stream_type: 'Protected VOD', thumbnail_url: null, status: 'approved', created_at: null},
     ],
-    total: 4,
+    total: 3,
   });
 
   const playback = await request('/api/video-sources/approved-1/playback');
@@ -563,9 +564,11 @@ test('public catalog proxy paginates beyond the upstream 500-row cap without dup
   const env = fixtures(t);
   const firstPage = Array.from({length: 500}, (_, index) => ({
     id: 'video-' + index, title: 'Video ' + index, status: 'approved', ...verifiedCatalogEvidence,
+    stream_url: 'https://media.example.test/video-' + index + '.m3u8', thumbnail_url: 'https://img.example.test/video-' + index + '.jpg',
   }));
   const secondPage = Array.from({length: 60}, (_, index) => ({
     id: 'video-' + (500 + index), title: 'Video ' + (500 + index), status: 'approved', ...verifiedCatalogEvidence,
+    stream_url: 'https://media.example.test/video-' + (500 + index) + '.m3u8', thumbnail_url: 'https://img.example.test/video-' + (500 + index) + '.jpg',
   }));
   const offsets: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {

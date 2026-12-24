@@ -567,7 +567,7 @@ export function VideoPlayerModal({
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/90 px-4 text-center">
                       <RefreshCw className="h-6 w-6 animate-spin text-white" aria-hidden="true" />
                       <p className="font-mono text-xs text-zinc-300">
-                        Đang kết nối luồng {item.hlsTag}...
+                        Đang kết nối {activeSource?.label || item.hlsTag}...
                       </p>
                     </div>
                   )}
