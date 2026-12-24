@@ -195,6 +195,46 @@ function normalizeCategory(raw: unknown): Exclude<MediaCategory, 'all'> {
   return 'cinema';
 }
 
+export function resolveAdminPosterUrl(
+  source: Record<string, unknown>,
+  metadata: Record<string, unknown> = {},
+): string {
+  const candidates = [
+    source.thumbnail_url,
+    source.poster_url,
+    metadata.thumbnail_url,
+    metadata.poster_url,
+    metadata.cover_url,
+    metadata.image_url,
+    metadata.cover,
+    metadata.poster,
+  ];
+  const existing = candidates.find((value): value is string =>
+    typeof value === 'string' && /^https:\/\//i.test(value.trim()),
+  );
+  if (existing) return existing.trim();
+
+  const rawUid = metadata.stream_uid ?? metadata.streamUid ?? metadata.cloudflare_stream_uid ?? metadata.uid;
+  let uid = typeof rawUid === 'string' ? rawUid.trim() : '';
+  const rawStreamUrl = typeof source.stream_url === 'string'
+    ? source.stream_url
+    : typeof source.manifest_url === 'string' ? source.manifest_url : '';
+  if (!uid && rawStreamUrl) {
+    try {
+      const parsed = new URL(rawStreamUrl);
+      const trustedHost = parsed.hostname === 'videodelivery.net' ||
+        parsed.hostname === 'cloudflarestream.com' ||
+        /^customer-[a-z0-9-]+\.cloudflarestream\.com$/i.test(parsed.hostname);
+      const firstPathSegment = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      if (trustedHost) uid = firstPathSegment;
+    } catch {
+      // An invalid stream URL cannot be used to infer a Cloudflare Stream poster.
+    }
+  }
+  if (!/^[a-zA-Z0-9_-]{8,128}$/.test(uid)) return '';
+  return 'https://videodelivery.net/' + encodeURIComponent(uid) + '/thumbnails/thumbnail.jpg?time=1s';
+}
+
 export function inferStreamTag(streamUrl: string): string {
   const lower = streamUrl.toLowerCase();
   if (lower.includes('.m3u8')) return 'HLS Adaptive';
