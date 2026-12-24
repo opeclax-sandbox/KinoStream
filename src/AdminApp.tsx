@@ -524,7 +524,7 @@ export default function AdminApp() {
     });
     const missing = targets.length - ready.length;
     if (!ready.length) {
-      setNotice({type: 'error', message: 'Chưa có video nào đủ ba tham chiếu bằng chứng riêng. Các video còn thiếu vẫn giữ nguyên trạng thái chờ duyệt.'});
+      setNotice({type: 'error', message: 'Chưa có video nào được xác nhận đủ bốn mục kiểm tra. Các video còn thiếu vẫn giữ nguyên trạng thái chờ duyệt.'});
       return;
     }
     const confirmed = window.confirm(
