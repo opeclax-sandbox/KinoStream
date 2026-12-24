@@ -5,7 +5,7 @@ import {SpeedInsights} from '@vercel/speed-insights/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
-  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, resolveAdminPlaybackUrl, resolveAdminPosterUrl,
+  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterUrl,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
@@ -73,15 +73,7 @@ export default function AdminApp() {
     }
     signal.throwIfAborted();
     const mappedSources = sourceItems.map((item: any): AdminSourceRecord => {
-      let metadata = item.metadata;
-      if (!metadata && typeof item.metadata_json === 'string') {
-        try {
-          metadata = JSON.parse(item.metadata_json);
-        } catch {
-          metadata = {};
-        }
-      }
-      const safeMetadata = metadata && typeof metadata === 'object' ? metadata : {};
+      const safeMetadata = normalizeAdminMetadata(item.metadata, item.metadata_json);
       const streamUrl = resolveAdminPlaybackUrl(item, safeMetadata);
       const thumbnailUrl = resolveAdminPosterUrl(item, safeMetadata);
       return {
