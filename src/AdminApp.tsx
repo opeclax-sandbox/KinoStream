@@ -113,10 +113,10 @@ export default function AdminApp() {
           autoUrlSyncRef.current.add(record.id);
           try {
             const payload: Record<string, string> = {};
-            if (record.autoPlaybackNeedsSave && /^https:\\/\\//i.test(record.streamUrl)) {
+            if (record.autoPlaybackNeedsSave && record.streamUrl.startsWith('https://')) {
               payload.stream_url = record.streamUrl;
             }
-            if (record.autoPosterNeedsSave && record.thumbnailUrl && /^https:\\/\\//i.test(record.thumbnailUrl)) {
+            if (record.autoPosterNeedsSave && record.thumbnailUrl?.startsWith('https://')) {
               const imageLoaded = await new Promise<boolean>((resolve) => {
                 const image = new Image();
                 image.onload = () => resolve(true);
