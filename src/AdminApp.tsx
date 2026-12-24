@@ -1143,8 +1143,8 @@ export default function AdminApp() {
                       </div>
 
                       <div className="space-y-2 border-t border-white/[0.1] pt-3">
-                        {src.thumbnailUrl && !posterImageErrors[src.id] ? (
-                          <img src={src.thumbnailUrl} alt={'Ảnh bìa ' + src.title} loading="lazy" onError={() => setPosterImageErrors((current) => ({...current, [src.id]: true}))} onLoad={() => setPosterImageErrors((current) => ({...current, [src.id]: false}))} className="aspect-video w-full max-h-44 border border-white/[0.12] object-cover" />
+                        {(posterUrls[src.id] ?? src.thumbnailUrl) && !posterImageErrors[src.id] ? (
+                          <img src={posterUrls[src.id] ?? src.thumbnailUrl} alt={'Ảnh bìa ' + src.title} loading="lazy" onError={() => setPosterImageErrors((current) => ({...current, [src.id]: true}))} onLoad={() => setPosterImageErrors((current) => ({...current, [src.id]: false}))} className="aspect-video w-full max-h-44 border border-white/[0.12] object-cover" />
                         ) : (
                           <div className="flex aspect-video w-full max-h-44 items-center justify-center border border-dashed border-white/[0.18] text-xs text-zinc-500">
                             {posterImageErrors[src.id] ? 'Ảnh bìa không tải được · cần thay ảnh' : 'Chưa có ảnh bìa thật'}
