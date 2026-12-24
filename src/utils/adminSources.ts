@@ -10,6 +10,7 @@ export interface AdminSourceRecord {
   category: Exclude<MediaCategory, 'all'>;
   categoryLabel: string;
   streamUrl: string;
+  thumbnailUrl?: string;
   resolution: StreamQuality;
   durationSec: number;
   origin: string;
