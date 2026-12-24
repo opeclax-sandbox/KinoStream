@@ -286,6 +286,10 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
     const normalized=value.trim().toLowerCase().replace(/[\s-]+/g,"_");
     return liveMarkers.has(normalized)||normalized.includes("telegram_live");
   })))return false;
+  const identityText=[item.title,item.description,metadata.title,metadata.description].filter((value)=>typeof value==="string").join(" ");
+  if(/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(identityText))return false;
+  const sourceUrls=[item.stream_url,item.source_url,item.manifest_url,metadata.stream_url,metadata.source_url,metadata.manifest_url];
+  if(sourceUrls.some((value)=>typeof value==="string"&&/\\/live-bvc\\/|\\/live\\//i.test(value)))return false;
   const rightsStatus=String(item.rights_status??metadata.rights_status??"").toLowerCase();
   const publicationStatus=String(item.publication_status??metadata.publication_status??"").toLowerCase();
   const evidenceRefs=[item.distribution_evidence_ref??metadata.distribution_evidence_ref,item.age_evidence_ref??metadata.age_evidence_ref,item.consent_evidence_ref??metadata.consent_evidence_ref];
