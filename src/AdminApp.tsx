@@ -190,6 +190,7 @@ export default function AdminApp() {
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
   const [bulkEvidence, setBulkEvidence] = useState<Record<string, ManualAttestation>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -618,43 +619,50 @@ export default function AdminApp() {
     if (!confirmed) return;
 
     setBulkBusy(true);
+    setBulkProgress({done: 0, total: ready.length});
     let approved = 0;
+    let completed = 0;
     const failedIds: string[] = [];
     const failureMessages: string[] = [];
-    for (const record of ready) {
-      try {
-        const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
-        if (posterUrl !== (record.thumbnailUrl || '')) {
-          await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+    const concurrency = 5;
+    for (let offset = 0; offset < ready.length; offset += concurrency) {
+      const batch = ready.slice(offset, offset + concurrency);
+      await Promise.all(batch.map(async (record) => {
+        try {
+          const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
+          if (posterUrl !== (record.thumbnailUrl || '')) {
+            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+              method: 'PATCH',
+              body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster before bulk approval.'}),
+            });
+          }
+          const manualAttestation = {
+            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+          };
+          await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
             method: 'PATCH',
-            body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster before bulk approval.'}),
+            body: JSON.stringify({
+              reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+              manual_attestation: manualAttestation,
+            }),
           });
+          await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+            method: 'PATCH',
+            body: JSON.stringify({
+              action: 'approve',
+              reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+              manual_attestation: manualAttestation,
+            }),
+          });
+          approved += 1;
+        } catch (error) {
+          failedIds.push(record.id);
+          failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
+        } finally {
+          completed += 1;
         }
-        const manualAttestation = {
-          distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-        };
-        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-            manual_attestation: manualAttestation,
-          }),
-        });
-        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            action: 'approve',
-            reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-            manual_attestation: {
-              distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-            },
-          }),
-        });
-        approved += 1;
-      } catch (error) {
-        failedIds.push(record.id);
-        failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
-      }
+      }));
+      setBulkProgress({done: completed, total: ready.length});
     }
 
     await reloadSources().catch(() => undefined);
@@ -662,6 +670,7 @@ export default function AdminApp() {
     const missingIds = targets.filter((record) => !ready.some((candidate) => candidate.id === record.id)).map((record) => record.id);
     setSelectedSourceIds([...missingIds, ...failedIds]);
     setBulkBusy(false);
+    setBulkProgress({done: 0, total: 0});
     setNotice({
       type: approved > 0 ? 'success' : 'error',
       message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
@@ -1064,7 +1073,7 @@ export default function AdminApp() {
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40"
                   >
                     <Check className="h-4 w-4" />
-                    {bulkBusy ? 'Đang ghi nhận quyết định…' : 'Duyệt thủ công hàng loạt'}
+                    {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Duyệt thủ công hàng loạt'}
                   </button>
                 </div>
               )}
