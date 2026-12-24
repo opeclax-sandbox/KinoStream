@@ -29,71 +29,6 @@ type ImportRecord = {
   manifest_url?: unknown;
 };
 
-type EvidenceReferences = {
-  distribution_evidence_ref: string;
-  age_evidence_ref: string;
-  consent_evidence_ref: string;
-};
-
-type EvidenceAttestation = {
-  attestation_id: string;
-  expires_at: string;
-};
-
-async function verifyEvidence(
-  env: PagesContext['env'],
-  sourceId: string,
-  references: EvidenceReferences,
-): Promise<{attestation?: EvidenceAttestation; response?: Response}> {
-  const verifierUrl = env.EVIDENCE_VERIFIER_URL;
-  const verifierToken = env.EVIDENCE_VERIFIER_TOKEN;
-  let parsedVerifierUrl: URL | null = null;
-  try { if (verifierUrl) parsedVerifierUrl = new URL(verifierUrl); } catch { /* invalid verifier URL */ }
-  if (!parsedVerifierUrl || parsedVerifierUrl.protocol !== 'https:' || !verifierToken) {
-    return {response: json({
-      error: 'evidence_verifier_not_configured',
-      message: 'Chưa cấu hình dịch vụ xác minh bằng chứng phía máy chủ. Bản ghi tiếp tục ở trạng thái chờ duyệt.',
-    }, 503)};
-  }
-  try {
-    const upstream = await fetch(parsedVerifierUrl, {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
-      headers: {
-        authorization: 'Bearer ' + verifierToken,
-        'content-type': 'application/json',
-        accept: 'application/json',
-      },
-      body: JSON.stringify({source_id: sourceId, evidence: references}),
-    });
-    if (!upstream.ok) {
-      return {response: json({error: 'evidence_verification_failed', message: 'Dịch vụ xác minh chưa chấp thuận bằng chứng.'}, 422)};
-    }
-    const result: unknown = await upstream.json();
-    if (!result || typeof result !== 'object' || Array.isArray(result)) {
-      return {response: json({error: 'invalid_evidence_verifier_response'}, 502)};
-    }
-    const value = result as Record<string, unknown>;
-    const checks = value.checks && typeof value.checks === 'object' && !Array.isArray(value.checks)
-      ? value.checks as Record<string, unknown> : {};
-    const expiresAt = typeof value.expires_at === 'string' ? Date.parse(value.expires_at) : NaN;
-    if (
-      value.verified !== true ||
-      typeof value.attestation_id !== 'string' || !value.attestation_id.trim() ||
-      !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
-      checks.distribution_rights !== 'verified' ||
-      checks.age !== 'verified' ||
-      checks.consent !== 'verified'
-    ) {
-      return {response: json({error: 'evidence_not_verified', message: 'Bằng chứng chưa vượt qua đầy đủ các bước xác minh quyền phân phối, độ tuổi và đồng ý.'}, 422)};
-    }
-    return {attestation: {attestation_id: value.attestation_id, expires_at: new Date(expiresAt).toISOString()}};
-  } catch {
-    return {response: json({error: 'evidence_verifier_unavailable'}, 503)};
-  }
-}
-
 type InvalidRecordDetail = {
   index: number;
   external_id?: string;
@@ -232,10 +167,14 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   const {request, env} = context;
   const path = new URL(request.url).pathname;
   const base = '/api/admin/video-sources';
-  const recordAction = path.match(/^\/api\/admin\/video-sources\/([^/]+)\/(rights|review)$/);
+  const auditPath = path === base + '/audit';
+  const recordAction = path.match(/^\\/api\\/admin\\/video-sources\\/([^/]+)\\/(rights|review)$/);
   let upstreamPath: string;
   let method: string;
-  if (path === base) {
+  if (auditPath) {
+    upstreamPath = '';
+    method = 'GET';
+  } else if (path === base) {
     upstreamPath = base;
     method = 'GET';
   } else if (path === base + '/import') {
@@ -245,7 +184,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
     let id: string;
     try { id = decodeURIComponent(recordAction[1]); }
     catch { return json({error: 'invalid_id'}, 400); }
-    if (!id || id.length > 256 || /[/\\]/.test(id) || id === '.' || id === '..') {
+    if (!id || id.length > 256 || /[/\\\\]/.test(id) || id === '.' || id === '..') {
       return json({error: 'invalid_id'}, 400);
     }
     upstreamPath = base + '/' + encodeURIComponent(id) + '/' + recordAction[2];
@@ -257,9 +196,23 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   const denied = await requireSession(context);
   if (denied) return denied;
   if (method !== 'GET' && !sameOrigin(request)) return json({error: 'forbidden_origin'}, 403);
+
+  if (auditPath) {
+    if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
+    try {
+      const result = await env.DB.prepare(
+        'SELECT id, source_id, action, reviewer_id, reason, attestation_json, outcome, upstream_status, created_at, completed_at FROM admin_review_audit ORDER BY created_at DESC LIMIT 100',
+      ).all<Record<string, unknown>>();
+      return json({items: result.results});
+    } catch {
+      return json({error: 'admin_audit_unavailable'}, 503);
+    }
+  }
+
   if (!validConfig(env)) return json({error: 'admin_proxy_not_configured'}, 503);
 
   let bodyText: string | undefined;
+  let auditId: string | null = null;
   if (method !== 'GET') {
     bodyText = await request.text();
     if (bodyText.length > MAX_IMPORT_BODY_BYTES) return json({error: 'payload_too_large'}, 413);
@@ -267,43 +220,94 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       const rejection = await validateImportPayload(bodyText);
       if (rejection) return rejection;
     }
-    if (recordAction && (recordAction[2] === 'rights' || recordAction[2] === 'review')) {
+    if (recordAction) {
       let payload: unknown;
       try { payload = JSON.parse(bodyText); } catch { return json({error: 'invalid_json'}, 400); }
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
       const item = payload as Record<string, unknown>;
-      if (recordAction[2] === 'review' && item.action !== 'approve') {
-        // Reject/restrict actions do not require evidence approval.
-      } else {
-        const references: EvidenceReferences = {
-          distribution_evidence_ref: typeof item.distribution_evidence_ref === 'string' ? item.distribution_evidence_ref.trim() : '',
-          age_evidence_ref: typeof item.age_evidence_ref === 'string' ? item.age_evidence_ref.trim() : '',
-          consent_evidence_ref: typeof item.consent_evidence_ref === 'string' ? item.consent_evidence_ref.trim() : '',
-        };
-        if (Object.values(references).some((value) => !value || value.length > 2048)) {
-          return json({error: 'evidence_references_required'}, 400);
+      const action = recordAction[2] === 'rights' ? 'rights' : String(item.action || 'review');
+      const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
+      if (reason.length > 2000) return json({error: 'invalid_review_reason'}, 400);
+
+      if (recordAction[2] === 'review' && item.action === 'approve' || recordAction[2] === 'rights') {
+        const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
+          ? item.manual_attestation as Record<string, unknown> : {};
+        const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
+        if (requiredChecks.some((key) => supplied[key] !== true)) {
+          return json({
+            error: 'manual_attestation_required',
+            message: 'Cần xác nhận đã kiểm tra quyền phân phối, độ tuổi người trưởng thành, sự đồng ý và an toàn nội dung cho chính video này.',
+          }, 400);
         }
-        let sourceId: string;
-        try { sourceId = decodeURIComponent(recordAction[1]); } catch { return json({error: 'invalid_id'}, 400); }
-        const verified = await verifyEvidence(env, sourceId, references);
-        if (verified.response) return verified.response;
-        const attestation = verified.attestation!;
-        const normalized = {
-          ...item,
-          ...references,
+        const reviewerId = 'kinostream-admin';
+        const reviewedAt = new Date().toISOString();
+        auditId = crypto.randomUUID();
+        const attestation = {
+          distribution_rights: true,
+          adult_age: true,
+          informed_consent: true,
+          content_safety: true,
+          method: 'manual_admin_attestation',
+          reviewer_id: reviewerId,
+          reviewed_at: reviewedAt,
+          audit_id: auditId,
+        };
+        const metadata = item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
+          ? item.metadata as Record<string, unknown> : {};
+        Object.assign(item, {
+          manual_attestation: attestation,
           distribution_rights_verified: true,
           age_verified: true,
           consent_verified: true,
-          valid_until: attestation.expires_at,
-          verification_attestation_id: attestation.attestation_id,
-          verification_method: 'server_evidence_verifier',
-        };
-        bodyText = JSON.stringify(recordAction[2] === 'rights'
-          ? normalized
-          : {...normalized, action: 'approve'});
+          safety_status: 'ADMIN_REVIEWED_SAFE',
+          safety_classification: 'ADMIN_REVIEWED_SAFE',
+          verification_method: 'manual_admin_attestation',
+          verification_attestation_id: auditId,
+          attested_by: reviewerId,
+          attested_at: reviewedAt,
+          metadata: {
+            ...metadata,
+            manual_attestation: attestation,
+            verification_method: 'manual_admin_attestation',
+            verification_attestation_id: auditId,
+            safety_status: 'ADMIN_REVIEWED_SAFE',
+          },
+        });
+        if (recordAction[2] === 'review') item.action = 'approve';
+        bodyText = JSON.stringify(item);
+      }
+
+      if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
+      try {
+        const inserted = await env.DB.prepare(
+          'INSERT INTO admin_review_audit (id, source_id, action, reviewer_id, reason, attestation_json, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        ).bind(
+          auditId || crypto.randomUUID(),
+          decodeURIComponent(recordAction[1]),
+          action,
+          'kinostream-admin',
+          reason,
+          JSON.stringify(item.manual_attestation && typeof item.manual_attestation === 'object' ? item.manual_attestation : {}),
+          'pending',
+        ).run();
+        if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
+        if (!auditId) auditId = String((item.manual_attestation as Record<string, unknown> | undefined)?.audit_id || '');
+      } catch {
+        return json({error: 'admin_audit_write_failed'}, 503);
       }
     }
   }
+
+  const finishAudit = async (outcome: 'succeeded' | 'failed', status: number) => {
+    if (!auditId || !env.DB) return;
+    try {
+      await env.DB.prepare(
+        'UPDATE admin_review_audit SET outcome = ?, upstream_status = ?, completed_at = strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\') WHERE id = ?',
+      ).bind(outcome, status, auditId).run();
+    } catch {
+      // The pending audit row remains visible if completion recording fails.
+    }
+  };
 
   try {
     const upstream = await fetch(new URL(upstreamPath, env.AI_BOT_API_BASE), {
@@ -316,13 +320,14 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       },
       body: bodyText,
     });
-    // Keep authentication failure at the upstream distinct from a missing local session.
+    await finishAudit(upstream.ok ? 'succeeded' : 'failed', upstream.status);
     if (upstream.status === 401) return json({error: 'admin_upstream_unauthorized'}, 502);
     return new Response(upstream.body, {
       status: upstream.status,
       headers: {'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff'},
     });
   } catch {
+    await finishAudit('failed', 502);
     return json({error: 'admin_upstream_unavailable'}, 502);
   }
 }
