@@ -168,7 +168,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   const path = new URL(request.url).pathname;
   const base = '/api/admin/video-sources';
   const auditPath = path === base + '/audit';
-  const recordAction = path.match(/^\\/api\\/admin\\/video-sources\\/([^/]+)\\/(rights|review)$/);
+  const recordAction = path.match(/^\/api\/admin\/video-sources\/([^/]+)\/(rights|review)$/);
   let upstreamPath: string;
   let method: string;
   if (auditPath) {
@@ -229,7 +229,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
       if (reason.length > 2000) return json({error: 'invalid_review_reason'}, 400);
 
-      if (recordAction[2] === 'review' && item.action === 'approve' || recordAction[2] === 'rights') {
+      if ((recordAction[2] === 'review' && item.action === 'approve') || recordAction[2] === 'rights') {
         const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
           ? item.manual_attestation as Record<string, unknown> : {};
         const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
