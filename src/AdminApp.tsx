@@ -62,9 +62,16 @@ export default function AdminApp() {
     return payload;
   };
   const reloadSources = async () => {
-    const payload = await apiRequest('/api/admin/video-sources');
+    const pageSize = 500;
+    const firstPage = await apiRequest('/api/admin/video-sources?limit=' + pageSize + '&offset=0');
+    const sourceItems: any[] = [...(firstPage.items || [])];
+    const totalSources = Number(firstPage.total || sourceItems.length);
+    for (let offset = pageSize; offset < totalSources; offset += pageSize) {
+      const page = await apiRequest('/api/admin/video-sources?limit=' + pageSize + '&offset=' + offset);
+      sourceItems.push(...(page.items || []));
+    }
     signal.throwIfAborted();
-    setSources((payload.items || []).map((item: any): AdminSourceRecord => {
+    setSources(sourceItems.map((item: any): AdminSourceRecord => {
       let metadata = item.metadata;
       if (!metadata && typeof item.metadata_json === 'string') {
         try {
