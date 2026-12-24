@@ -243,6 +243,12 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
 
       if (sourceUpdate) {
         if (!isSafeHttps(item.thumbnail_url)) return json({error: 'valid_https_thumbnail_required'}, 400);
+        if (item.stream_url !== undefined && !isSafeHttps(item.stream_url)) {
+          return json({error: 'valid_https_stream_url_required'}, 400);
+        }
+        if (typeof item.stream_url === 'string' && /\/live-bvc\/|\/live\//i.test(item.stream_url)) {
+          return json({error: 'vod_stream_url_required'}, 400);
+        }
       } else if ((recordAction![2] === 'review' && item.action === 'approve') || recordAction![2] === 'rights') {
         const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
           ? item.manual_attestation as Record<string, unknown> : {};
@@ -305,7 +311,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           action,
           'kinostream-admin',
           reason,
-          JSON.stringify(sourceUpdate ? {changed_fields: ['thumbnail_url'], thumbnail_url: item.thumbnail_url} : item.manual_attestation && typeof item.manual_attestation === 'object' ? item.manual_attestation : {}),
+          JSON.stringify(sourceUpdate ? {changed_fields: ['thumbnail_url', ...(typeof item.stream_url === 'string' ? ['stream_url'] : [])], thumbnail_url: item.thumbnail_url, ...(typeof item.stream_url === 'string' ? {stream_url: item.stream_url} : {})} : item.manual_attestation && typeof item.manual_attestation === 'object' ? item.manual_attestation : {}),
           'pending',
         ).run();
         if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
