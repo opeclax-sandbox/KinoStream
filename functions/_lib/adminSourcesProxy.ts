@@ -179,7 +179,8 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   const base = '/api/admin/video-sources';
   const auditPath = path === base + '/audit';
   const recordAction = path.match(/^\/api\/admin\/video-sources\/([^/]+)\/(rights|review)$/);
-  const sourceUpdate = path.match(/^\/api\/admin\/video-sources\/([^/]+)$/);
+  const sourceUpdate = request.method === 'PATCH' && path !== base + '/import' && !auditPath
+    ? path.match(/^\/api\/admin\/video-sources\/([^/]+)$/) : null;
   let upstreamPath: string;
   let method: string;
   if (auditPath) {
