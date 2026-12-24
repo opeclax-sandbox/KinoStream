@@ -229,7 +229,7 @@ function collectMetadataValues(root: Record<string, unknown>): Record<string, un
     seen.add(value);
     const record = value as Record<string, unknown>;
     found.push(record);
-    for (const key of ['metadata', 'asset', 'media', 'video', 'image', 'images', 'artwork', 'poster', 'thumbnail', 'cover', 'preview', 'source', 'details']) {
+    for (const key of ['metadata', 'asset', 'assets', 'media', 'video', 'image', 'images', 'artwork', 'poster', 'thumbnail', 'cover', 'preview', 'source', 'details']) {
       const nested = record[key];
       if (Array.isArray(nested)) nested.forEach((entry) => visit(entry, depth + 1));
       else visit(nested, depth + 1);
