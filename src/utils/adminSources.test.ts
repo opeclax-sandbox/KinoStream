@@ -37,7 +37,7 @@ test('resolveAdminPosterUrl uses real HTTPS metadata posters or derives Cloudfla
     {stream_url: 'https://untrusted.example.test/Abc12345/manifest/video.m3u8'},
     {},
   ), '');
-  assert.equal(resolveAdminPosterUrl({stream_url: 'https://videodelivery.net/not-valid/manifest.m3u8'}, {}), '');
+  assert.equal(resolveAdminPosterUrl({stream_url: 'https://videodelivery.net/bad/manifest.m3u8'}, {}), '');
 });
 
 test('createDirectStreamSource builds record and blocks unsafe titles', () => {
