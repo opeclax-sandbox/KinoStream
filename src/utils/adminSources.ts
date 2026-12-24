@@ -219,7 +219,13 @@ function collectMetadataValues(root: Record<string, unknown>): Record<string, un
   const found: Record<string, unknown>[] = [];
   const seen = new Set<object>();
   const visit = (value: unknown, depth: number) => {
-    if (!value || typeof value !== 'object' || Array.isArray(value) || depth > 4 || seen.has(value)) return;
+    if (depth > 4 || value === null || value === undefined) return;
+    if (typeof value === 'string') {
+      const parsed = parseMetadataObject(value);
+      if (Object.keys(parsed).length) visit(parsed, depth + 1);
+      return;
+    }
+    if (typeof value !== 'object' || Array.isArray(value) || seen.has(value)) return;
     seen.add(value);
     const record = value as Record<string, unknown>;
     found.push(record);
@@ -244,6 +250,10 @@ export function resolveAdminPosterUrl(
     'artworkUrl', 'preview_image_url', 'previewImageUrl', 'still_url', 'stillUrl',
   ];
   for (const record of records) {
+    const role = String(record.type ?? record.role ?? record.kind ?? '').toLowerCase();
+    const directImage = record.url ?? record.src ?? record.secure_url ?? record.href;
+    if (/(poster|cover|thumbnail|image|artwork|still)/.test(role) &&
+      typeof directImage === 'string' && /^https:\/\//i.test(directImage.trim())) return directImage.trim();
     for (const key of posterKeys) {
       const value = record[key];
       if (typeof value === 'string' && /^https:\/\//i.test(value.trim())) return value.trim();
