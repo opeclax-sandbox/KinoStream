@@ -5,6 +5,16 @@ const MAX_IMPORT_BODY_BYTES = 512 * 1024;
 const MAX_PROBED_RECORDS = 20;
 const PROBE_CONCURRENCY = 4;
 
+function isSafeHttps(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 const MINOR_SIGNAL = /\b(minor|underage|child|children|teen|teenager|adolescent)\b|trẻ\s*em|thiếu\s*niên|vị\s*thành\s*niên|chưa\s*đủ\s*tuổi/i;
 const SEXUAL_SIGNAL = /\b(sexual|sex|nude|nudity|porn|erotic|explicit|exploitation|abuse)\b|khiêu\s*dâm|tình\s*dục|khỏa\s*thân|gợi\s*dục|xâm\s*hại|bóc\s*lột/i;
 
@@ -169,6 +179,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   const base = '/api/admin/video-sources';
   const auditPath = path === base + '/audit';
   const recordAction = path.match(/^\/api\/admin\/video-sources\/([^/]+)\/(rights|review)$/);
+  const sourceUpdate = path.match(/^\/api\/admin\/video-sources\/([^/]+)$/);
   let upstreamPath: string;
   let method: string;
   if (auditPath) {
@@ -180,14 +191,14 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   } else if (path === base + '/import') {
     upstreamPath = path;
     method = 'POST';
-  } else if (recordAction) {
+  } else if (recordAction || sourceUpdate) {
     let id: string;
-    try { id = decodeURIComponent(recordAction[1]); }
+    try { id = decodeURIComponent((recordAction || sourceUpdate)![1]); }
     catch { return json({error: 'invalid_id'}, 400); }
     if (!id || id.length > 256 || /[/\\\\]/.test(id) || id === '.' || id === '..') {
       return json({error: 'invalid_id'}, 400);
     }
-    upstreamPath = base + '/' + encodeURIComponent(id) + '/' + recordAction[2];
+    upstreamPath = base + '/' + encodeURIComponent(id) + (recordAction ? '/' + recordAction[2] : '');
     method = 'PATCH';
   } else {
     return json({error: 'not_found'}, 404);
@@ -220,16 +231,18 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       const rejection = await validateImportPayload(bodyText);
       if (rejection) return rejection;
     }
-    if (recordAction) {
+    if (recordAction || sourceUpdate) {
       let payload: unknown;
       try { payload = JSON.parse(bodyText); } catch { return json({error: 'invalid_json'}, 400); }
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
       const item = payload as Record<string, unknown>;
-      const action = recordAction[2] === 'rights' ? 'rights' : String(item.action || 'review');
+      const action = sourceUpdate ? 'poster_update' : recordAction![2] === 'rights' ? 'rights' : String(item.action || 'review');
       const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
-      if (reason.length > 2000) return json({error: 'invalid_review_reason'}, 400);
+      if (!reason || reason.length > 2000) return json({error: 'invalid_review_reason'}, 400);
 
-      if ((recordAction[2] === 'review' && item.action === 'approve') || recordAction[2] === 'rights') {
+      if (sourceUpdate) {
+        if (!isSafeHttps(item.thumbnail_url)) return json({error: 'valid_https_thumbnail_required'}, 400);
+      } else if ((recordAction![2] === 'review' && item.action === 'approve') || recordAction![2] === 'rights') {
         const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
           ? item.manual_attestation as Record<string, unknown> : {};
         const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
@@ -287,11 +300,11 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           'INSERT INTO admin_review_audit (id, source_id, action, reviewer_id, reason, attestation_json, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)',
         ).bind(
           auditId,
-          decodeURIComponent(recordAction[1]),
+          decodeURIComponent((recordAction || sourceUpdate)![1]),
           action,
           'kinostream-admin',
           reason,
-          JSON.stringify(item.manual_attestation && typeof item.manual_attestation === 'object' ? item.manual_attestation : {}),
+          JSON.stringify(sourceUpdate ? {changed_fields: ['thumbnail_url'], thumbnail_url: item.thumbnail_url} : item.manual_attestation && typeof item.manual_attestation === 'object' ? item.manual_attestation : {}),
           'pending',
         ).run();
         if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
