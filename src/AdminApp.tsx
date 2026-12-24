@@ -86,6 +86,7 @@ export default function AdminApp() {
         categoryLabel: item.category || 'Chờ phân loại',
         streamUrl: item.stream_url || item.manifest_url || metadata?.manifest_url || metadata?.source_manifest_url || '',
         thumbnailUrl: item.thumbnail_url || metadata?.thumbnail_url || metadata?.poster_url || metadata?.cover_url || '',
+        isLive: [metadata?.is_live, metadata?.isLive, metadata?.live, metadata?.is_live_stream, metadata?.isLiveStream, metadata?.live_enabled].some((value) => value === true || value === 1 || value === 'true' || value === '1'),
         resolution: metadata?.resolution === '720p' || metadata?.resolution === '480p' ? metadata.resolution : '1080p',
         durationSec: 0, origin: item.provider,
         status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
@@ -200,7 +201,7 @@ export default function AdminApp() {
   }, [savedIds]);
 
   const isLiveSourceRecord = (item: AdminSourceRecord) =>
-    /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test([item.title, item.streamUrl, item.origin].join(' ')) ||
+    Boolean(item.isLive) || /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test([item.title, item.streamUrl, item.origin].join(' ')) ||
     /\/live-bvc\/|\/live\//i.test(item.streamUrl || '');
 
   const counts = useMemo(() => {
