@@ -575,8 +575,8 @@ export default function AdminApp() {
     setNotice({
       type: approved > 0 ? 'success' : 'error',
       message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
-        (missing ? missing + ' video thiếu bằng chứng vẫn chờ duyệt. ' : '') +
-        (failedIds.length ? failedIds.length + ' video xác minh thất bại, vẫn được giữ lại. ' : '') +
+        (missing ? missing + ' video chưa đủ xác nhận vẫn chờ duyệt. ' : '') +
+        (failedIds.length ? failedIds.length + ' video chưa hoàn tất thao tác duyệt, vẫn được giữ lại. ' : '') +
         (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
     });
   };
@@ -665,7 +665,7 @@ export default function AdminApp() {
                 Quản lý video & phê duyệt
               </h1>
               <p className="mt-1 text-sm leading-relaxed text-zinc-400">
-                Quản lý toàn bộ nguồn video. Chỉ video đã duyệt, đủ bằng chứng quyền phân phối và xác minh an toàn mới được công khai.
+                Quản lý toàn bộ nguồn video. Chỉ video đã duyệt và được Admin xác nhận thủ công đủ bốn mục kiểm tra mới được công khai.
               </p>
             </div>
 
