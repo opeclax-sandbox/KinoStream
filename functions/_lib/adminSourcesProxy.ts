@@ -187,7 +187,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
     upstreamPath = '';
     method = 'GET';
   } else if (path === base) {
-    upstreamPath = base;
+    upstreamPath = base + new URL(request.url).search;
     method = 'GET';
   } else if (path === base + '/import') {
     upstreamPath = path;
