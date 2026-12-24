@@ -10,6 +10,7 @@ on:
       - feat/top-hamburger-video-navigation
       - fix/vod-only-clean-main-preview
       - fix/vod-catalog-approval-status-duplicate
+      - feat/manual-admin-attestation-preview
   workflow_dispatch:
 
 permissions:
@@ -22,7 +23,7 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/vod-catalog-approval-status-duplicate'
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/vod-catalog-approval-status-duplicate' || github.ref_name == 'feat/manual-admin-attestation-preview'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -40,8 +41,6 @@ jobs:
           API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
           ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
           STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
-          EVIDENCE_VERIFIER_URL: ${{ secrets.KINOSTREAM_EVIDENCE_VERIFIER_URL }}
-          EVIDENCE_VERIFIER_TOKEN: ${{ secrets.KINOSTREAM_EVIDENCE_VERIFIER_TOKEN }}
         run: |
           set -euo pipefail
           missing=()
@@ -51,8 +50,6 @@ jobs:
           [[ -n "$SESSION_SECRET" ]] || missing+=(KINOSTREAM_SESSION_SECRET)
           [[ -n "$API_BASE" ]] || missing+=(KINOSTREAM_AI_BOT_API_BASE)
           [[ -n "$ADMIN_TOKEN" ]] || missing+=(KINOSTREAM_ADMIN_TOKEN)
-          [[ -n "$EVIDENCE_VERIFIER_URL" ]] || missing+=(KINOSTREAM_EVIDENCE_VERIFIER_URL)
-          [[ -n "$EVIDENCE_VERIFIER_TOKEN" ]] || missing+=(KINOSTREAM_EVIDENCE_VERIFIER_TOKEN)
           if (( ${#missing[@]} )); then
             printf 'Missing GitHub Actions secrets: %s\n' "${missing[*]}"
             exit 1
@@ -64,10 +61,6 @@ jobs:
           case "$API_BASE" in
             https://*) ;;
             *) echo "KINOSTREAM_AI_BOT_API_BASE must be an HTTPS URL."; exit 1 ;;
-          esac
-          case "$EVIDENCE_VERIFIER_URL" in
-            https://*) ;;
-            *) echo "KINOSTREAM_EVIDENCE_VERIFIER_URL must be an HTTPS URL."; exit 1 ;;
           esac
 
       - name: Set up Node.js
@@ -120,16 +113,12 @@ jobs:
           AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
           ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
           STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
-          EVIDENCE_VERIFIER_URL: ${{ secrets.KINOSTREAM_EVIDENCE_VERIFIER_URL }}
-          EVIDENCE_VERIFIER_TOKEN: ${{ secrets.KINOSTREAM_EVIDENCE_VERIFIER_TOKEN }}
         run: |
           set -euo pipefail
           printf '%s' "$KINOSTREAM_ADMIN_PASSWORD" | npx --yes wrangler@4 secret put KINOSTREAM_ADMIN_PASSWORD --name kinostream-preview
           printf '%s' "$KINOSTREAM_SESSION_SECRET" | npx --yes wrangler@4 secret put KINOSTREAM_SESSION_SECRET --name kinostream-preview
           printf '%s' "$AI_BOT_API_BASE" | npx --yes wrangler@4 secret put AI_BOT_API_BASE --name kinostream-preview
           printf '%s' "$ADMIN_TOKEN" | npx --yes wrangler@4 secret put ADMIN_TOKEN --name kinostream-preview
-          printf '%s' "$EVIDENCE_VERIFIER_URL" | npx --yes wrangler@4 secret put EVIDENCE_VERIFIER_URL --name kinostream-preview
-          printf '%s' "$EVIDENCE_VERIFIER_TOKEN" | npx --yes wrangler@4 secret put EVIDENCE_VERIFIER_TOKEN --name kinostream-preview
           if [[ -n "$STREAM_API_TOKEN" ]]; then
             printf '%s' "$STREAM_API_TOKEN" | npx --yes wrangler@4 secret put STREAM_API_TOKEN --name kinostream-preview
           fi
