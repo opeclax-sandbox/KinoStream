@@ -242,8 +242,11 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       if (!reason || reason.length > 2000) return json({error: 'invalid_review_reason'}, 400);
 
       if (sourceUpdate) {
-        if (!isSafeHttps(item.thumbnail_url)) return json({error: 'valid_https_thumbnail_required'}, 400);
-        if (item.stream_url !== undefined && !isSafeHttps(item.stream_url)) {
+        const hasPoster = item.thumbnail_url !== undefined;
+        const hasPlayback = item.stream_url !== undefined;
+        if (!hasPoster && !hasPlayback) return json({error: 'media_url_required'}, 400);
+        if (hasPoster && !isSafeHttps(item.thumbnail_url)) return json({error: 'valid_https_thumbnail_required'}, 400);
+        if (hasPlayback && !isSafeHttps(item.stream_url)) {
           return json({error: 'valid_https_stream_url_required'}, 400);
         }
         if (typeof item.stream_url === 'string' && /\/live-bvc\/|\/live\//i.test(item.stream_url)) {
@@ -311,7 +314,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           action,
           'kinostream-admin',
           reason,
-          JSON.stringify(sourceUpdate ? {changed_fields: ['thumbnail_url', ...(typeof item.stream_url === 'string' ? ['stream_url'] : [])], thumbnail_url: item.thumbnail_url, ...(typeof item.stream_url === 'string' ? {stream_url: item.stream_url} : {})} : item.manual_attestation && typeof item.manual_attestation === 'object' ? item.manual_attestation : {}),
+          JSON.stringify(sourceUpdate ? {changed_fields: [...(typeof item.thumbnail_url === 'string' ? ['thumbnail_url'] : []), ...(typeof item.stream_url === 'string' ? ['stream_url'] : [])], ...(typeof item.thumbnail_url === 'string' ? {thumbnail_url: item.thumbnail_url} : {}), ...(typeof item.stream_url === 'string' ? {stream_url: item.stream_url} : {})} : item.manual_attestation && typeof item.manual_attestation === 'object' ? item.manual_attestation : {}),
           'pending',
         ).run();
         if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
