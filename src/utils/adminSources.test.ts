@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_ADMIN_SOURCES,
   resolveAdminPosterUrl,
+  resolveAdminPlaybackUrl,
   approveAllPendingSources,
   createDirectStreamSource,
   getApprovedMediaItems,
@@ -38,6 +39,30 @@ test('resolveAdminPosterUrl uses real HTTPS metadata posters or derives Cloudfla
     {},
   ), '');
   assert.equal(resolveAdminPosterUrl({stream_url: 'https://videodelivery.net/bad/manifest.m3u8'}, {}), '');
+});
+
+
+test('resolveAdminPlaybackUrl prefers real HTTPS playback URLs and derives Cloudflare Stream HLS only from trusted provider metadata', () => {
+  assert.equal(resolveAdminPlaybackUrl(
+    {stream_url: 'https://cdn.example.test/video.m3u8', provider: 'partner'},
+    {stream_uid: 'Abc12345'},
+  ), 'https://cdn.example.test/video.m3u8');
+  assert.equal(resolveAdminPlaybackUrl(
+    {provider: 'cloudflare_stream'},
+    {stream_uid: 'Abc12345'},
+  ), 'https://videodelivery.net/Abc12345/manifest/video.m3u8');
+  assert.equal(resolveAdminPlaybackUrl(
+    {provider: 'partner'},
+    {stream_uid: 'Abc12345'},
+  ), '');
+  assert.equal(resolveAdminPlaybackUrl(
+    {provider: 'cloudflare_stream'},
+    {stream_uid: 'bad'},
+  ), '');
+  assert.equal(resolveAdminPlaybackUrl(
+    {sources: [{url: 'https://edge.example.test/master.m3u8'}]},
+    {},
+  ), 'https://edge.example.test/master.m3u8');
 });
 
 test('createDirectStreamSource builds record and blocks unsafe titles', () => {
