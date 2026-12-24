@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_ADMIN_SOURCES,
   resolveAdminPosterUrl,
+  normalizeAdminMetadata,
   resolveAdminPlaybackUrl,
   approveAllPendingSources,
   createDirectStreamSource,
@@ -41,6 +42,22 @@ test('resolveAdminPosterUrl uses real HTTPS metadata posters or derives Cloudfla
   assert.equal(resolveAdminPosterUrl({stream_url: 'https://videodelivery.net/bad/manifest.m3u8'}, {}), '');
 });
 
+
+test('normalizes metadata returned as JSON strings and resolves nested poster URL aliases', () => {
+  const metadata = normalizeAdminMetadata(
+    '{"metadata":"{\\"assets\\":{\\"poster\\":{\\"url\\":\\"https://cdn.example.test/nested-cover.jpg\\"}}}"}',
+    '{"cover_url":"https://cdn.example.test/fallback-cover.jpg"}',
+  );
+  assert.equal(resolveAdminPosterUrl({}, metadata), 'https://cdn.example.test/nested-cover.jpg');
+  assert.equal(resolveAdminPosterUrl(
+    {},
+    {images: [{type: 'poster', url: 'https://cdn.example.test/image-array.jpg'}]},
+  ), 'https://cdn.example.test/image-array.jpg');
+  assert.equal(resolveAdminPosterUrl(
+    {source_url: 'https://videodelivery.net/Abc12345/manifest/video.m3u8'},
+    {},
+  ), 'https://videodelivery.net/Abc12345/thumbnails/thumbnail.jpg?time=1s');
+});
 
 test('resolveAdminPlaybackUrl prefers real HTTPS playback URLs and derives Cloudflare Stream HLS only from trusted provider metadata', () => {
   assert.equal(resolveAdminPlaybackUrl(
