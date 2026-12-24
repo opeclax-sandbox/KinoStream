@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_ADMIN_SOURCES,
   resolveAdminPosterUrl,
+  resolveAdminPosterCandidates,
   normalizeAdminMetadata,
   resolveAdminPlaybackUrl,
   approveAllPendingSources,
@@ -57,6 +58,20 @@ test('normalizes metadata returned as JSON strings and resolves nested poster UR
     {source_url: 'https://videodelivery.net/Abc12345/manifest/video.m3u8'},
     {},
   ), 'https://videodelivery.net/Abc12345/thumbnails/thumbnail.jpg?time=1s');
+});
+
+test('resolveAdminPosterCandidates returns unique real poster fallbacks in priority order', () => {
+  assert.deepEqual(resolveAdminPosterCandidates(
+    {thumbnail_url: 'https://cdn.example.test/broken.jpg'},
+    {
+      assets: {poster: {url: 'https://cdn.example.test/working-poster.jpg'}},
+      images: [{type: 'thumbnail', url: 'https://cdn.example.test/alternate.jpg'}],
+    },
+  ), [
+    'https://cdn.example.test/broken.jpg',
+    'https://cdn.example.test/alternate.jpg',
+    'https://cdn.example.test/working-poster.jpg',
+  ]);
 });
 
 test('resolveAdminPlaybackUrl prefers real HTTPS playback URLs and derives Cloudflare Stream HLS only from trusted provider metadata', () => {
