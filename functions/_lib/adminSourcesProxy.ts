@@ -278,11 +278,12 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       }
 
       if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
+      if (!auditId) auditId = crypto.randomUUID();
       try {
         const inserted = await env.DB.prepare(
           'INSERT INTO admin_review_audit (id, source_id, action, reviewer_id, reason, attestation_json, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)',
         ).bind(
-          auditId || crypto.randomUUID(),
+          auditId,
           decodeURIComponent(recordAction[1]),
           action,
           'kinostream-admin',
@@ -291,7 +292,6 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           'pending',
         ).run();
         if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
-        if (!auditId) auditId = String((item.manual_attestation as Record<string, unknown> | undefined)?.audit_id || '');
       } catch {
         return json({error: 'admin_audit_write_failed'}, 503);
       }
