@@ -171,6 +171,9 @@ export default function AdminApp() {
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
+  const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
+  const [bulkEvidence, setBulkEvidence] = useState<Record<string, {distribution: string; age: string; consent: string}>>({});
+  const [bulkBusy, setBulkBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -207,6 +210,11 @@ export default function AdminApp() {
         .includes(q);
     });
   }, [sources, filterTab, searchQuery]);
+
+  const visiblePendingSources = filteredSources.filter((item) => item.status === 'pending');
+  const selectedPendingSources = sources.filter((item) => item.status === 'pending' && selectedSourceIds.includes(item.id));
+  const allVisiblePendingSelected = visiblePendingSources.length > 0 &&
+    visiblePendingSources.every((item) => selectedSourceIds.includes(item.id));
 
   const handleUploadVodFile = async () => {
     if (!vodFile || !isApiConnected || vodUploading) return;
@@ -504,8 +512,63 @@ export default function AdminApp() {
     }
   };
 
-  const handleApproveAll = () => {
-    setNotice({type: 'error', message: 'Không hỗ trợ duyệt hàng loạt. Mỗi nguồn cần bằng chứng quyền riêng.'});
+  const handleApproveAll = async () => {
+    const targets = selectedPendingSources;
+    if (!targets.length || bulkBusy) return;
+    const ready = targets.filter((record) => {
+      const refs = bulkEvidence[record.id];
+      return Boolean(refs?.distribution.trim() && refs?.age.trim() && refs?.consent.trim());
+    });
+    const missing = targets.length - ready.length;
+    if (!ready.length) {
+      setNotice({type: 'error', message: 'Chưa có video nào đủ ba tham chiếu bằng chứng riêng. Các video còn thiếu vẫn giữ nguyên trạng thái chờ duyệt.'});
+      return;
+    }
+    const confirmed = window.confirm(
+      'Gửi ' + ready.length + ' video qua xác minh quyền phân phối, độ tuổi và sự đồng ý. ' +
+      (missing ? missing + ' video thiếu bằng chứng sẽ được giữ lại, không công khai. ' : '') +
+      'Tiếp tục?'
+    );
+    if (!confirmed) return;
+
+    setBulkBusy(true);
+    let approved = 0;
+    const failedIds: string[] = [];
+    const failureMessages: string[] = [];
+    for (const record of ready) {
+      const refs = bulkEvidence[record.id];
+      try {
+        // The Worker re-verifies these source-specific references with the
+        // server-side evidence verifier before forwarding the approval.
+        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            action: 'approve',
+            reason: 'Batch review requested by authenticated admin.',
+            distribution_evidence_ref: refs.distribution.trim(),
+            age_evidence_ref: refs.age.trim(),
+            consent_evidence_ref: refs.consent.trim(),
+          }),
+        });
+        approved += 1;
+      } catch (error) {
+        failedIds.push(record.id);
+        failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
+      }
+    }
+
+    await reloadSources().catch(() => undefined);
+    if (signal.aborted) return;
+    const missingIds = targets.filter((record) => !ready.some((candidate) => candidate.id === record.id)).map((record) => record.id);
+    setSelectedSourceIds([...missingIds, ...failedIds]);
+    setBulkBusy(false);
+    setNotice({
+      type: approved > 0 ? 'success' : 'error',
+      message: 'Đã duyệt ' + approved + '/' + ready.length + ' video. ' +
+        (missing ? missing + ' video thiếu bằng chứng vẫn chờ duyệt. ' : '') +
+        (failedIds.length ? failedIds.length + ' video xác minh thất bại, vẫn được giữ lại. ' : '') +
+        (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
+    });
   };
 
   const handlePlaySource = (record: AdminSourceRecord) => {
@@ -824,6 +887,80 @@ export default function AdminApp() {
               })}
             </div>
 
+            <section className="vercel-gloss space-y-3 border border-white/[0.14] p-3" aria-label="Chọn và duyệt hàng loạt">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex min-h-[40px] items-center gap-2 text-xs text-zinc-200">
+                  <input
+                    type="checkbox"
+                    checked={allVisiblePendingSelected}
+                    disabled={!visiblePendingSources.length || bulkBusy}
+                    onChange={(event) => setSelectedSourceIds((current) => event.target.checked
+                      ? Array.from(new Set([...current, ...visiblePendingSources.map((item) => item.id)]))
+                      : current.filter((id) => !visiblePendingSources.some((item) => item.id === id)))}
+                    className="h-4 w-4 accent-white"
+                  />
+                  <span>Chọn tất cả video đang chờ ({visiblePendingSources.length})</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={!selectedSourceIds.length || bulkBusy}
+                  onClick={() => setSelectedSourceIds([])}
+                  className="min-h-[36px] border border-white/[0.16] px-2 text-[11px] text-zinc-300 disabled:opacity-40"
+                >
+                  Bỏ chọn
+                </button>
+              </div>
+              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Mỗi video phải có mã bằng chứng riêng; thiếu bằng chứng hoặc xác minh thất bại sẽ không được công khai.</p>
+              {selectedPendingSources.length > 0 && (
+                <div className="space-y-3 border-t border-white/[0.1] pt-3">
+                  {selectedPendingSources.map((record) => (
+                    <div key={record.id} className="space-y-2 border border-white/[0.1] p-2.5">
+                      <p className="text-xs font-semibold text-white">{record.title}</p>
+                      <input
+                        aria-label={'Bằng chứng quyền phân phối: ' + record.title}
+                        value={bulkEvidence[record.id]?.distribution || ''}
+                        onChange={(event) => setBulkEvidence((current) => ({
+                          ...current,
+                          [record.id]: {...current[record.id], distribution: event.target.value, age: current[record.id]?.age || '', consent: current[record.id]?.consent || ''},
+                        }))}
+                        placeholder="Mã bằng chứng quyền phân phối"
+                        className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 text-xs text-white placeholder:text-zinc-500"
+                      />
+                      <input
+                        aria-label={'Bằng chứng độ tuổi: ' + record.title}
+                        value={bulkEvidence[record.id]?.age || ''}
+                        onChange={(event) => setBulkEvidence((current) => ({
+                          ...current,
+                          [record.id]: {...current[record.id], distribution: current[record.id]?.distribution || '', age: event.target.value, consent: current[record.id]?.consent || ''},
+                        }))}
+                        placeholder="Mã bằng chứng xác minh độ tuổi"
+                        className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 text-xs text-white placeholder:text-zinc-500"
+                      />
+                      <input
+                        aria-label={'Bằng chứng đồng ý: ' + record.title}
+                        value={bulkEvidence[record.id]?.consent || ''}
+                        onChange={(event) => setBulkEvidence((current) => ({
+                          ...current,
+                          [record.id]: {...current[record.id], distribution: current[record.id]?.distribution || '', age: current[record.id]?.age || '', consent: event.target.value},
+                        }))}
+                        placeholder="Mã bằng chứng đồng ý"
+                        className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 text-xs text-white placeholder:text-zinc-500"
+                      />
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => void handleApproveAll()}
+                    disabled={bulkBusy || !selectedPendingSources.length}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40"
+                  >
+                    <Check className="h-4 w-4" />
+                    {bulkBusy ? 'Đang xác minh và duyệt…' : 'Xác minh & duyệt hàng loạt'}
+                  </button>
+                </div>
+              )}
+            </section>
+
             {filteredSources.length === 0 ? (
               <div className="vercel-gloss rounded-none border border-white/[0.14] px-4 py-10 text-center">
                 <p className="font-display text-base font-semibold text-white">
@@ -866,6 +1003,19 @@ export default function AdminApp() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.1]">
+                        {src.status === 'pending' && (
+                          <label className="inline-flex min-h-[38px] items-center gap-2 border border-white/[0.14] px-2.5 text-xs text-zinc-200">
+                            <input
+                              type="checkbox"
+                              checked={selectedSourceIds.includes(src.id)}
+                              onChange={(event) => setSelectedSourceIds((current) => event.target.checked
+                                ? [...current, src.id]
+                                : current.filter((id) => id !== src.id))}
+                              className="h-4 w-4 accent-white"
+                            />
+                            Chọn video
+                          </label>
+                        )}
                         <button
                           type="button"
                           onClick={() => void handlePlaySource(src)}
