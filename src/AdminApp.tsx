@@ -200,8 +200,8 @@ export default function AdminApp() {
   }, [savedIds]);
 
   const isLiveSourceRecord = (item: AdminSourceRecord) =>
-    /\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test([item.title, item.streamUrl, item.origin].join(' ')) ||
-    /\\/live-bvc\\/|\\/live\\//i.test(item.streamUrl || '');
+    /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test([item.title, item.streamUrl, item.origin].join(' ')) ||
+    /\/live-bvc\/|\/live\//i.test(item.streamUrl || '');
 
   const counts = useMemo(() => {
     let pending = 0;
