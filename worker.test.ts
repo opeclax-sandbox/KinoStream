@@ -516,6 +516,39 @@ test('public VOD catalog accepts a persisted manual admin attestation with audit
   assert.equal(payload.items[0].thumbnail_url, 'https://img.example.test/manual-approved.jpg');
 });
 
+test('public VOD catalog and playback reject live streams even when rights are attested', async (t) => {
+  const env = fixtures(t);
+  const reviewedAt = new Date().toISOString();
+  const liveSource = {
+    id: 'manual-live-1', title: 'Live stream test', description: 'not a VOD',
+    provider: 'kinostream', status: 'approved', rights_status: 'verified',
+    publication_status: 'published', distribution_rights_verified: true,
+    age_verified: true, consent_verified: true, safety_status: 'ADMIN_REVIEWED_SAFE',
+    verification_method: 'manual_admin_attestation', verification_attestation_id: 'audit-live-1',
+    manual_attestation: {
+      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+      method: 'manual_admin_attestation', reviewer_id: 'kinostream-admin',
+      reviewed_at: reviewedAt, audit_id: 'audit-live-1',
+    },
+    stream_url: 'https://media.example.test/live-bvc/stream.m3u8',
+    thumbnail_url: 'https://img.example.test/live-poster.jpg',
+  };
+  let playbackRequests = 0;
+  t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo) => {
+    const url = String(input);
+    if (url.includes('/playback')) playbackRequests++;
+    return Response.json({items: [liveSource]});
+  });
+
+  const catalog = await worker.fetch(new Request(origin + '/api/video-catalog'), env);
+  assert.equal(catalog.status, 200);
+  assert.deepEqual((await catalog.json()).items, []);
+
+  const playback = await worker.fetch(new Request(origin + '/api/video-sources/manual-live-1/playback'), env);
+  assert.equal(playback.status, 403);
+  assert.equal(playbackRequests, 0);
+});
+
 test('playback rejects malformed HTTPS URLs and URLs containing embedded credentials', async (t) => {
   for (const streamUrl of ['https://', 'https://user:password@media.example.test/video.m3u8', 'javascript:alert(1)']) {
     const env = fixtures(t);
