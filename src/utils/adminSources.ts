@@ -235,6 +235,47 @@ export function resolveAdminPosterUrl(
   return 'https://videodelivery.net/' + encodeURIComponent(uid) + '/thumbnails/thumbnail.jpg?time=1s';
 }
 
+
+export function resolveAdminPlaybackUrl(
+  source: Record<string, unknown>,
+  metadata: Record<string, unknown> = {},
+): string {
+  const candidates: unknown[] = [
+    source.stream_url, source.playback_url, source.manifest_url, source.source_url, source.url,
+    metadata.stream_url, metadata.playback_url, metadata.manifest_url, metadata.source_manifest_url,
+    metadata.source_url, metadata.url,
+  ];
+  for (const collection of [source.sources, metadata.sources]) {
+    if (!Array.isArray(collection)) continue;
+    for (const entry of collection) {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const candidate = entry as Record<string, unknown>;
+        candidates.push(candidate.url, candidate.playback_url, candidate.manifest_url);
+      }
+    }
+  }
+  const direct = candidates.find((value): value is string => {
+    if (typeof value !== 'string' || !/^https:\/\//i.test(value.trim())) return false;
+    try {
+      const parsed = new URL(value.trim());
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+    } catch {
+      return false;
+    }
+  });
+  if (direct) return direct.trim();
+
+  const provider = String(source.provider ?? metadata.provider ?? metadata.origin ?? '').toLowerCase();
+  const cloudflareStream = provider.includes('cloudflare_stream') || provider === 'cloudflare' ||
+    metadata.cloudflare_stream === true || metadata.cloudflareStream === true;
+  if (!cloudflareStream) return '';
+  const rawUid = metadata.stream_uid ?? metadata.streamUid ?? metadata.cloudflare_stream_uid ?? metadata.uid ??
+    source.stream_uid ?? source.streamUid;
+  const uid = typeof rawUid === 'string' ? rawUid.trim() : '';
+  if (!/^[a-zA-Z0-9_-]{8,128}$/.test(uid)) return '';
+  return 'https://videodelivery.net/' + encodeURIComponent(uid) + '/manifest/video.m3u8';
+}
+
 export function inferStreamTag(streamUrl: string): string {
   const lower = streamUrl.toLowerCase();
   if (lower.includes('.m3u8')) return 'HLS Adaptive';
