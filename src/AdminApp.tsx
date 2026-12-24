@@ -33,6 +33,7 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
+  const autoUrlSyncRef = useRef(new Set<string>());
   const [auditEntries, setAuditEntries] = useState<Array<Record<string, any>>>([]);
   const [password, setPassword] = useState('');
   const [isApiConnected, setIsApiConnected] = useState(false);
@@ -71,7 +72,7 @@ export default function AdminApp() {
       sourceItems.push(...(page.items || []));
     }
     signal.throwIfAborted();
-    setSources(sourceItems.map((item: any): AdminSourceRecord => {
+    const mappedSources = sourceItems.map((item: any): AdminSourceRecord => {
       let metadata = item.metadata;
       if (!metadata && typeof item.metadata_json === 'string') {
         try {
@@ -80,19 +81,70 @@ export default function AdminApp() {
           metadata = {};
         }
       }
+      const safeMetadata = metadata && typeof metadata === 'object' ? metadata : {};
+      const streamUrl = resolveAdminPlaybackUrl(item, safeMetadata);
+      const thumbnailUrl = resolveAdminPosterUrl(item, safeMetadata);
       return {
-        id: item.id, title: item.title, subtitle: item.stream_type || (item.stream_url ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
+        id: item.id, title: item.title, subtitle: item.stream_type || (streamUrl ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || 'Chờ phân loại',
-        streamUrl: resolveAdminPlaybackUrl(item, metadata && typeof metadata === 'object' ? metadata : {}),
-        thumbnailUrl: resolveAdminPosterUrl(item, metadata && typeof metadata === 'object' ? metadata : {}),
+        streamUrl,
+        thumbnailUrl,
+        autoPosterNeedsSave: !item.thumbnail_url && Boolean(thumbnailUrl),
+        autoPlaybackNeedsSave: !item.stream_url && Boolean(streamUrl),
         isLive: [metadata?.is_live, metadata?.isLive, metadata?.live, metadata?.is_live_stream, metadata?.isLiveStream, metadata?.live_enabled].some((value) => value === true || value === 1 || value === 'true' || value === '1'),
         resolution: metadata?.resolution === '720p' || metadata?.resolution === '480p' ? metadata.resolution : '1080p',
         durationSec: 0, origin: item.provider,
         status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
         createdAt: item.created_at,
       };
-    }));
+    });
+    setSources(mappedSources);
+    const autoCandidates = mappedSources.filter((record) =>
+      record.status === 'pending' && !record.isLive &&
+      !/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
+      (record.autoPosterNeedsSave || record.autoPlaybackNeedsSave)
+    );
+    void (async () => {
+      for (let offset = 0; offset < autoCandidates.length; offset += 4) {
+        const batch = autoCandidates.slice(offset, offset + 4);
+        await Promise.all(batch.map(async (record) => {
+          if (autoUrlSyncRef.current.has(record.id)) return;
+          autoUrlSyncRef.current.add(record.id);
+          try {
+            const payload: Record<string, string> = {};
+            if (record.autoPlaybackNeedsSave && /^https:\\/\\//i.test(record.streamUrl)) {
+              payload.stream_url = record.streamUrl;
+            }
+            if (record.autoPosterNeedsSave && record.thumbnailUrl && /^https:\\/\\//i.test(record.thumbnailUrl)) {
+              const imageLoaded = await new Promise<boolean>((resolve) => {
+                const image = new Image();
+                image.onload = () => resolve(true);
+                image.onerror = () => resolve(false);
+                image.src = record.thumbnailUrl as string;
+              });
+              if (imageLoaded) payload.thumbnail_url = record.thumbnailUrl;
+            }
+            if (Object.keys(payload).length) {
+              await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+                method: 'PATCH',
+                body: JSON.stringify({
+                  ...payload,
+                  reason: 'Admin auto-attached resolved HTTPS VOD media URLs after metadata and image validation.',
+                }),
+              });
+              setSources((current) => current.map((item) => item.id === record.id
+                ? {...item, autoPosterNeedsSave: false, autoPlaybackNeedsSave: false}
+                : item));
+            }
+          } catch (error) {
+            if (!signal.aborted) console.warn('Automatic media URL attachment failed for source', record.id, error);
+          } finally {
+            autoUrlSyncRef.current.delete(record.id);
+          }
+        }));
+      }
+    })();
     const audit = await apiRequest('/api/admin/video-sources/audit').catch(() => ({items: []}));
     setAuditEntries(Array.isArray(audit.items) ? audit.items : []);
   };
