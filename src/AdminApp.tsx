@@ -5,7 +5,7 @@ import {SpeedInsights} from '@vercel/speed-insights/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
-  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterUrl,
+  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
@@ -75,14 +75,17 @@ export default function AdminApp() {
     const mappedSources = sourceItems.map((item: any): AdminSourceRecord => {
       const safeMetadata = normalizeAdminMetadata(item.metadata, item.metadata_json);
       const streamUrl = resolveAdminPlaybackUrl(item, safeMetadata);
-      const thumbnailUrl = resolveAdminPosterUrl(item, safeMetadata);
+      const posterCandidates = resolveAdminPosterCandidates(item, safeMetadata);
+      const thumbnailUrl = posterCandidates[0] || resolveAdminPosterUrl(item, safeMetadata);
       return {
         id: item.id, title: item.title, subtitle: item.stream_type || (streamUrl ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || 'Chờ phân loại',
         streamUrl,
         thumbnailUrl,
-        autoPosterNeedsSave: !item.thumbnail_url && Boolean(thumbnailUrl),
+        posterCandidates,
+        storedThumbnailUrl: typeof item.thumbnail_url === 'string' ? item.thumbnail_url : '',
+        autoPosterNeedsSave: posterCandidates.length > 0 && (!item.thumbnail_url || posterCandidates.length > 1),
         autoPlaybackNeedsSave: !item.stream_url && Boolean(streamUrl),
         isLive: [safeMetadata?.is_live, safeMetadata?.isLive, safeMetadata?.live, safeMetadata?.is_live_stream, safeMetadata?.isLiveStream, safeMetadata?.live_enabled].some((value) => value === true || value === 1 || value === 'true' || value === '1'),
         resolution: safeMetadata?.resolution === '720p' || safeMetadata?.resolution === '480p' ? safeMetadata.resolution : '1080p',
@@ -108,14 +111,19 @@ export default function AdminApp() {
             if (record.autoPlaybackNeedsSave && record.streamUrl.startsWith('https://')) {
               payload.stream_url = record.streamUrl;
             }
-            if (record.autoPosterNeedsSave && record.thumbnailUrl?.startsWith('https://')) {
-              const imageLoaded = await new Promise<boolean>((resolve) => {
-                const image = new Image();
-                image.onload = () => resolve(true);
-                image.onerror = () => resolve(false);
-                image.src = record.thumbnailUrl as string;
-              });
-              if (imageLoaded) payload.thumbnail_url = record.thumbnailUrl;
+            if (record.autoPosterNeedsSave && record.posterCandidates?.length) {
+              for (const candidate of record.posterCandidates) {
+                const imageLoaded = await new Promise<boolean>((resolve) => {
+                  const image = new Image();
+                  image.onload = () => resolve(true);
+                  image.onerror = () => resolve(false);
+                  image.src = candidate;
+                });
+                if (imageLoaded) {
+                  if (candidate !== record.storedThumbnailUrl) payload.thumbnail_url = candidate;
+                  break;
+                }
+              }
             }
             if (Object.keys(payload).length) {
               await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
