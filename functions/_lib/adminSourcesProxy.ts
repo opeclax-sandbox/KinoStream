@@ -97,8 +97,8 @@ async function validateImportPayload(bodyText: string): Promise<Response | null>
     });
     if (attemptsToPublish) {
       return json({
-        error: 'evidence_verification_required',
-        message: 'Upload đã xử lý xong nhưng vẫn phải chờ kiểm duyệt quyền phân phối, độ tuổi và sự đồng ý. Không thể tự động xuất bản chỉ dựa trên trạng thái Cloudflare Stream.',
+        error: 'manual_review_required',
+        message: 'Upload đã xử lý xong nhưng vẫn phải chờ Admin kiểm tra quyền phân phối, độ tuổi, sự đồng ý và an toàn nội dung. Không thể tự động xuất bản chỉ dựa trên trạng thái Cloudflare Stream.',
       }, 409);
     }
     return null;
