@@ -199,11 +199,16 @@ export default function AdminApp() {
     }
   }, [savedIds]);
 
+  const isLiveSourceRecord = (item: AdminSourceRecord) =>
+    /\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test([item.title, item.streamUrl, item.origin].join(' ')) ||
+    /\\/live-bvc\\/|\\/live\\//i.test(item.streamUrl || '');
+
   const counts = useMemo(() => {
     let pending = 0;
     let approved = 0;
     let rejected = 0;
     for (const s of sources) {
+      if (isLiveSourceRecord(s)) continue;
       if (s.status === 'pending') pending += 1;
       else if (s.status === 'approved') approved += 1;
       else rejected += 1;
@@ -214,6 +219,7 @@ export default function AdminApp() {
   const filteredSources = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return sources.filter((item) => {
+      if (isLiveSourceRecord(item)) return false;
       if (filterTab !== 'all' && item.status !== filterTab) {
         return false;
       }
@@ -227,7 +233,7 @@ export default function AdminApp() {
   }, [sources, filterTab, searchQuery]);
 
   const visiblePendingSources = filteredSources.filter((item) => item.status === 'pending');
-  const selectedPendingSources = sources.filter((item) => item.status === 'pending' && selectedSourceIds.includes(item.id));
+  const selectedPendingSources = sources.filter((item) => !isLiveSourceRecord(item) && item.status === 'pending' && selectedSourceIds.includes(item.id));
   const allVisiblePendingSelected = visiblePendingSources.length > 0 &&
     visiblePendingSources.every((item) => selectedSourceIds.includes(item.id));
 
