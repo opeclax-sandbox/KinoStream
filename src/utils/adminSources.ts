@@ -11,6 +11,7 @@ export interface AdminSourceRecord {
   categoryLabel: string;
   streamUrl: string;
   thumbnailUrl?: string;
+  isLive?: boolean;
   resolution: StreamQuality;
   durationSec: number;
   origin: string;
