@@ -1077,6 +1077,11 @@ test('manual admin attestations require all four checks and are written to the P
   assert.equal((await incomplete.json()).error, 'manual_attestation_required');
   assert.equal(calls.length, 0);
 
+  const secondPage = await request(adminPath + '?limit=500&offset=500', 'GET');
+  assert.equal(secondPage.status, 200);
+  assert.equal(new URL(calls[0].url).searchParams.get('limit'), '500');
+  assert.equal(new URL(calls[0].url).searchParams.get('offset'), '500');
+
   const poster = await request(adminPath + '/source-1', 'PATCH', {
     thumbnail_url: 'https://img.example.test/source-1-poster.jpg',
     reason: 'Admin attached the real poster for this VOD.',
