@@ -350,6 +350,10 @@ export default function AdminApp() {
       setDirectChecking(false);
     }
 
+    if (/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(directTitle) || /\\/live-bvc\\/|\\/live\\//i.test(directUrl)) {
+      setNotice({type: 'error', message: 'Nguồn Live không được nhập vào hệ thống VOD.'});
+      return;
+    }
     const directPoster = directPosterUrl.trim();
     if (directPoster && !/^https:\/\//i.test(directPoster)) {
       setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật.'});
@@ -477,6 +481,12 @@ export default function AdminApp() {
   };
 
   const handleSavePoster = async (record: AdminSourceRecord) => {
+    const streamUrl = (record.streamUrl || '').trim();
+    if (!/^https:\/\\//i.test(streamUrl) || /\\/live-bvc\\/|\\/live\\//i.test(streamUrl) ||
+        /\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
+      setNotice({type: 'error', message: 'Video phải có nguồn phát VOD HTTPS hợp lệ; nguồn Live không được duyệt.'});
+      return;
+    }
     const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
     if (!/^https:\/\//i.test(posterUrl)) {
       setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật, không dùng ảnh giả hoặc placeholder.'});
@@ -582,8 +592,11 @@ export default function AdminApp() {
     const ready = targets.filter((record) => {
       const attestation = checks[record.id];
       const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
+      const streamUrl = (record.streamUrl || '').trim();
+      const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
+        !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
       return Boolean(attestation?.distribution_rights && attestation?.adult_age &&
-        attestation?.informed_consent && attestation?.content_safety && /^https:\/\//i.test(posterUrl));
+        attestation?.informed_consent && attestation?.content_safety && isVOD && /^https:\/\//i.test(posterUrl));
     });
     const missing = targets.length - ready.length;
     if (!ready.length) {
@@ -645,7 +658,7 @@ export default function AdminApp() {
     setNotice({
       type: approved > 0 ? 'success' : 'error',
       message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
-        (missing ? missing + ' video thiếu xác nhận hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
+        (missing ? missing + ' video thiếu nguồn VOD HTTPS, xác nhận hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
         (failedIds.length ? failedIds.length + ' video chưa hoàn tất thao tác duyệt, vẫn được giữ lại. ' : '') +
         (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
     });
