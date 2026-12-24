@@ -580,11 +580,11 @@ export default function AdminApp() {
     });
     const missing = targets.length - ready.length;
     if (!ready.length) {
-      setNotice({type: 'error', message: 'Chưa có video nào được xác nhận đủ bốn mục kiểm tra. Các video còn thiếu vẫn giữ nguyên trạng thái chờ duyệt.'});
+      setNotice({type: 'error', message: 'Chưa có video nào đủ bốn xác nhận và có ảnh bìa HTTPS thật. Các video còn thiếu vẫn giữ nguyên trạng thái chờ duyệt.'});
       return;
     }
     const confirmed = window.confirm(
-      'Ghi nhận xác nhận thủ công cho ' + ready.length + ' video đã được đánh dấu đủ bốn điều kiện. ' +
+      'Ghi nhận xác nhận thủ công cho ' + ready.length + ' video đã đủ bốn điều kiện và ảnh bìa thật. ' +
       (missing ? missing + ' video chưa đủ xác nhận sẽ tiếp tục ở hàng chờ. ' : '') +
       'Mỗi quyết định sẽ được lưu vào nhật ký quản trị. Tiếp tục?'
     );
