@@ -5,7 +5,7 @@ import {SpeedInsights} from '@vercel/speed-insights/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
-  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, resolveAdminPosterUrl,
+  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, resolveAdminPlaybackUrl, resolveAdminPosterUrl,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
@@ -84,7 +84,7 @@ export default function AdminApp() {
         id: item.id, title: item.title, subtitle: item.stream_type || (item.stream_url ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || 'Chờ phân loại',
-        streamUrl: item.stream_url || item.manifest_url || metadata?.manifest_url || metadata?.source_manifest_url || '',
+        streamUrl: resolveAdminPlaybackUrl(item, metadata && typeof metadata === 'object' ? metadata : {}),
         thumbnailUrl: resolveAdminPosterUrl(item, metadata && typeof metadata === 'object' ? metadata : {}),
         isLive: [metadata?.is_live, metadata?.isLive, metadata?.live, metadata?.is_live_stream, metadata?.isLiveStream, metadata?.live_enabled].some((value) => value === true || value === 1 || value === 'true' || value === '1'),
         resolution: metadata?.resolution === '720p' || metadata?.resolution === '480p' ? metadata.resolution : '1080p',
