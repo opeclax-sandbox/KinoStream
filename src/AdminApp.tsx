@@ -121,6 +121,7 @@ export default function AdminApp() {
   const [directPosterUrl, setDirectPosterUrl] = useState('');
   const [posterUrls, setPosterUrls] = useState<Record<string, string>>({});
   const [posterSavingId, setPosterSavingId] = useState<string | null>(null);
+  const [posterImageErrors, setPosterImageErrors] = useState<Record<string, boolean>>({});
   const [directCategory, setDirectCategory] = useState<Exclude<MediaCategory, 'all'>>('cinema');
   const [directResolution, setDirectResolution] = useState<StreamQuality>('1080p');
   const [directChecking, setDirectChecking] = useState(false);
@@ -520,8 +521,8 @@ export default function AdminApp() {
 
   const handleApprove = async (record: AdminSourceRecord) => {
     const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
-    if (!/^https:\/\//i.test(posterUrl)) {
-      setNotice({type: 'error', message: 'Cần lưu ảnh bìa HTTPS thật cho video trước khi duyệt.'});
+    if (posterImageErrors[record.id] || !/^https:\/\//i.test(posterUrl)) {
+      setNotice({type: 'error', message: 'Ảnh bìa chưa tải được hoặc chưa có URL HTTPS hợp lệ. Hãy nhập và lưu một ảnh bìa thật khác trước khi duyệt.'});
       return;
     }
     const confirmed = window.confirm(
@@ -604,7 +605,7 @@ export default function AdminApp() {
       const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
         !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
       return Boolean(attestation?.distribution_rights && attestation?.adult_age &&
-        attestation?.informed_consent && attestation?.content_safety && isVOD && /^https:\/\//i.test(posterUrl));
+        attestation?.informed_consent && attestation?.content_safety && isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
     });
     const missing = targets.length - ready.length;
     if (!ready.length) {
@@ -1142,11 +1143,11 @@ export default function AdminApp() {
                       </div>
 
                       <div className="space-y-2 border-t border-white/[0.1] pt-3">
-                        {src.thumbnailUrl ? (
-                          <img src={src.thumbnailUrl} alt={'Ảnh bìa ' + src.title} loading="lazy" className="aspect-video w-full max-h-44 border border-white/[0.12] object-cover" />
+                        {src.thumbnailUrl && !posterImageErrors[src.id] ? (
+                          <img src={src.thumbnailUrl} alt={'Ảnh bìa ' + src.title} loading="lazy" onError={() => setPosterImageErrors((current) => ({...current, [src.id]: true}))} onLoad={() => setPosterImageErrors((current) => ({...current, [src.id]: false}))} className="aspect-video w-full max-h-44 border border-white/[0.12] object-cover" />
                         ) : (
                           <div className="flex aspect-video w-full max-h-44 items-center justify-center border border-dashed border-white/[0.18] text-xs text-zinc-500">
-                            Chưa có ảnh bìa thật
+                            {posterImageErrors[src.id] ? 'Ảnh bìa không tải được · cần thay ảnh' : 'Chưa có ảnh bìa thật'}
                           </div>
                         )}
                         <label className="block text-[11px] text-zinc-400" htmlFor={'poster-url-' + src.id}>URL ảnh bìa thật (HTTPS)</label>
@@ -1154,7 +1155,7 @@ export default function AdminApp() {
                           id={'poster-url-' + src.id}
                           type="url"
                           value={posterUrls[src.id] ?? src.thumbnailUrl ?? ''}
-                          onChange={(event) => setPosterUrls((current) => ({...current, [src.id]: event.target.value}))}
+                          onChange={(event) => { setPosterImageErrors((current) => ({...current, [src.id]: false})); setPosterUrls((current) => ({...current, [src.id]: event.target.value})); }}
                           placeholder="https://cdn.example.com/poster.jpg"
                           className="min-h-[40px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[11px] text-white placeholder:text-zinc-500"
                         />
