@@ -1077,6 +1077,13 @@ test('manual admin attestations require all four checks and are written to the P
   assert.equal((await incomplete.json()).error, 'manual_attestation_required');
   assert.equal(calls.length, 0);
 
+  const poster = await request(adminPath + '/source-1', 'PATCH', {
+    thumbnail_url: 'https://img.example.test/source-1-poster.jpg',
+    reason: 'Admin attached the real poster for this VOD.',
+  });
+  assert.equal(poster.status, 200);
+  assert.ok(calls.some((call) => call.url.endsWith('/source-1') && call.body.thumbnail_url === 'https://img.example.test/source-1-poster.jpg'));
+
   const manualAttestation = {
     distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
   };
@@ -1103,7 +1110,8 @@ test('manual admin attestations require all four checks and are written to the P
   const audit = await request(adminPath + '/audit', 'GET');
   assert.equal(audit.status, 200);
   const auditItems = (await audit.json() as {items: Array<Record<string, unknown>>}).items;
-  assert.equal(auditItems.length, 2);
+  assert.equal(auditItems.length, 3);
+  assert.ok(auditItems.some((item) => item.action === 'poster_update'));
   assert.ok(auditItems.every((item) => item.reviewer_id === 'kinostream-admin' && item.outcome === 'succeeded'));
   assert.ok(auditItems.every((item) => typeof item.completed_at === 'string'));
 });
