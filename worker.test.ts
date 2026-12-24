@@ -950,7 +950,7 @@ test('admin source validation rejects HTML pages before import while keeping upl
     ]}),
   });
   assert.equal(uploaded.status, 409);
-  assert.equal((await uploaded.json()).error, 'evidence_verification_required');
+  assert.equal((await uploaded.json()).error, 'manual_review_required');
   assert.equal(upstreamCalls, 1);
 });
 
