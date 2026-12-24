@@ -530,10 +530,14 @@ export default function AdminApp() {
     );
     if (!confirmed) return;
     try {
-      if (posterUrl !== (record.thumbnailUrl || '')) {
+      if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
           method: 'PATCH',
-          body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster before approval.'}),
+          body: JSON.stringify({
+            thumbnail_url: posterUrl,
+            ...(record.streamUrl ? {stream_url: record.streamUrl} : {}),
+            reason: 'Admin saved automatically resolved VOD playback and poster URLs before approval.',
+          }),
         });
       }
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
@@ -631,10 +635,14 @@ export default function AdminApp() {
       await Promise.all(batch.map(async (record) => {
         try {
           const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
-          if (posterUrl !== (record.thumbnailUrl || '')) {
+          if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
             await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
               method: 'PATCH',
-              body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster before bulk approval.'}),
+              body: JSON.stringify({
+                thumbnail_url: posterUrl,
+                ...(record.streamUrl ? {stream_url: record.streamUrl} : {}),
+                reason: 'Admin saved automatically resolved VOD playback and poster URLs before bulk approval.',
+              }),
             });
           }
           const manualAttestation = {
