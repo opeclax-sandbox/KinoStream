@@ -291,12 +291,11 @@ export default function AdminApp() {
       }
       if (streamReady) {
         const imported = await apiRequest('/api/admin/video-sources/import',{method:'POST',body:JSON.stringify({
-          provider:'cloudflare_stream',
-          records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',status:'pending',rights_status:'pending_review',publication_status:'pending_review',metadata:{stream_uid:uid,upload_filename:vodFile.name,publication_status:'pending_review',rights_status:'pending_review'}}],
+          provider:'kinostream',
+          records:[{external_id:uid,title,description:'Uploaded to Cloudflare Stream',category:'cinema',source_url:streamUrl,stream_url:streamUrl,stream_type:'HLS',metadata:{origin:'cloudflare_stream',stream_uid:uid,upload_filename:vodFile.name,publication_status:'pending_review',rights_status:'pending_review'}}],
         })});
         if (!imported.source_ids?.[0]) throw new Error('Video đã mã hóa xong nhưng API catalog không xác nhận đã tạo bản ghi công khai.');
         processingMessage = 'Video đã tải lên và mã hóa hoàn tất; bản ghi đang chờ Admin duyệt và chưa được công khai.';
-        await reloadSources();
         processingMessage = 'Video đã tải lên và mã hóa hoàn tất; bản ghi được đưa vào hàng chờ kiểm duyệt, chưa công khai.';
         await reloadSources();
       }
