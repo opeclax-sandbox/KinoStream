@@ -11,7 +11,7 @@ const origin = 'https://preview.example.test';
 const email = 'member@example.test';
 const cookieName = '__Host-vitamin_live_session';
 const clientIp = '192.0.2.1';
-const migrations = ['0001_vitamin_live.sql', '0002_user_auth.sql', '0003_telegram_video_source.sql'].map((file) =>
+const migrations = ['0001_vitamin_live.sql', '0002_user_auth.sql', '0003_telegram_video_source.sql', '0005_admin_review_audit.sql'].map((file) =>
   readFileSync(new URL(`./migrations/${file}`, import.meta.url), 'utf8'),
 );
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -991,81 +991,57 @@ test('inactive accounts consume the OTP without getting a wallet or session', as
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM user_sessions').get()?.count,0);
 });
 
-test('admin proxy refuses browser-asserted evidence and approval without server verification', async (t) => {
+test('manual admin attestations require all four checks and are written to the Preview audit log', async (t) => {
   const env = fixtures(t);
   const token = await issueSession(env);
   const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
-  const request = (path: string, body: unknown) => worker.fetch(new Request(origin + path, {
-    method: 'PATCH', headers, body: JSON.stringify(body),
-  }), env);
-
-  const rights = await request(adminPath + '/source-1/rights', {
-    distribution_rights_verified: true,
-    age_verified: true,
-    consent_verified: true,
-    distribution_evidence_ref: 'fake:license',
-    age_evidence_ref: 'fake:age',
-    consent_evidence_ref: 'fake:consent',
-    valid_until: '2099-12-31T23:59:59.000Z',
-  });
-  assert.equal(rights.status, 503);
-  assert.equal((await rights.json()).error, 'evidence_verifier_not_configured');
-
-  const review = await request(adminPath + '/source-1/review', {
-    action: 'approve',
-    reason: 'Evidence refs supplied by browser',
-  });
-  assert.equal(review.status, 400);
-  assert.equal((await review.json()).error, 'evidence_references_required');
-});
-
-test('admin approval requires a positive server evidence attestation', async (t) => {
-  const env = {
-    ...fixtures(t),
-    EVIDENCE_VERIFIER_URL: 'https://evidence.example.test/verify',
-    EVIDENCE_VERIFIER_TOKEN: 'fixture-evidence-verifier-token',
-  };
-  const token = await issueSession(env);
-  const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
-  const calls: Array<{url: string; body: Record<string, unknown>; authorization: string | null}> = [];
+  const calls: Array<{url: string; body: Record<string, unknown>}> = [];
   t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, init?: RequestInit) => {
     const url = String(input);
-    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
-    calls.push({url, body, authorization: new Headers(init?.headers).get('authorization')});
-    if (url === env.EVIDENCE_VERIFIER_URL) {
-      return Response.json({
-        verified: true,
-        attestation_id: 'attestation-verified-001',
-        expires_at: '2099-12-31T23:59:59.000Z',
-        checks: {distribution_rights: 'verified', age: 'verified', consent: 'verified'},
-      });
-    }
+    calls.push({url, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>});
     return Response.json({saved: true});
   });
-  const evidence = {
-    distribution_evidence_ref: 'vault:license-123',
-    age_evidence_ref: 'vault:age-check-456',
-    consent_evidence_ref: 'vault:consent-789',
-  };
-  const rights = await worker.fetch(new Request(origin + adminPath + '/source-1/rights', {
-    method: 'PATCH', headers, body: JSON.stringify(evidence),
+  const request = (path: string, method: string, body?: unknown) => worker.fetch(new Request(origin + path, {
+    method, headers, ...(body === undefined ? {} : {body: JSON.stringify(body)}),
   }), env);
-  assert.equal(rights.status, 200);
-  const rightsBody = calls.find((call) => call.url === env.AI_BOT_API_BASE + adminPath + '/source-1/rights')?.body;
-  assert.equal(rightsBody?.distribution_rights_verified, true);
-  assert.equal(rightsBody?.age_verified, true);
-  assert.equal(rightsBody?.consent_verified, true);
-  assert.equal(rightsBody?.verification_attestation_id, 'attestation-verified-001');
 
-  const review = await worker.fetch(new Request(origin + adminPath + '/source-1/review', {
-    method: 'PATCH', headers, body: JSON.stringify({...evidence, action: 'approve'}),
-  }), env);
+  const incomplete = await request(adminPath + '/source-1/review', 'PATCH', {
+    action: 'approve', reason: 'Incomplete manual review',
+    manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true},
+  });
+  assert.equal(incomplete.status, 400);
+  assert.equal((await incomplete.json()).error, 'manual_attestation_required');
+  assert.equal(calls.length, 0);
+
+  const manualAttestation = {
+    distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+  };
+  const rights = await request(adminPath + '/source-1/rights', 'PATCH', {
+    reason: 'Admin checked rights, age, consent and safety.',
+    manual_attestation: manualAttestation,
+  });
+  assert.equal(rights.status, 200);
+  const rightsBody = calls.find((call) => call.url.endsWith('/source-1/rights'))?.body;
+  assert.equal(rightsBody?.verification_method, 'manual_admin_attestation');
+  assert.equal(rightsBody?.distribution_rights_verified, true);
+  assert.equal(rightsBody?.safety_status, 'ADMIN_REVIEWED_SAFE');
+  assert.equal((rightsBody?.manual_attestation as Record<string, unknown>).reviewer_id, 'kinostream-admin');
+
+  const review = await request(adminPath + '/source-1/review', 'PATCH', {
+    action: 'approve', reason: 'Admin approved after manual review.',
+    manual_attestation: manualAttestation,
+  });
   assert.equal(review.status, 200);
-  const reviewBody = calls.find((call) => call.url === env.AI_BOT_API_BASE + adminPath + '/source-1/review')?.body;
+  const reviewBody = calls.find((call) => call.url.endsWith('/source-1/review'))?.body;
   assert.equal(reviewBody?.action, 'approve');
-  assert.equal(reviewBody?.verification_attestation_id, 'attestation-verified-001');
-  assert.ok(calls.filter((call) => call.url === env.EVIDENCE_VERIFIER_URL)
-    .every((call) => call.authorization === 'Bearer ' + env.EVIDENCE_VERIFIER_TOKEN));
+  assert.equal(reviewBody?.verification_method, 'manual_admin_attestation');
+
+  const audit = await request(adminPath + '/audit', 'GET');
+  assert.equal(audit.status, 200);
+  const auditItems = (await audit.json() as {items: Array<Record<string, unknown>>}).items;
+  assert.equal(auditItems.length, 2);
+  assert.ok(auditItems.every((item) => item.reviewer_id === 'kinostream-admin' && item.outcome === 'succeeded'));
+  assert.ok(auditItems.every((item) => typeof item.completed_at === 'string'));
 });
 
 test('admin import blocks child-safety signals before calling the catalog upstream', async (t) => {
