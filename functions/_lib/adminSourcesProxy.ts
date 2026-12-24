@@ -289,7 +289,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
             safety_status: 'ADMIN_REVIEWED_SAFE',
           },
         });
-        if (recordAction[2] === 'review') item.action = 'approve';
+        if (recordAction && recordAction[2] === 'review') item.action = 'approve';
         bodyText = JSON.stringify(item);
       }
 
