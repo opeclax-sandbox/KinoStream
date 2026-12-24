@@ -85,7 +85,7 @@ export default function AdminApp() {
         autoPosterNeedsSave: !item.thumbnail_url && Boolean(thumbnailUrl),
         autoPlaybackNeedsSave: !item.stream_url && Boolean(streamUrl),
         isLive: [safeMetadata?.is_live, safeMetadata?.isLive, safeMetadata?.live, safeMetadata?.is_live_stream, safeMetadata?.isLiveStream, safeMetadata?.live_enabled].some((value) => value === true || value === 1 || value === 'true' || value === '1'),
-        resolution: safeMetadata?.resolution === '720p' || safeMetadata?.resolution === '480p' ? metadata.resolution : '1080p',
+        resolution: safeMetadata?.resolution === '720p' || safeMetadata?.resolution === '480p' ? safeMetadata.resolution : '1080p',
         durationSec: 0, origin: item.provider,
         status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
         createdAt: item.created_at,
