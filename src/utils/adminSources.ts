@@ -197,30 +197,71 @@ function normalizeCategory(raw: unknown): Exclude<MediaCategory, 'all'> {
   return 'cinema';
 }
 
+function parseMetadataObject(value: unknown): Record<string, unknown> {
+  if (typeof value === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown> : {};
+    } catch {
+      return {};
+    }
+  }
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+}
+
+export function normalizeAdminMetadata(metadata: unknown, metadataJson?: unknown): Record<string, unknown> {
+  return {...parseMetadataObject(metadataJson), ...parseMetadataObject(metadata)};
+}
+
+function collectMetadataValues(root: Record<string, unknown>): Record<string, unknown>[] {
+  const found: Record<string, unknown>[] = [];
+  const seen = new Set<object>();
+  const visit = (value: unknown, depth: number) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || depth > 4 || seen.has(value)) return;
+    seen.add(value);
+    const record = value as Record<string, unknown>;
+    found.push(record);
+    for (const key of ['metadata', 'asset', 'media', 'video', 'image', 'images', 'artwork', 'poster', 'thumbnail', 'cover', 'preview', 'source', 'details']) {
+      const nested = record[key];
+      if (Array.isArray(nested)) nested.forEach((entry) => visit(entry, depth + 1));
+      else visit(nested, depth + 1);
+    }
+  };
+  visit(root, 0);
+  return found;
+}
+
 export function resolveAdminPosterUrl(
   source: Record<string, unknown>,
   metadata: Record<string, unknown> = {},
 ): string {
-  const candidates = [
-    source.thumbnail_url,
-    source.poster_url,
-    metadata.thumbnail_url,
-    metadata.poster_url,
-    metadata.cover_url,
-    metadata.image_url,
-    metadata.cover,
-    metadata.poster,
+  const records = [source, ...collectMetadataValues(metadata)];
+  const posterKeys = [
+    'thumbnail_url', 'thumbnailUrl', 'poster_url', 'posterUrl', 'cover_url', 'coverUrl',
+    'image_url', 'imageUrl', 'poster', 'cover', 'thumbnail', 'image', 'artwork_url',
+    'artworkUrl', 'preview_image_url', 'previewImageUrl', 'still_url', 'stillUrl',
   ];
-  const existing = candidates.find((value): value is string =>
-    typeof value === 'string' && /^https:\/\//i.test(value.trim()),
-  );
-  if (existing) return existing.trim();
+  for (const record of records) {
+    for (const key of posterKeys) {
+      const value = record[key];
+      if (typeof value === 'string' && /^https:\/\//i.test(value.trim())) return value.trim();
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const nested = value as Record<string, unknown>;
+        for (const nestedKey of ['url', 'src', 'secure_url', 'href']) {
+          const candidate = nested[nestedKey];
+          if (typeof candidate === 'string' && /^https:\/\//i.test(candidate.trim())) return candidate.trim();
+        }
+      }
+    }
+  }
 
-  const rawUid = metadata.stream_uid ?? metadata.streamUid ?? metadata.cloudflare_stream_uid ?? metadata.uid;
+  const rawUid = metadata.stream_uid ?? metadata.streamUid ?? metadata.cloudflare_stream_uid ?? metadata.uid ??
+    source.stream_uid ?? source.streamUid;
   let uid = typeof rawUid === 'string' ? rawUid.trim() : '';
-  const rawStreamUrl = typeof source.stream_url === 'string'
-    ? source.stream_url
-    : typeof source.manifest_url === 'string' ? source.manifest_url : '';
+  const rawStreamUrl = [source.stream_url, source.manifest_url, source.source_url, source.url]
+    .find((value): value is string => typeof value === 'string' && /^https:\/\//i.test(value.trim())) || '';
   if (!uid && rawStreamUrl) {
     try {
       const parsed = new URL(rawStreamUrl);
