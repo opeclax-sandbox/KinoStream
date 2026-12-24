@@ -297,7 +297,7 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const manual=rawManual&&typeof rawManual==="object"&&!Array.isArray(rawManual)?rawManual as Record<string,unknown>:{};
   const manualAttested=verificationMethod==="manual_admin_attestation"&&
     manual.distribution_rights===true&&manual.adult_age===true&&manual.informed_consent===true&&manual.content_safety===true&&
-    typeof manual.reviewer_id==="string"&&manual.reviewer_id==="kinostream-admin"&&
+    typeof manual.reviewer_id==="string"&&Boolean(manual.reviewer_id.trim())&&
     typeof manual.reviewed_at==="string"&&Number.isFinite(Date.parse(manual.reviewed_at))&&
     typeof manual.audit_id==="string"&&manual.audit_id===attestationId;
   const serverAttested=verificationMethod==="server_evidence_verifier"&&
@@ -307,7 +307,7 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const safetyStatus=String(item.safety_status??item.safety_classification??metadata.safety_status??metadata.safety_classification??"").toUpperCase();
   const safetyCleared=["SAFE","APPROVED","CLEARED","LOW_RISK"].includes(safetyStatus)||
     (manualAttested&&safetyStatus==="ADMIN_REVIEWED_SAFE");
-  return ["approved","cleared","licensed"].includes(rightsStatus)&&
+  return ["approved","cleared","licensed","verified"].includes(rightsStatus)&&
     ["published","public","active"].includes(publicationStatus)&&
     (manualAttested||serverAttested)&&
     evidenceFlags.every((value)=>value===true)&&
