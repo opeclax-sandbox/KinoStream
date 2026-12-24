@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_ADMIN_SOURCES,
+  resolveAdminPosterUrl,
   approveAllPendingSources,
   createDirectStreamSource,
   getApprovedMediaItems,
@@ -21,6 +22,22 @@ test('validateDirectStreamUrl accepts http/https streams and rejects invalid or 
   assert.equal(validateDirectStreamUrl('ftp://example.com/file.mp4').valid, false);
   assert.equal(validateDirectStreamUrl('not-a-url').valid, false);
   assert.equal(validateDirectStreamUrl('https://example.com/porn/video.m3u8').valid, false);
+});
+
+test('resolveAdminPosterUrl uses real HTTPS metadata posters or derives Cloudflare Stream thumbnail from its asset UID', () => {
+  assert.equal(resolveAdminPosterUrl(
+    {thumbnail_url: 'https://cdn.example.test/poster.jpg'},
+    {poster_url: 'https://other.example.test/poster.jpg'},
+  ), 'https://cdn.example.test/poster.jpg');
+  assert.equal(resolveAdminPosterUrl(
+    {stream_url: 'https://videodelivery.net/Abc12345/manifest/video.m3u8'},
+    {},
+  ), 'https://videodelivery.net/Abc12345/thumbnails/thumbnail.jpg?time=1s');
+  assert.equal(resolveAdminPosterUrl(
+    {stream_url: 'https://untrusted.example.test/Abc12345/manifest/video.m3u8'},
+    {},
+  ), '');
+  assert.equal(resolveAdminPosterUrl({stream_url: 'https://videodelivery.net/not-valid/manifest.m3u8'}, {}), '');
 });
 
 test('createDirectStreamSource builds record and blocks unsafe titles', () => {
