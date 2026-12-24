@@ -241,6 +241,29 @@ function normalizeWorkerPlaybackSources(value:unknown):Array<Record<string,strin
   }
   return sources;
 }
+function hasSafePublicPlayback(item:Record<string,unknown>,metadata:Record<string,unknown>):boolean{
+  const direct=[item.stream_url,item.playback_url,item.manifest_url,item.source_url,
+    metadata.stream_url,metadata.playback_url,metadata.manifest_url,metadata.source_url];
+  if(direct.some(isSafePlaybackUrl))return true;
+  return [item.sources,metadata.sources].some((value)=>Array.isArray(value)&&value.some((candidate)=>{
+    if(!candidate||typeof candidate!=="object"||Array.isArray(candidate))return false;
+    return isSafePlaybackUrl((candidate as Record<string,unknown>).url);
+  }));
+}
+function hasSafePublicPoster(item:Record<string,unknown>,metadata:Record<string,unknown>):boolean{
+  const images=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,item.artwork_url,
+    item.thumbnailUrl,item.posterUrl,item.coverUrl,item.imageUrl,item.artworkUrl,
+    metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image,metadata.artwork_url,
+    metadata.thumbnailUrl,metadata.posterUrl,metadata.coverUrl,metadata.imageUrl,metadata.artworkUrl];
+  if(images.some(isSafePlaybackUrl))return true;
+  const streamUrl=[item.stream_url,item.playback_url,item.manifest_url,metadata.stream_url,metadata.playback_url,metadata.manifest_url]
+    .find((value)=>typeof value==="string"&&isSafePlaybackUrl(value));
+  const streamMatch=typeof streamUrl==="string"?/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl.trim()):null;
+  const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
+  const isCloudflareStream=item.provider==="cloudflare_stream"||
+    (item.provider==="kinostream"&&metadata.origin==="cloudflare_stream");
+  return Boolean(streamMatch)||(isCloudflareStream&&/^[a-zA-Z0-9_-]{8,128}$/.test(streamUid));
+}
 function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
   const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
   if(status!=="approved")return false;
@@ -370,6 +393,10 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
         try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;else return [];}catch{return [];}
       }
       if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata={...metadata,...item.metadata as Record<string,unknown>};
+      // Never put an approved metadata-only record on the public homepage.
+      // It must have both a safe playback URL and a real poster (or a verified
+      // Cloudflare Stream UID from which the official poster URL is derived).
+      if(!hasSafePublicPlayback(item,metadata)||!hasSafePublicPoster(item,metadata))return [];
       const provider=typeof item.provider==="string"?item.provider:"video";
       const streamUrl=typeof item.stream_url==="string"?item.stream_url:"";
       const imageValues=[
@@ -380,7 +407,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       ];
       const directThumbnail=imageValues.find((value)=>{
         if(typeof value!=="string"||!value.trim())return false;
-        try{return new URL(value.trim()).protocol==="https:";}catch{return false;}
+        return isSafePlaybackUrl(value);
       });
       const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
       const streamMatch=/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl);
