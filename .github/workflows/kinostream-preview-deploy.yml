@@ -193,6 +193,263 @@ jobs:
             fi
           done
 
+      - name: Validate all upstream poster candidates (read-only batch)
+        env:
+          AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          API_BASE="${AI_BOT_API_BASE%/}"
+          STATUS="$(curl --silent --show-error --output /tmp/poster-validation-catalog.json --write-out '%{http_code}' --header "Authorization: Bearer $ADMIN_TOKEN" "$API_BASE/api/admin/video-sources")"
+          echo "Poster validation catalog HTTP status: $STATUS"
+          if [[ "$STATUS" != "200" ]]; then echo "Cannot validate poster candidates because the source catalog is unavailable."; exit 1; fi
+
+          # Extract HTTPS poster/image candidates from top-level fields and nested metadata.
+          jq -r '
+            def poster_urls:
+              if type == "string" then
+                if test("^https://"; "i") then . else empty end
+              elif type == "array" then
+                .[] | poster_urls
+              elif type == "object" then
+                to_entries[]
+                | select((.key | ascii_downcase) | test("thumbnail|poster|cover|image|artwork|still|(^url$)|(^src$)|secure_url|href"))
+                | .value | poster_urls
+              else empty end;
+            .items[]?
+            | [
+                .thumbnail_url, .thumbnail, .poster_url, .poster,
+                .cover_url, .cover, .image_url, .image,
+                (try (.metadata_json // "{}" | fromjson) catch {}),
+                (.metadata // {})
+              ]
+            | .[] | poster_urls
+          ' /tmp/poster-validation-catalog.json | sort -u > /tmp/poster-candidates.txt
+
+          TOTAL="$(wc -l < /tmp/poster-candidates.txt | tr -d ' ')"
+          echo "Unique HTTPS poster/image candidates: $TOTAL"
+          if [[ "$TOTAL" == "0" ]]; then
+            echo "No HTTPS poster candidates were found in the upstream catalog."
+            exit 0
+          fi
+
+          # Probe each URL with a one-byte ranged GET. Do not print or persist full URLs.
+          xargs -r -P 8 -I '{}' bash -c '
+            url="$1"
+            result="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out "%{http_code}\t%{content_type}" --max-time 15 "$url" 2>/dev/null || true)"
+            code="${result%%        run: |
+          set -euo pipefail
+          CATALOG_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-catalog-headers.txt --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog")"
+          echo "Worker catalog HTTP status: $CATALOG_STATUS"
+          if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/worker-catalog-headers.txt; cat /tmp/worker-catalog.json; exit 1; fi
+          jq -e '.items | type == "array" and all(.[]; .status == "approved")' /tmp/worker-catalog.json >/dev/null
+          COUNT="$(jq '.items | length' /tmp/worker-catalog.json)"
+          echo "Preview eligible VOD count: $COUNT"
+          echo "Preview VOD records with HTTPS poster URLs: $(jq '[.items[] | select((.thumbnail_url // "") | startswith("https://"))] | length' /tmp/worker-catalog.json)"
+          if [[ "$COUNT" == "0" ]]; then
+            echo "No source currently meets all publication, rights and safety gates. Preview is deployed safely, but no VOD playback or poster can be verified yet."
+            exit 0
+          fi
+          SOURCE_ID="$(jq -r '.items[0].id' /tmp/worker-catalog.json)"
+          COVER_URL="$(jq -r '[.items[].thumbnail_url | select(type == "string" and startswith("https://"))][0] // empty' /tmp/worker-catalog.json)"
+          if [[ -n "$COVER_URL" ]]; then
+            COVER_RESULT="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 20 "$COVER_URL")"
+            echo "Real poster fetch result: $COVER_RESULT"
+            COVER_TYPE="${COVER_RESULT#* }"
+            if [[ "$COVER_TYPE" != image/* ]]; then echo "Poster URL did not return an image content type."; exit 1; fi
+          else
+            echo "No real HTTPS poster URL exists in the eligible public catalog."
+          fi
+          PLAYBACK_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-playback-headers.txt --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
+          echo "Worker playback HTTP status: $PLAYBACK_STATUS"
+          if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback-headers.txt; cat /tmp/worker-playback.json; exit 1; fi
+          STREAM_URL="$(jq -r '.stream_url // empty' /tmp/worker-playback.json)"
+          if [[ "$STREAM_URL" != https://* ]]; then echo "Worker playback did not return a verified HTTPS stream URL."; exit 1; fi
+          STREAM_RESULT="$(curl --location --silent --show-error --range 0-4095 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 30 "$STREAM_URL")"
+          echo "Verified stream fetch result: $STREAM_RESULT"
+          STREAM_STATUS="${STREAM_RESULT%% *}"
+          STREAM_TYPE="${STREAM_RESULT#* }"
+          if [[ "$STREAM_STATUS" != 200 && "$STREAM_STATUS" != 206 ]]; then echo "Playback URL did not return a successful media response."; exit 1; fi
+          case "$STREAM_TYPE" in
+            video/*|application/vnd.apple.mpegurl|application/x-mpegURL|application/octet-stream) ;;
+            *) echo "Playback URL did not return a supported video or HLS content type."; exit 1 ;;
+          esac
+          echo "Worker catalog, real poster and playback proxy verified."
+\t'*}"
+            mime="${result#*        run: |
+          set -euo pipefail
+          CATALOG_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-catalog-headers.txt --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog")"
+          echo "Worker catalog HTTP status: $CATALOG_STATUS"
+          if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/worker-catalog-headers.txt; cat /tmp/worker-catalog.json; exit 1; fi
+          jq -e '.items | type == "array" and all(.[]; .status == "approved")' /tmp/worker-catalog.json >/dev/null
+          COUNT="$(jq '.items | length' /tmp/worker-catalog.json)"
+          echo "Preview eligible VOD count: $COUNT"
+          echo "Preview VOD records with HTTPS poster URLs: $(jq '[.items[] | select((.thumbnail_url // "") | startswith("https://"))] | length' /tmp/worker-catalog.json)"
+          if [[ "$COUNT" == "0" ]]; then
+            echo "No source currently meets all publication, rights and safety gates. Preview is deployed safely, but no VOD playback or poster can be verified yet."
+            exit 0
+          fi
+          SOURCE_ID="$(jq -r '.items[0].id' /tmp/worker-catalog.json)"
+          COVER_URL="$(jq -r '[.items[].thumbnail_url | select(type == "string" and startswith("https://"))][0] // empty' /tmp/worker-catalog.json)"
+          if [[ -n "$COVER_URL" ]]; then
+            COVER_RESULT="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 20 "$COVER_URL")"
+            echo "Real poster fetch result: $COVER_RESULT"
+            COVER_TYPE="${COVER_RESULT#* }"
+            if [[ "$COVER_TYPE" != image/* ]]; then echo "Poster URL did not return an image content type."; exit 1; fi
+          else
+            echo "No real HTTPS poster URL exists in the eligible public catalog."
+          fi
+          PLAYBACK_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-playback-headers.txt --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
+          echo "Worker playback HTTP status: $PLAYBACK_STATUS"
+          if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback-headers.txt; cat /tmp/worker-playback.json; exit 1; fi
+          STREAM_URL="$(jq -r '.stream_url // empty' /tmp/worker-playback.json)"
+          if [[ "$STREAM_URL" != https://* ]]; then echo "Worker playback did not return a verified HTTPS stream URL."; exit 1; fi
+          STREAM_RESULT="$(curl --location --silent --show-error --range 0-4095 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 30 "$STREAM_URL")"
+          echo "Verified stream fetch result: $STREAM_RESULT"
+          STREAM_STATUS="${STREAM_RESULT%% *}"
+          STREAM_TYPE="${STREAM_RESULT#* }"
+          if [[ "$STREAM_STATUS" != 200 && "$STREAM_STATUS" != 206 ]]; then echo "Playback URL did not return a successful media response."; exit 1; fi
+          case "$STREAM_TYPE" in
+            video/*|application/vnd.apple.mpegurl|application/x-mpegURL|application/octet-stream) ;;
+            *) echo "Playback URL did not return a supported video or HLS content type."; exit 1 ;;
+          esac
+          echo "Worker catalog, real poster and playback proxy verified."
+\t'}"
+            [[ "$code" =~ ^[0-9]{3}$ ]] || code="000"
+            [[ "$mime" != "$result" ]] || mime="unknown"
+            if [[ "$code" =~ ^2[0-9][0-9]$ && "$mime" == image/* ]]; then
+              printf "valid\n"
+            elif [[ "$code" =~ ^2[0-9][0-9]$ ]]; then
+              printf "not_image\n"
+            else
+              printf "http_error\n"
+            fi
+          ' _ '{}' < /tmp/poster-candidates.txt > /tmp/poster-validation-results.txt
+
+          VALID="$(grep -c '^valid        run: |
+          set -euo pipefail
+          CATALOG_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-catalog-headers.txt --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog")"
+          echo "Worker catalog HTTP status: $CATALOG_STATUS"
+          if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/worker-catalog-headers.txt; cat /tmp/worker-catalog.json; exit 1; fi
+          jq -e '.items | type == "array" and all(.[]; .status == "approved")' /tmp/worker-catalog.json >/dev/null
+          COUNT="$(jq '.items | length' /tmp/worker-catalog.json)"
+          echo "Preview eligible VOD count: $COUNT"
+          echo "Preview VOD records with HTTPS poster URLs: $(jq '[.items[] | select((.thumbnail_url // "") | startswith("https://"))] | length' /tmp/worker-catalog.json)"
+          if [[ "$COUNT" == "0" ]]; then
+            echo "No source currently meets all publication, rights and safety gates. Preview is deployed safely, but no VOD playback or poster can be verified yet."
+            exit 0
+          fi
+          SOURCE_ID="$(jq -r '.items[0].id' /tmp/worker-catalog.json)"
+          COVER_URL="$(jq -r '[.items[].thumbnail_url | select(type == "string" and startswith("https://"))][0] // empty' /tmp/worker-catalog.json)"
+          if [[ -n "$COVER_URL" ]]; then
+            COVER_RESULT="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 20 "$COVER_URL")"
+            echo "Real poster fetch result: $COVER_RESULT"
+            COVER_TYPE="${COVER_RESULT#* }"
+            if [[ "$COVER_TYPE" != image/* ]]; then echo "Poster URL did not return an image content type."; exit 1; fi
+          else
+            echo "No real HTTPS poster URL exists in the eligible public catalog."
+          fi
+          PLAYBACK_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-playback-headers.txt --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
+          echo "Worker playback HTTP status: $PLAYBACK_STATUS"
+          if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback-headers.txt; cat /tmp/worker-playback.json; exit 1; fi
+          STREAM_URL="$(jq -r '.stream_url // empty' /tmp/worker-playback.json)"
+          if [[ "$STREAM_URL" != https://* ]]; then echo "Worker playback did not return a verified HTTPS stream URL."; exit 1; fi
+          STREAM_RESULT="$(curl --location --silent --show-error --range 0-4095 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 30 "$STREAM_URL")"
+          echo "Verified stream fetch result: $STREAM_RESULT"
+          STREAM_STATUS="${STREAM_RESULT%% *}"
+          STREAM_TYPE="${STREAM_RESULT#* }"
+          if [[ "$STREAM_STATUS" != 200 && "$STREAM_STATUS" != 206 ]]; then echo "Playback URL did not return a successful media response."; exit 1; fi
+          case "$STREAM_TYPE" in
+            video/*|application/vnd.apple.mpegurl|application/x-mpegURL|application/octet-stream) ;;
+            *) echo "Playback URL did not return a supported video or HLS content type."; exit 1 ;;
+          esac
+          echo "Worker catalog, real poster and playback proxy verified."
+ /tmp/poster-validation-results.txt || true)"
+          NOT_IMAGE="$(grep -c '^not_image        run: |
+          set -euo pipefail
+          CATALOG_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-catalog-headers.txt --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog")"
+          echo "Worker catalog HTTP status: $CATALOG_STATUS"
+          if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/worker-catalog-headers.txt; cat /tmp/worker-catalog.json; exit 1; fi
+          jq -e '.items | type == "array" and all(.[]; .status == "approved")' /tmp/worker-catalog.json >/dev/null
+          COUNT="$(jq '.items | length' /tmp/worker-catalog.json)"
+          echo "Preview eligible VOD count: $COUNT"
+          echo "Preview VOD records with HTTPS poster URLs: $(jq '[.items[] | select((.thumbnail_url // "") | startswith("https://"))] | length' /tmp/worker-catalog.json)"
+          if [[ "$COUNT" == "0" ]]; then
+            echo "No source currently meets all publication, rights and safety gates. Preview is deployed safely, but no VOD playback or poster can be verified yet."
+            exit 0
+          fi
+          SOURCE_ID="$(jq -r '.items[0].id' /tmp/worker-catalog.json)"
+          COVER_URL="$(jq -r '[.items[].thumbnail_url | select(type == "string" and startswith("https://"))][0] // empty' /tmp/worker-catalog.json)"
+          if [[ -n "$COVER_URL" ]]; then
+            COVER_RESULT="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 20 "$COVER_URL")"
+            echo "Real poster fetch result: $COVER_RESULT"
+            COVER_TYPE="${COVER_RESULT#* }"
+            if [[ "$COVER_TYPE" != image/* ]]; then echo "Poster URL did not return an image content type."; exit 1; fi
+          else
+            echo "No real HTTPS poster URL exists in the eligible public catalog."
+          fi
+          PLAYBACK_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-playback-headers.txt --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
+          echo "Worker playback HTTP status: $PLAYBACK_STATUS"
+          if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback-headers.txt; cat /tmp/worker-playback.json; exit 1; fi
+          STREAM_URL="$(jq -r '.stream_url // empty' /tmp/worker-playback.json)"
+          if [[ "$STREAM_URL" != https://* ]]; then echo "Worker playback did not return a verified HTTPS stream URL."; exit 1; fi
+          STREAM_RESULT="$(curl --location --silent --show-error --range 0-4095 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 30 "$STREAM_URL")"
+          echo "Verified stream fetch result: $STREAM_RESULT"
+          STREAM_STATUS="${STREAM_RESULT%% *}"
+          STREAM_TYPE="${STREAM_RESULT#* }"
+          if [[ "$STREAM_STATUS" != 200 && "$STREAM_STATUS" != 206 ]]; then echo "Playback URL did not return a successful media response."; exit 1; fi
+          case "$STREAM_TYPE" in
+            video/*|application/vnd.apple.mpegurl|application/x-mpegURL|application/octet-stream) ;;
+            *) echo "Playback URL did not return a supported video or HLS content type."; exit 1 ;;
+          esac
+          echo "Worker catalog, real poster and playback proxy verified."
+ /tmp/poster-validation-results.txt || true)"
+          HTTP_ERROR="$(grep -c '^http_error        run: |
+          set -euo pipefail
+          CATALOG_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-catalog-headers.txt --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog")"
+          echo "Worker catalog HTTP status: $CATALOG_STATUS"
+          if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/worker-catalog-headers.txt; cat /tmp/worker-catalog.json; exit 1; fi
+          jq -e '.items | type == "array" and all(.[]; .status == "approved")' /tmp/worker-catalog.json >/dev/null
+          COUNT="$(jq '.items | length' /tmp/worker-catalog.json)"
+          echo "Preview eligible VOD count: $COUNT"
+          echo "Preview VOD records with HTTPS poster URLs: $(jq '[.items[] | select((.thumbnail_url // "") | startswith("https://"))] | length' /tmp/worker-catalog.json)"
+          if [[ "$COUNT" == "0" ]]; then
+            echo "No source currently meets all publication, rights and safety gates. Preview is deployed safely, but no VOD playback or poster can be verified yet."
+            exit 0
+          fi
+          SOURCE_ID="$(jq -r '.items[0].id' /tmp/worker-catalog.json)"
+          COVER_URL="$(jq -r '[.items[].thumbnail_url | select(type == "string" and startswith("https://"))][0] // empty' /tmp/worker-catalog.json)"
+          if [[ -n "$COVER_URL" ]]; then
+            COVER_RESULT="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 20 "$COVER_URL")"
+            echo "Real poster fetch result: $COVER_RESULT"
+            COVER_TYPE="${COVER_RESULT#* }"
+            if [[ "$COVER_TYPE" != image/* ]]; then echo "Poster URL did not return an image content type."; exit 1; fi
+          else
+            echo "No real HTTPS poster URL exists in the eligible public catalog."
+          fi
+          PLAYBACK_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-playback-headers.txt --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
+          echo "Worker playback HTTP status: $PLAYBACK_STATUS"
+          if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback-headers.txt; cat /tmp/worker-playback.json; exit 1; fi
+          STREAM_URL="$(jq -r '.stream_url // empty' /tmp/worker-playback.json)"
+          if [[ "$STREAM_URL" != https://* ]]; then echo "Worker playback did not return a verified HTTPS stream URL."; exit 1; fi
+          STREAM_RESULT="$(curl --location --silent --show-error --range 0-4095 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 30 "$STREAM_URL")"
+          echo "Verified stream fetch result: $STREAM_RESULT"
+          STREAM_STATUS="${STREAM_RESULT%% *}"
+          STREAM_TYPE="${STREAM_RESULT#* }"
+          if [[ "$STREAM_STATUS" != 200 && "$STREAM_STATUS" != 206 ]]; then echo "Playback URL did not return a successful media response."; exit 1; fi
+          case "$STREAM_TYPE" in
+            video/*|application/vnd.apple.mpegurl|application/x-mpegURL|application/octet-stream) ;;
+            *) echo "Playback URL did not return a supported video or HLS content type."; exit 1 ;;
+          esac
+          echo "Worker catalog, real poster and playback proxy verified."
+ /tmp/poster-validation-results.txt || true)"
+          CHECKED="$(wc -l < /tmp/poster-validation-results.txt | tr -d ' ')"
+          echo "Poster validation summary: checked=$CHECKED valid_image=$VALID non_image_response=$NOT_IMAGE http_or_timeout_error=$HTTP_ERROR"
+          if [[ "$CHECKED" != "$TOTAL" ]]; then
+            echo "Poster validation was incomplete; do not treat the counts as a complete catalog result."
+            exit 1
+          fi
+
       - name: Verify Worker catalog, real posters and playback proxy
         run: |
           set -euo pipefail
