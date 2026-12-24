@@ -31,6 +31,60 @@ export function isLiveMediaRecord(record: Record<string, unknown>): boolean {
   }));
 }
 
+/**
+ * Returns the next configured source index, or null when the current source
+ * is the last usable candidate. Playback health is determined by the player.
+ */
+export function nextPlaybackSourceIndex(currentIndex: number, sourceCount: number): number | null {
+  if (!Number.isInteger(currentIndex) || !Number.isInteger(sourceCount) || sourceCount <= 0) return null;
+  const nextIndex = currentIndex + 1;
+  return nextIndex >= 0 && nextIndex < sourceCount ? nextIndex : null;
+}
+
+export interface PlaybackSource {
+  url: string;
+  type?: string;
+  label?: string;
+}
+
+/**
+ * Builds a safe, ordered playback candidate list from an API response.
+ * The primary URL is optional when the API supplies one or more valid sources.
+ */
+export function normalizePlaybackSources(primary: unknown, candidates: unknown): PlaybackSource[] {
+  const isSafeHttpsUrl = (value: unknown): value is string => {
+    if (typeof value !== 'string') return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  };
+
+  const sources: PlaybackSource[] = [];
+  const seen = new Set<string>();
+  const append = (url: unknown, type?: unknown, label?: unknown) => {
+    if (!isSafeHttpsUrl(url) || seen.has(url)) return;
+    seen.add(url);
+    sources.push({
+      url,
+      ...(typeof type === 'string' ? {type} : {}),
+      ...(typeof label === 'string' ? {label} : {}),
+    });
+  };
+
+  append(primary, undefined, 'Nguồn chính');
+  if (Array.isArray(candidates)) {
+    for (const candidate of candidates) {
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue;
+      const source = candidate as Record<string, unknown>;
+      append(source.url, source.type, source.label);
+    }
+  }
+  return sources;
+}
+
 export interface MediaItem {
   id: string;
   title: string;
@@ -48,6 +102,7 @@ export interface MediaItem {
   accentGradient: string;
   featured?: boolean;
   streamUrl?: string;
+  streamSources?: PlaybackSource[];
   groupTitle?: string;
   approvalStatus?: 'pending' | 'approved' | 'rejected';
 }

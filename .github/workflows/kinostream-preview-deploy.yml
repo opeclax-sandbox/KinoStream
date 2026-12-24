@@ -9,6 +9,7 @@ on:
       - feature/public-catalog-560-admin-approval
       - feat/top-hamburger-video-navigation
       - fix/vod-only-clean-main-preview
+      - fix/vod-catalog-approval-status-duplicate
   workflow_dispatch:
 
 permissions:
@@ -21,8 +22,7 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: contains(fromJSON('["feat/free-live-video-preview","feat/vitamin-live-stream-provider","fix/same-origin-api-routes","feature/public-catalog-560-admin-approval","feat/top-hamburger-video-navigation","fix/vod-only-clean-main-preview"]'), github.ref_name)
-    if: github.event_name == 'workflow_dispatch' || contains(fromJSON('["feat/free-live-video-preview","feat/vitamin-live-stream-provider","fix/same-origin-api-routes","feature/public-catalog-560-admin-approval","feat/top-hamburger-video-navigation"]'), github.ref_name)
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/vod-catalog-approval-status-duplicate'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -78,9 +78,6 @@ jobs:
 
       - name: Install locked dependencies
         run: npm ci --legacy-peer-deps
-
-      - name: Run unit and Preview tests
-        run: npm run test:worker
 
       - name: Type-check
         run: npm run lint

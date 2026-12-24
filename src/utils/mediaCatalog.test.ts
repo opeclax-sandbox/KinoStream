@@ -8,6 +8,8 @@ import {
   formatDuration,
   formatSharePayload,
   toggleSavedId,
+  nextPlaybackSourceIndex,
+  normalizePlaybackSources,
 } from './mediaCatalog';
 import {resolveAppUrl} from './assetUrl';
 
@@ -106,4 +108,46 @@ test('live records are also excluded when live markers are nested in provider me
   assert.equal(isLiveMediaRecord({live_status: 'on-air'}), true);
   assert.equal(isLiveMediaRecord({metadata: {type: 'streaming'}}), true);
   assert.equal(isLiveMediaRecord({metadata: {media_type: 'video', stream_type: 'hls'}}), false);
+});
+
+
+test('nextPlaybackSourceIndex advances through backups and stops at the end', () => {
+  assert.equal(nextPlaybackSourceIndex(0, 3), 1);
+  assert.equal(nextPlaybackSourceIndex(1, 3), 2);
+  assert.equal(nextPlaybackSourceIndex(2, 3), null);
+  assert.equal(nextPlaybackSourceIndex(0, 1), null);
+  assert.equal(nextPlaybackSourceIndex(-1, 2), 0);
+  assert.equal(nextPlaybackSourceIndex(0, 0), null);
+  assert.equal(nextPlaybackSourceIndex(0.5, 2), null);
+});
+
+
+test('normalizePlaybackSources accepts a valid source list without a primary URL', () => {
+  const sources = normalizePlaybackSources(undefined, [
+    {url: 'https://backup.example.test/first.m3u8', label: 'Backup 1'},
+    {url: 'https://backup.example.test/second.mp4', type: 'video/mp4'},
+  ]);
+  assert.deepEqual(sources, [
+    {url: 'https://backup.example.test/first.m3u8', label: 'Backup 1'},
+    {url: 'https://backup.example.test/second.mp4', type: 'video/mp4'},
+  ]);
+});
+
+test('normalizePlaybackSources puts the primary first and removes duplicate or unsafe URLs', () => {
+  const sources = normalizePlaybackSources('https://main.example.test/video.mp4', [
+    {url: 'https://main.example.test/video.mp4', label: 'duplicate'},
+    {url: 'http://insecure.example.test/video.mp4'},
+    {url: 'https://user:secret@private.example.test/video.mp4'},
+    {url: 'not a URL'},
+    {url: 'https://backup.example.test/video.m3u8', label: 'Backup'},
+  ]);
+  assert.deepEqual(sources, [
+    {url: 'https://main.example.test/video.mp4', label: 'Nguồn chính'},
+    {url: 'https://backup.example.test/video.m3u8', label: 'Backup'},
+  ]);
+});
+
+test('normalizePlaybackSources rejects an empty or entirely invalid response', () => {
+  assert.deepEqual(normalizePlaybackSources(undefined, []), []);
+  assert.deepEqual(normalizePlaybackSources('javascript:alert(1)', [{url: 'http://bad.test/a.mp4'}]), []);
 });
