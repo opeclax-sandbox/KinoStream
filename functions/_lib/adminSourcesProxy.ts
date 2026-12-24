@@ -268,6 +268,9 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           metadata: {
             ...metadata,
             manual_attestation: attestation,
+            distribution_rights_verified: true,
+            age_verified: true,
+            consent_verified: true,
             verification_method: 'manual_admin_attestation',
             verification_attestation_id: auditId,
             safety_status: 'ADMIN_REVIEWED_SAFE',
