@@ -1,7 +1,8 @@
 export interface AdminAuditStatement {
   bind(...values: unknown[]): AdminAuditStatement;
-  all<T = Record<string, unknown>>(): Promise<{results: T[]}>;
-  run(): Promise<{success: boolean}>;
+  all<T = Record<string, unknown>>(): Promise<{results: T[]; success: boolean}>;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  run(): Promise<{success: boolean; meta?: {changes?: number}}>;
 }
 
 export interface AdminAuditDatabase {
