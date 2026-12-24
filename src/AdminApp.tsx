@@ -350,7 +350,7 @@ export default function AdminApp() {
       setDirectChecking(false);
     }
 
-    if (/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(directTitle) || /\\/live-bvc\\/|\\/live\\//i.test(directUrl)) {
+    if (/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(directTitle) || /\/live-bvc\/|\/live\//i.test(directUrl)) {
       setNotice({type: 'error', message: 'Nguồn Live không được nhập vào hệ thống VOD.'});
       return;
     }
@@ -482,8 +482,8 @@ export default function AdminApp() {
 
   const handleSavePoster = async (record: AdminSourceRecord) => {
     const streamUrl = (record.streamUrl || '').trim();
-    if (!/^https:\/\\//i.test(streamUrl) || /\\/live-bvc\\/|\\/live\\//i.test(streamUrl) ||
-        /\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
+    if (!/^https:\/\//i.test(streamUrl) || /\/live-bvc\/|\/live\//i.test(streamUrl) ||
+        /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
       setNotice({type: 'error', message: 'Video phải có nguồn phát VOD HTTPS hợp lệ; nguồn Live không được duyệt.'});
       return;
     }
