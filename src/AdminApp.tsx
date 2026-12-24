@@ -78,6 +78,7 @@ export default function AdminApp() {
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || 'Chờ phân loại',
         streamUrl: item.stream_url || item.manifest_url || metadata?.manifest_url || metadata?.source_manifest_url || '',
+        thumbnailUrl: item.thumbnail_url || metadata?.thumbnail_url || metadata?.poster_url || metadata?.cover_url || '',
         resolution: metadata?.resolution === '720p' || metadata?.resolution === '480p' ? metadata.resolution : '1080p',
         durationSec: 0, origin: item.provider,
         status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
@@ -109,6 +110,9 @@ export default function AdminApp() {
   const [vodProcessingStatus, setVodProcessingStatus] = useState('');
   const [directUrl, setDirectUrl] = useState('');
   const [directTitle, setDirectTitle] = useState('');
+  const [directPosterUrl, setDirectPosterUrl] = useState('');
+  const [posterUrls, setPosterUrls] = useState<Record<string, string>>({});
+  const [posterSavingId, setPosterSavingId] = useState<string | null>(null);
   const [directCategory, setDirectCategory] = useState<Exclude<MediaCategory, 'all'>>('cinema');
   const [directResolution, setDirectResolution] = useState<StreamQuality>('1080p');
   const [directChecking, setDirectChecking] = useState(false);
@@ -339,6 +343,15 @@ export default function AdminApp() {
       setDirectChecking(false);
     }
 
+    const directPoster = directPosterUrl.trim();
+    if (directPoster && !/^https:\/\//i.test(directPoster)) {
+      setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật.'});
+      return;
+    }
+    if (targetStatus === 'approved' && !directPoster) {
+      setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
+      return;
+    }
     const manualAttestation: ManualAttestation | null = targetStatus === 'approved' ? {
       distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
     } : null;
@@ -364,6 +377,12 @@ export default function AdminApp() {
           : 'HGXXX không trả về ID nguồn sau khi nhập.');
       }
 
+      if (directPoster) {
+        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId), {
+          method: 'PATCH',
+          body: JSON.stringify({thumbnail_url: directPoster, reason: 'Admin attached a real video poster.'}),
+        });
+      }
       if (manualAttestation) {
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/rights', {
           method: 'PATCH',
@@ -386,6 +405,7 @@ export default function AdminApp() {
       if (signal.aborted) return;
       setDirectUrl('');
       setDirectTitle('');
+      setDirectPosterUrl('');
       setNotice({
         type: 'success',
         message: manualAttestation
@@ -449,12 +469,47 @@ export default function AdminApp() {
     }
   };
 
+  const handleSavePoster = async (record: AdminSourceRecord) => {
+    const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
+    if (!/^https:\/\//i.test(posterUrl)) {
+      setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật, không dùng ảnh giả hoặc placeholder.'});
+      return;
+    }
+    setPosterSavingId(record.id);
+    try {
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+        method: 'PATCH',
+        body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster.'}),
+      });
+      await reloadSources();
+      if (signal.aborted) return;
+      setPosterUrls((current) => ({...current, [record.id]: posterUrl}));
+      setNotice({type: 'success', message: 'Đã lưu ảnh bìa thật cho ' + record.title + ' và ghi nhật ký quản trị.'});
+    } catch (error) {
+      if (signal.aborted) return;
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể lưu ảnh bìa.'});
+    } finally {
+      setPosterSavingId(null);
+    }
+  };
+
   const handleApprove = async (record: AdminSourceRecord) => {
+    const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
+    if (!/^https:\/\//i.test(posterUrl)) {
+      setNotice({type: 'error', message: 'Cần lưu ảnh bìa HTTPS thật cho video trước khi duyệt.'});
+      return;
+    }
     const confirmed = window.confirm(
-      'Bạn xác nhận đã trực tiếp kiểm tra video "' + record.title + '": quyền phân phối hợp lệ, người xuất hiện đều là người trưởng thành, có sự đồng ý phù hợp và nội dung an toàn. Hệ thống sẽ ghi người duyệt, thời gian và quyết định vào nhật ký quản trị. Tiếp tục?'
+      'Bạn xác nhận đã trực tiếp kiểm tra video "' + record.title + '": ảnh bìa thật, quyền phân phối hợp lệ, người xuất hiện đều là người trưởng thành, có sự đồng ý phù hợp và nội dung an toàn. Hệ thống sẽ ghi người duyệt, thời gian và quyết định vào nhật ký quản trị. Tiếp tục?'
     );
     if (!confirmed) return;
     try {
+      if (posterUrl !== (record.thumbnailUrl || '')) {
+        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+          method: 'PATCH',
+          body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster before approval.'}),
+        });
+      }
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -519,8 +574,9 @@ export default function AdminApp() {
     const checks = bulkEvidence;
     const ready = targets.filter((record) => {
       const attestation = checks[record.id];
+      const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
       return Boolean(attestation?.distribution_rights && attestation?.adult_age &&
-        attestation?.informed_consent && attestation?.content_safety);
+        attestation?.informed_consent && attestation?.content_safety && /^https:\/\//i.test(posterUrl));
     });
     const missing = targets.length - ready.length;
     if (!ready.length) {
@@ -540,6 +596,13 @@ export default function AdminApp() {
     const failureMessages: string[] = [];
     for (const record of ready) {
       try {
+        const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
+        if (posterUrl !== (record.thumbnailUrl || '')) {
+          await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+            method: 'PATCH',
+            body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster before bulk approval.'}),
+          });
+        }
         const manualAttestation = {
           distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
         };
@@ -575,7 +638,7 @@ export default function AdminApp() {
     setNotice({
       type: approved > 0 ? 'success' : 'error',
       message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
-        (missing ? missing + ' video chưa đủ xác nhận vẫn chờ duyệt. ' : '') +
+        (missing ? missing + ' video thiếu xác nhận hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
         (failedIds.length ? failedIds.length + ' video chưa hoàn tất thao tác duyệt, vẫn được giữ lại. ' : '') +
         (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
     });
@@ -784,6 +847,20 @@ export default function AdminApp() {
                   onChange={(e) => setDirectTitle(e.target.value)}
                   placeholder="Ví dụ: Phim tài liệu tập 01"
                   className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="direct-poster-url" className="block text-xs font-medium text-zinc-300 mb-1">
+                  URL ảnh bìa thật (HTTPS)
+                </label>
+                <input
+                  id="direct-poster-url"
+                  type="url"
+                  value={directPosterUrl}
+                  onChange={(e) => setDirectPosterUrl(e.target.value)}
+                  placeholder="https://cdn.example.com/posters/video-01.jpg"
+                  className="min-h-[44px] w-full rounded-none border border-white/[0.16] bg-black px-3 font-mono text-xs text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
                 />
               </div>
 
@@ -1026,6 +1103,33 @@ export default function AdminApp() {
                         <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
                           {src.streamUrl || 'Metadata đã nhập · chưa có URL phát'}
                         </div>
+                      </div>
+
+                      <div className="space-y-2 border-t border-white/[0.1] pt-3">
+                        {src.thumbnailUrl ? (
+                          <img src={src.thumbnailUrl} alt={'Ảnh bìa ' + src.title} loading="lazy" className="aspect-video w-full max-h-44 border border-white/[0.12] object-cover" />
+                        ) : (
+                          <div className="flex aspect-video w-full max-h-44 items-center justify-center border border-dashed border-white/[0.18] text-xs text-zinc-500">
+                            Chưa có ảnh bìa thật
+                          </div>
+                        )}
+                        <label className="block text-[11px] text-zinc-400" htmlFor={'poster-url-' + src.id}>URL ảnh bìa thật (HTTPS)</label>
+                        <input
+                          id={'poster-url-' + src.id}
+                          type="url"
+                          value={posterUrls[src.id] ?? src.thumbnailUrl ?? ''}
+                          onChange={(event) => setPosterUrls((current) => ({...current, [src.id]: event.target.value}))}
+                          placeholder="https://cdn.example.com/poster.jpg"
+                          className="min-h-[40px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[11px] text-white placeholder:text-zinc-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={posterSavingId === src.id || !/^https:\/\//i.test((posterUrls[src.id] ?? src.thumbnailUrl ?? '').trim())}
+                          onClick={() => void handleSavePoster(src)}
+                          className="min-h-[36px] border border-white/[0.16] px-3 text-[11px] text-zinc-200 disabled:opacity-40"
+                        >
+                          {posterSavingId === src.id ? 'Đang lưu ảnh bìa…' : 'Lưu ảnh bìa'}
+                        </button>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.1]">
