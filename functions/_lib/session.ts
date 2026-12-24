@@ -1,4 +1,15 @@
+export interface AdminAuditStatement {
+  bind(...values: unknown[]): AdminAuditStatement;
+  all<T = Record<string, unknown>>(): Promise<{results: T[]}>;
+  run(): Promise<{success: boolean}>;
+}
+
+export interface AdminAuditDatabase {
+  prepare(query: string): AdminAuditStatement;
+}
+
 export interface Env {
+  DB?: AdminAuditDatabase;
   KINOSTREAM_ADMIN_PASSWORD: string;
   KINOSTREAM_SESSION_SECRET: string;
   AI_BOT_API_BASE: string;
