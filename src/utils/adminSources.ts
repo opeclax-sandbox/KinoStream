@@ -243,7 +243,8 @@ export function resolveAdminPosterUrl(
   source: Record<string, unknown>,
   metadata: Record<string, unknown> = {},
 ): string {
-  const records = [source, ...collectMetadataValues(metadata)];
+  const metadataRecords = collectMetadataValues(metadata);
+  const records = [source, ...metadataRecords.slice(1).reverse(), metadataRecords[0]].filter(Boolean) as Record<string, unknown>[];
   const posterKeys = [
     'thumbnail_url', 'thumbnailUrl', 'poster_url', 'posterUrl', 'cover_url', 'coverUrl',
     'image_url', 'imageUrl', 'poster', 'cover', 'thumbnail', 'image', 'artwork_url',
