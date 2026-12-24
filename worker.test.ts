@@ -485,6 +485,37 @@ test('public catalog exposes only approved, evidence-verified VOD while playback
   assert.equal(upstream.mock.callCount(), 3);
 });
 
+test('public VOD catalog accepts a persisted manual admin attestation with audit metadata', async (t) => {
+  const env = fixtures(t);
+  const reviewedAt = new Date().toISOString();
+  t.mock.method(globalThis, 'fetch', async () => Response.json({items: [{
+    id: 'manual-approved-1',
+    title: 'Manually reviewed VOD',
+    status: 'approved',
+    rights_status: 'approved',
+    publication_status: 'published',
+    distribution_rights_verified: true,
+    age_verified: true,
+    consent_verified: true,
+    safety_status: 'ADMIN_REVIEWED_SAFE',
+    verification_method: 'manual_admin_attestation',
+    verification_attestation_id: 'audit-manual-1',
+    manual_attestation: {
+      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+      method: 'manual_admin_attestation', reviewer_id: 'kinostream-admin',
+      reviewed_at: reviewedAt, audit_id: 'audit-manual-1',
+    },
+    stream_url: 'https://videodelivery.net/abcdef0123456789abcdef0123456789/manifest/video.m3u8',
+    thumbnail_url: 'https://img.example.test/manual-approved.jpg',
+  }]}));
+  const response = await worker.fetch(new Request(origin + '/api/video-catalog'), env);
+  assert.equal(response.status, 200);
+  const payload = await response.json() as {items: Array<{id: string; thumbnail_url: string}>};
+  assert.equal(payload.items.length, 1);
+  assert.equal(payload.items[0].id, 'manual-approved-1');
+  assert.equal(payload.items[0].thumbnail_url, 'https://img.example.test/manual-approved.jpg');
+});
+
 test('playback rejects malformed HTTPS URLs and URLs containing embedded credentials', async (t) => {
   for (const streamUrl of ['https://', 'https://user:password@media.example.test/video.m3u8', 'javascript:alert(1)']) {
     const env = fixtures(t);
