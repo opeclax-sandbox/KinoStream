@@ -11,6 +11,7 @@ import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/me
 import {resolveAppUrl} from './utils/assetUrl';
 
 type FilterTab = 'all' | AdminSourceStatus;
+type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const LEGACY_API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
@@ -32,6 +33,7 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
+  const [auditEntries, setAuditEntries] = useState<Array<Record<string, any>>>([]);
   const [password, setPassword] = useState('');
   const [isApiConnected, setIsApiConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(true);
@@ -82,6 +84,8 @@ export default function AdminApp() {
         createdAt: item.created_at,
       };
     }));
+    const audit = await apiRequest('/api/admin/video-sources/audit').catch(() => ({items: []}));
+    setAuditEntries(Array.isArray(audit.items) ? audit.items : []);
   };
   const [savedIds, setSavedIds] = useState<string[]>(() => {
     try {
@@ -172,7 +176,7 @@ export default function AdminApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
-  const [bulkEvidence, setBulkEvidence] = useState<Record<string, {distribution: string; age: string; consent: string}>>({});
+  const [bulkEvidence, setBulkEvidence] = useState<Record<string, ManualAttestation>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -335,16 +339,12 @@ export default function AdminApp() {
       setDirectChecking(false);
     }
 
-    let evidence: {distribution: string; age: string; consent: string} | null = null;
-    if (targetStatus === 'approved') {
-      const distribution = window.prompt('Tham chiếu bằng chứng quyền phân phối:');
-      if (!distribution) return;
-      const age = window.prompt('Tham chiếu bằng chứng xác minh độ tuổi:');
-      if (!age) return;
-      const consent = window.prompt('Tham chiếu bằng chứng đồng ý:');
-      if (!consent) return;
-      evidence = {distribution, age, consent};
-    }
+    const manualAttestation: ManualAttestation | null = targetStatus === 'approved' ? {
+      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+    } : null;
+    if (manualAttestation && !window.confirm(
+      'Bạn xác nhận đã trực tiếp kiểm tra video này: có quyền phân phối hợp lệ, người xuất hiện đều là người trưởng thành, có sự đồng ý phù hợp và nội dung không vi phạm an toàn. Việc xác nhận sẽ được ghi vào nhật ký quản trị. Tiếp tục duyệt?'
+    )) return;
 
     try {
       const imported = await apiRequest('/api/admin/video-sources/import', {
@@ -364,20 +364,13 @@ export default function AdminApp() {
           : 'HGXXX không trả về ID nguồn sau khi nhập.');
       }
 
-      if (evidence) {
-        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/rights', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            distribution_evidence_ref: evidence.distribution, age_evidence_ref: evidence.age,
-            consent_evidence_ref: evidence.consent,
-          }),
-        });
+      if (manualAttestation) {
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/review', {
           method: 'PATCH',
           body: JSON.stringify({
-            action: 'approve', reason: 'Evidence verification requested by admin.',
-            distribution_evidence_ref: evidence.distribution, age_evidence_ref: evidence.age,
-            consent_evidence_ref: evidence.consent,
+            action: 'approve',
+            reason: 'Manual review and attestation by authenticated KinoStream admin.',
+            manual_attestation: manualAttestation,
           }),
         });
       }
@@ -388,8 +381,8 @@ export default function AdminApp() {
       setDirectTitle('');
       setNotice({
         type: 'success',
-        message: evidence
-          ? 'Nguồn đã được nhập, ghi nhận bằng chứng và duyệt trên HGXXX.'
+        message: manualAttestation
+          ? 'Nguồn đã được Admin xác nhận thủ công và ghi nhật ký duyệt.'
           : 'Đã đưa nguồn vào hàng chờ HGXXX. Nguồn chưa được xuất bản hoặc phát.',
       });
     } catch (error) {
@@ -450,32 +443,24 @@ export default function AdminApp() {
   };
 
   const handleApprove = async (record: AdminSourceRecord) => {
-    const distribution = window.prompt('Tham chiếu bằng chứng quyền phân phối:');
-    const age = window.prompt('Tham chiếu bằng chứng xác minh độ tuổi:');
-    const consent = window.prompt('Tham chiếu bằng chứng đồng ý:');
-    if (!distribution || !age || !consent) {
-      setNotice({type: 'error', message: 'Thiếu bằng chứng; nguồn vẫn chờ duyệt.'});
-      return;
-    }
+    const confirmed = window.confirm(
+      'Bạn xác nhận đã trực tiếp kiểm tra video "' + record.title + '": quyền phân phối hợp lệ, người xuất hiện đều là người trưởng thành, có sự đồng ý phù hợp và nội dung an toàn. Hệ thống sẽ ghi người duyệt, thời gian và quyết định vào nhật ký quản trị. Tiếp tục?'
+    );
+    if (!confirmed) return;
     try {
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          distribution_evidence_ref: distribution, age_evidence_ref: age,
-          consent_evidence_ref: consent,
-        }),
-      });
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
         method: 'PATCH',
         body: JSON.stringify({
-          action: 'approve', reason: 'Evidence verification requested by reviewer.',
-          distribution_evidence_ref: distribution, age_evidence_ref: age,
-          consent_evidence_ref: consent,
+          action: 'approve',
+          reason: 'Manual review and attestation by authenticated KinoStream admin.',
+          manual_attestation: {
+            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+          },
         }),
       });
       await reloadSources();
       if (signal.aborted) return;
-      setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt ' + record.title + '.'});
+      setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt thủ công và nhật ký cho ' + record.title + '.'});
     } catch (error) {
       if (signal.aborted) return;
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX từ chối duyệt.'});
@@ -515,9 +500,11 @@ export default function AdminApp() {
   const handleApproveAll = async () => {
     const targets = selectedPendingSources;
     if (!targets.length || bulkBusy) return;
+    const checks = bulkEvidence;
     const ready = targets.filter((record) => {
-      const refs = bulkEvidence[record.id];
-      return Boolean(refs?.distribution.trim() && refs?.age.trim() && refs?.consent.trim());
+      const attestation = checks[record.id];
+      return Boolean(attestation?.distribution_rights && attestation?.adult_age &&
+        attestation?.informed_consent && attestation?.content_safety);
     });
     const missing = targets.length - ready.length;
     if (!ready.length) {
@@ -525,9 +512,9 @@ export default function AdminApp() {
       return;
     }
     const confirmed = window.confirm(
-      'Gửi ' + ready.length + ' video qua xác minh quyền phân phối, độ tuổi và sự đồng ý. ' +
-      (missing ? missing + ' video thiếu bằng chứng sẽ được giữ lại, không công khai. ' : '') +
-      'Tiếp tục?'
+      'Ghi nhận xác nhận thủ công cho ' + ready.length + ' video đã được đánh dấu đủ bốn điều kiện. ' +
+      (missing ? missing + ' video chưa đủ xác nhận sẽ tiếp tục ở hàng chờ. ' : '') +
+      'Mỗi quyết định sẽ được lưu vào nhật ký quản trị. Tiếp tục?'
     );
     if (!confirmed) return;
 
@@ -538,16 +525,14 @@ export default function AdminApp() {
     for (const record of ready) {
       const refs = bulkEvidence[record.id];
       try {
-        // The Worker re-verifies these source-specific references with the
-        // server-side evidence verifier before forwarding the approval.
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
           method: 'PATCH',
           body: JSON.stringify({
             action: 'approve',
-            reason: 'Batch review requested by authenticated admin.',
-            distribution_evidence_ref: refs.distribution.trim(),
-            age_evidence_ref: refs.age.trim(),
-            consent_evidence_ref: refs.consent.trim(),
+            reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+            manual_attestation: {
+              distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+            },
           }),
         });
         approved += 1;
@@ -564,7 +549,7 @@ export default function AdminApp() {
     setBulkBusy(false);
     setNotice({
       type: approved > 0 ? 'success' : 'error',
-      message: 'Đã duyệt ' + approved + '/' + ready.length + ' video. ' +
+      message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
         (missing ? missing + ' video thiếu bằng chứng vẫn chờ duyệt. ' : '') +
         (failedIds.length ? failedIds.length + ' video xác minh thất bại, vẫn được giữ lại. ' : '') +
         (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
@@ -831,10 +816,10 @@ export default function AdminApp() {
                     className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap disabled:cursor-wait disabled:opacity-60"
                   >
                     <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Nhập, xác minh và duyệt</span>
+                    <span>Nhập và duyệt thủ công</span>
                   </button>
                   <p className="mt-1 text-[10px] leading-4 text-zinc-500">
-                    Chỉ xuất bản sau khi cung cấp đủ tham chiếu bằng chứng quyền phân phối, độ tuổi, đồng ý và ngày hết hạn.
+                    Chỉ xác nhận khi Admin đã trực tiếp kiểm tra quyền phân phối, độ tuổi, sự đồng ý và an toàn nội dung. Mọi quyết định được ghi nhật ký.
                   </p>
                 </div>
               </div>
@@ -910,42 +895,37 @@ export default function AdminApp() {
                   Bỏ chọn
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Mỗi video phải có mã bằng chứng riêng; thiếu bằng chứng hoặc xác minh thất bại sẽ không được công khai.</p>
+              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Với từng video, Admin phải tự xác nhận đủ bốn mục; video thiếu xác nhận vẫn nằm trong hàng chờ.</p>
               {selectedPendingSources.length > 0 && (
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
                   {selectedPendingSources.map((record) => (
                     <div key={record.id} className="space-y-2 border border-white/[0.1] p-2.5">
                       <p className="text-xs font-semibold text-white">{record.title}</p>
-                      <input
-                        aria-label={'Bằng chứng quyền phân phối: ' + record.title}
-                        value={bulkEvidence[record.id]?.distribution || ''}
-                        onChange={(event) => setBulkEvidence((current) => ({
-                          ...current,
-                          [record.id]: {...current[record.id], distribution: event.target.value, age: current[record.id]?.age || '', consent: current[record.id]?.consent || ''},
-                        }))}
-                        placeholder="Mã bằng chứng quyền phân phối"
-                        className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 text-xs text-white placeholder:text-zinc-500"
-                      />
-                      <input
-                        aria-label={'Bằng chứng độ tuổi: ' + record.title}
-                        value={bulkEvidence[record.id]?.age || ''}
-                        onChange={(event) => setBulkEvidence((current) => ({
-                          ...current,
-                          [record.id]: {...current[record.id], distribution: current[record.id]?.distribution || '', age: event.target.value, consent: current[record.id]?.consent || ''},
-                        }))}
-                        placeholder="Mã bằng chứng xác minh độ tuổi"
-                        className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 text-xs text-white placeholder:text-zinc-500"
-                      />
-                      <input
-                        aria-label={'Bằng chứng đồng ý: ' + record.title}
-                        value={bulkEvidence[record.id]?.consent || ''}
-                        onChange={(event) => setBulkEvidence((current) => ({
-                          ...current,
-                          [record.id]: {...current[record.id], distribution: current[record.id]?.distribution || '', age: current[record.id]?.age || '', consent: event.target.value},
-                        }))}
-                        placeholder="Mã bằng chứng đồng ý"
-                        className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 text-xs text-white placeholder:text-zinc-500"
-                      />
+                      {([
+                        ['distribution_rights', 'Đã kiểm tra quyền phân phối'],
+                        ['adult_age', 'Đã xác nhận tất cả người xuất hiện là người trưởng thành'],
+                        ['informed_consent', 'Đã kiểm tra sự đồng ý phù hợp'],
+                        ['content_safety', 'Đã xem nội dung và xác nhận an toàn'],
+                      ] as const).map(([key, label]) => (
+                        <label key={key} className="flex min-h-[34px] items-center gap-2 text-[11px] text-zinc-300">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(bulkEvidence[record.id]?.[key])}
+                            onChange={(event) => setBulkEvidence((current) => ({
+                              ...current,
+                              [record.id]: {
+                                distribution_rights: current[record.id]?.distribution_rights || false,
+                                adult_age: current[record.id]?.adult_age || false,
+                                informed_consent: current[record.id]?.informed_consent || false,
+                                content_safety: current[record.id]?.content_safety || false,
+                                [key]: event.target.checked,
+                              },
+                            }))}
+                            className="h-4 w-4 accent-white"
+                          />
+                          {label}
+                        </label>
+                      ))}
                     </div>
                   ))}
                   <button
@@ -955,10 +935,31 @@ export default function AdminApp() {
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40"
                   >
                     <Check className="h-4 w-4" />
-                    {bulkBusy ? 'Đang xác minh và duyệt…' : 'Xác minh & duyệt hàng loạt'}
+                    {bulkBusy ? 'Đang ghi nhận quyết định…' : 'Duyệt thủ công hàng loạt'}
                   </button>
                 </div>
               )}
+            </section>
+
+            <section className="vercel-gloss space-y-2 border border-white/[0.14] p-3" aria-label="Nhật ký kiểm duyệt">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-white">Nhật ký kiểm duyệt gần đây</h3>
+                <span className="text-[10px] text-zinc-500">{auditEntries.length} bản ghi</span>
+              </div>
+              {auditEntries.length === 0 ? (
+                <p className="text-[11px] text-zinc-500">Chưa có quyết định kiểm duyệt được ghi nhận.</p>
+              ) : auditEntries.slice(0, 20).map((entry) => (
+                <div key={entry.id} className="border-t border-white/[0.08] pt-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-zinc-200">{entry.action} · {entry.source_id}</span>
+                    <span className={entry.outcome === 'succeeded' ? 'text-emerald-300' : entry.outcome === 'failed' ? 'text-rose-300' : 'text-amber-300'}>
+                      {entry.outcome}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-zinc-500">{entry.reviewer_id} · {entry.created_at}</p>
+                  {entry.reason && <p className="mt-0.5 text-zinc-400">{entry.reason}</p>}
+                </div>
+              ))}
             </section>
 
             {filteredSources.length === 0 ? (
