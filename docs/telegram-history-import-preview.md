@@ -31,6 +31,12 @@ The importer creates a disabled `@hcclip` source with connector reference `compo
 
 Import never approves rights or moderation, never creates playback URLs, and never publishes content. Public listing still requires approved moderation, authorized rights, ready ingest, and a non-null playback URL. Re-import updates metadata only and preserves moderation/rights decisions.
 
+## Current Preview state
+
+The migration has been applied to the isolated `kinostream-preview-db`. The Preview database currently contains 1,020 unique video records and 547 unique photo candidates for `@hcclip`. All 1,020 videos are pending moderation, pending rights, discovered, and have no playback URL; no record currently meets the public publication conditions. All 547 photo candidates have Telegram permalinks but no direct image URL or image bytes.
+
+The import button remains available for an idempotent re-import from the admin page. It sends batches of 100 with a short pause between requests.
+
 ## Isolation
 
-Feature branch: `feat/telegram-history-import-preview-v2`. Base: `fix/vod-only-catalog-integrity-preview`. No changes to `main`, no Production deployment, and no remote D1 migration until Preview validation passes.
+Feature branch: `feat/telegram-history-import-preview-v2`. Base: `fix/vod-only-catalog-integrity-preview`. No changes to `main` and no Production deployment. The Preview D1 migration and metadata import affect only `kinostream-preview-db`.
