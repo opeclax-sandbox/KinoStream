@@ -63,7 +63,7 @@ function captionYear(caption:string,provided:unknown):number|null{
 }
 function captionTitle(caption:string,messageId:string,provided:unknown):string{
   const explicit=text(provided,240);if(explicit)return explicit;
-  const first=caption.split(/\r?\n/).map(v=>v.replace(/<[^>]*>/g,"").replace(/[*_~`]/g,"").trim()).find(Boolean);
+  const first=caption.split(/\r?\n/).map(v=>v.replace(/[<>]/g,"").replace(/[*_~`]/g,"").trim()).find(Boolean);
   return first?first.slice(0,240):"Telegram video #"+messageId;
 }
 async function historySource(context:Context,channel:string):Promise<string>{
