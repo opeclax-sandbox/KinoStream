@@ -632,52 +632,6 @@ export default function AdminApp() {
     }
   };
 
-  const handleApprove = async (record: AdminSourceRecord) => {
-    const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
-    if (posterImageErrors[record.id] || !/^https:\/\//i.test(posterUrl)) {
-      setNotice({type: 'error', message: 'Ảnh bìa chưa tải được hoặc chưa có URL HTTPS hợp lệ. Hãy nhập và lưu một ảnh bìa thật khác trước khi duyệt.'});
-      return;
-    }
-    const confirmed = window.confirm(
-      'Bạn xác nhận đã trực tiếp kiểm tra video "' + record.title + '": ảnh bìa thật, quyền phân phối hợp lệ, người xuất hiện đều là người trưởng thành, có sự đồng ý phù hợp và nội dung an toàn. Hệ thống sẽ ghi người duyệt, thời gian và quyết định vào nhật ký quản trị. Tiếp tục?'
-    );
-    if (!confirmed) return;
-    try {
-      if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
-        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-          method: 'PATCH',
-          body: JSON.stringify({
-            thumbnail_url: posterUrl,
-            ...(record.streamUrl ? {stream_url: record.streamUrl} : {}),
-            reason: 'Admin saved automatically resolved VOD playback and poster URLs before approval.',
-          }),
-        });
-      }
-      return;
-    }
-    const posterUrl = posterFor(record).trim();
-    if (!/^https:\/\//i.test(posterUrl)) {
-      setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật, không dùng ảnh giả hoặc placeholder.'});
-      return;
-    }
-    setPosterSavingId(record.id);
-    try {
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-        method: 'PATCH',
-        body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster.'}),
-      });
-      await reloadSources();
-      if (signal.aborted) return;
-      setPosterUrls((current) => ({...current, [record.id]: posterUrl}));
-      setNotice({type: 'success', message: 'Đã lưu ảnh bìa thật cho ' + record.title + ' và ghi nhật ký quản trị.'});
-    } catch (error) {
-      if (signal.aborted) return;
-      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể lưu ảnh bìa.'});
-    } finally {
-      setPosterSavingId(null);
-    }
-  };
-
   const handleApprove = (record: AdminSourceRecord) => {
     // Always open the confirmation sheet. Data validation belongs to the
     // confirmation action, not the card tap; otherwise the card looks dead.
