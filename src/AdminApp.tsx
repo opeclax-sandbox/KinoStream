@@ -731,7 +731,6 @@ export default function AdminApp() {
     const missingIds = targets.filter((record) => !ready.some((candidate) => candidate.id === record.id)).map((record) => record.id);
     setSelectedSourceIds([...missingIds, ...failedIds]);
     setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
-    setBulkConfirmOpen(false);
     setBulkBusy(false);
     setBulkProgress({done: 0, total: 0});
     setNotice({
