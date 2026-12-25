@@ -11,7 +11,7 @@ const origin = 'https://preview.example.test';
 const email = 'member@example.test';
 const cookieName = '__Host-vitamin_live_session';
 const clientIp = '192.0.2.1';
-const migrations = ['0001_vitamin_live.sql', '0002_user_auth.sql', '0003_telegram_video_source.sql', '0005_admin_review_audit.sql'].map((file) =>
+const migrations = ['0001_vod_member_core.sql', '0002_user_auth.sql', '0003_telegram_video_source.sql', '0005_admin_review_audit.sql'].map((file) =>
   readFileSync(new URL(`./migrations/${file}`, import.meta.url), 'utf8'),
 );
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
