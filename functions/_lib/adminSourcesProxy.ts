@@ -321,10 +321,12 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
         const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
           ? item.manual_attestation as Record<string, unknown> : {};
         const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
-        if (requiredChecks.some((key) => supplied[key] !== true)) {
+        const evidenceRefs = [supplied.distribution_evidence_ref, supplied.age_evidence_ref, supplied.consent_evidence_ref];
+        if (requiredChecks.some((key) => supplied[key] !== true) ||
+            !evidenceRefs.every(isSafeHttps) || new Set(evidenceRefs).size !== 3) {
           return json({
             error: 'manual_attestation_required',
-            message: 'Cần xác nhận đã kiểm tra quyền phân phối, độ tuổi người trưởng thành, sự đồng ý và an toàn nội dung cho chính video này.',
+            message: 'Cần đủ bốn xác nhận và ba liên kết HTTPS riêng biệt chứng minh quyền phân phối, độ tuổi và sự đồng ý cho chính video này.',
           }, 400);
         }
         const reviewerId = 'kinostream-admin';
@@ -335,6 +337,9 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           adult_age: true,
           informed_consent: true,
           content_safety: true,
+          distribution_evidence_ref: evidenceRefs[0],
+          age_evidence_ref: evidenceRefs[1],
+          consent_evidence_ref: evidenceRefs[2],
           method: 'manual_admin_attestation',
           reviewer_id: reviewerId,
           reviewed_at: reviewedAt,
@@ -347,6 +352,9 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           distribution_rights_verified: true,
           age_verified: true,
           consent_verified: true,
+          distribution_evidence_ref: evidenceRefs[0],
+          age_evidence_ref: evidenceRefs[1],
+          consent_evidence_ref: evidenceRefs[2],
           safety_status: 'ADMIN_REVIEWED_SAFE',
           safety_classification: 'ADMIN_REVIEWED_SAFE',
           rights_status: 'verified',
@@ -361,6 +369,9 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
             distribution_rights_verified: true,
             age_verified: true,
             consent_verified: true,
+            distribution_evidence_ref: evidenceRefs[0],
+            age_evidence_ref: evidenceRefs[1],
+            consent_evidence_ref: evidenceRefs[2],
             verification_method: 'manual_admin_attestation',
             verification_attestation_id: auditId,
             safety_status: 'ADMIN_REVIEWED_SAFE',
