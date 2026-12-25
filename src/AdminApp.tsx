@@ -650,6 +650,7 @@ export default function AdminApp() {
         body: JSON.stringify({
           action: 'approve',
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
+          manual_attestation: manualAttestation,
         }),
       });
       await reloadSources();
@@ -754,6 +755,7 @@ export default function AdminApp() {
             body: JSON.stringify({
               action: 'approve',
               reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+              manual_attestation: manualAttestation,
             }),
           });
           approved += 1;
