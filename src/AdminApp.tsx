@@ -836,13 +836,22 @@ export default function AdminApp() {
               </span>
             </div>
 
-            <a
-              href={resolveAppUrl('/')}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Trang chủ</span>
-            </a>
+            <div className="flex shrink-0 items-center gap-2">
+              <a
+                href="/telegram.html"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                <span>Telegram queue</span>
+              </a>
+              <a
+                href={resolveAppUrl('/')}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Trang chủ</span>
+              </a>
+            </div>
           </div>
         </header>
 
