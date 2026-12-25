@@ -327,6 +327,10 @@ export default function App() {
                 <div className="grid grid-cols-2 border border-white/15" aria-label="Chuyển nội dung"><button type="button" onClick={() => selectTab('discover')} className="min-h-11 bg-white text-xs font-bold tracking-[0.16em] text-black">DISCOVER</button><button type="button" onClick={() => selectTab('videos')} className="min-h-11 text-xs font-bold tracking-[0.16em] text-zinc-300">TẤT CẢ</button></div>
                 <div><p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">DISCOVER</p><h1 className="font-display text-2xl font-bold text-white">Khám phá video</h1></div>
                 <DiscoveryCategoryHub selectedCategory={category} onSelectCategory={(value) => { setCategory(value); setQuery(''); }} onSelect={(term) => { setCategory('all'); setQuery(term); setActiveTab('videos'); setMenuOpen(false); }} />
+                <section aria-label="Video theo chủ đề DISCOVER" className="space-y-3">
+                  <div className="flex items-center justify-between"><h2 className="font-display text-base font-semibold text-white">{category === 'all' ? 'TẤT CẢ CHỦ ĐỀ' : CATEGORY_OPTIONS.find((entry) => entry.id === category)?.label.toUpperCase()}</h2><span className="font-mono text-xs text-zinc-400">{visibleItems.length} video</span></div>
+                  {visibleItems.length === 0 ? <p className="border border-white/15 p-5 text-sm text-zinc-400">Chưa có video trong chủ đề này.</p> : <div className="grid grid-cols-2 gap-3">{visibleItems.map((item) => <MediaCard key={item.id} item={item} isSaved={savedIds.includes(item.id)} onPlay={(value) => { void openVideo(value); }} onToggleSave={toggleSave} />)}</div>}
+                </section>
               </section>
             ) : (
               <>
