@@ -272,9 +272,6 @@ function isPubliclyVerifiedVod(item:Record<string,unknown>):boolean{
     try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;else return false;}catch{return false;}
   }
   if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata={...metadata,...item.metadata as Record<string,unknown>};
-  // Approval in Admin records the human review. Public exposure additionally
-  // requires an actual playable VOD source and a real HTTPS poster.
-  if(!hasSafePublicPlayback(item,metadata)||!hasSafePublicPoster(item,metadata))return false;
   // Provider adapters place Live/room markers in different locations. Reject
   // them at the public API boundary before any record reaches the VOD UI.
   const sources=[item,metadata];
