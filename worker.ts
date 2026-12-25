@@ -257,13 +257,13 @@ function isApprovedPublicVod(item:Record<string,unknown>):boolean{
   if(sources.some((source)=>liveFields.some((key)=>{
     const value=source[key];
     if(typeof value!=="string")return false;
-    const normalized=value.trim().toLowerCase().replace(/[\\s-]+/g,"_");
+    const normalized=value.trim().toLowerCase().replace(/[\s-]+/g,"_");
     return liveMarkers.has(normalized)||normalized.includes("telegram_live");
   })))return false;
   const identityText=[item.title,item.description,metadata.title,metadata.description].filter((value)=>typeof value==="string").join(" ");
-  if(/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(identityText))return false;
+  if(/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(identityText))return false;
   const sourceUrls=[item.stream_url,item.source_url,item.manifest_url,metadata.stream_url,metadata.source_url,metadata.manifest_url];
-  if(sourceUrls.some((value)=>typeof value==="string"&&/\\/live-bvc\\/|\\/live\\//i.test(value)))return false;
+  if(sourceUrls.some((value)=>typeof value==="string"&&/\/live-bvc\/|\/live\//i.test(value)))return false;
   return true;
 }
 
