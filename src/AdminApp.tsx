@@ -102,13 +102,12 @@ export default function AdminApp() {
       // optional for metadata publication. Collapse the four manual attestations into
       // one actionable blocker instead of reporting the same rights/attestation issue
       // several times.
-      if (!manualAttested && !serverAttested) {
-        blockers.push('Cần hoàn tất và lưu biên bản xác minh quyền phân phối, độ tuổi, sự đồng ý và an toàn nội dung');
-      }
       const safety = String(value('safety_status') || value('safety_classification') || '').toUpperCase();
-      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety) &&
+      if (!manualAttested && !serverAttested) {
+        blockers.push('Cần hoàn tất và lưu một biên bản xác minh quyền phân phối, độ tuổi, sự đồng ý và an toàn nội dung');
+      } else if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety) &&
         !(manualAttested && safety === 'ADMIN_REVIEWED_SAFE')) {
-        blockers.push('Chưa có kết quả xác nhận an toàn nội dung');
+        blockers.push('Biên bản chưa có kết quả xác nhận an toàn nội dung');
       }
       return {
         id: item.id, title: item.title, subtitle: item.stream_type || (streamUrl ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
