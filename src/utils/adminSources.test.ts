@@ -228,13 +228,30 @@ test('probeDirectStreamUrl sends verified URLs to the Worker and blocks HTML sou
   assert.equal(unavailable.error, 'probe_unavailable');
 });
 
-test('parseAdminCandidateImport rejects unknown categories instead of silently defaulting to cinema', () => {
-  const parsed = parseAdminCandidateImport(JSON.stringify({items: [{
-    id: 'unknown-category',
-    title: 'Unclassified source',
-    category: 'miscellaneous',
-    playback_url: 'https://example.com/unclassified.mp4',
-  }]}), 'partner.json');
-  assert.equal(parsed.records.length, 0);
-  assert.equal(parsed.invalidCount, 1);
+test('parseAdminCandidateImport accepts metadata-only AppleCMS and HXX rows without inventing playback URLs', () => {
+  const parsed = parseAdminCandidateImport(JSON.stringify({list: [
+    {vod_id: 991, vod_name: 'Documentary from AppleCMS', type_name: 'Documentary', vod_pic: 'https://cdn.example.test/poster.jpg', vod_content: 'Imported metadata only'},
+    {external_id: 'hxx-22', title: 'HXX catalog item', category_name: 'miscellaneous', poster_url: 'https://cdn.example.test/hxx.jpg'},
+  ]}), 'clipviet.json');
+  assert.equal(parsed.records.length, 2);
+  assert.equal(parsed.records[0].id, 'admin-991');
+  assert.equal(parsed.records[0].streamUrl, '');
+  assert.equal(parsed.records[0].thumbnailUrl, 'https://cdn.example.test/poster.jpg');
+  assert.equal(parsed.records[0].status, 'pending');
+  assert.equal(parsed.records[1].id, 'admin-hxx-22');
+  assert.equal(parsed.records[1].category, 'cinema');
+  assert.equal(parsed.records[1].streamUrl, '');
+  assert.equal(parsed.invalidCount, 0);
+});
+
+test('parseAdminCandidateImport normalizes nested data.items and keeps only real HTTPS media URLs', () => {
+  const parsed = parseAdminCandidateImport(JSON.stringify({data: {items: [{
+    id: 'nested-1', name: 'Nested source', type_name: 'Music',
+    video_url: 'http://insecure.example.test/track.mp4',
+    thumbnail_url: 'https://cdn.example.test/track.jpg',
+  }]}}), 'provider.json');
+  assert.equal(parsed.records.length, 1);
+  assert.equal(parsed.records[0].streamUrl, '');
+  assert.equal(parsed.records[0].thumbnailUrl, 'https://cdn.example.test/track.jpg');
+  assert.equal(parsed.records[0].status, 'pending');
 });
