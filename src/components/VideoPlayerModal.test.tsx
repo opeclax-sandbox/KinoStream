@@ -45,3 +45,28 @@ test('a streamable item renders inline video, with seeking only for on-demand pl
   assert.match(vod, /aria-label="Tạm dừng"/);
   assert.doesNotMatch(vod, /PREVIEW · STILL IMAGE/);
 });
+
+test('a streamable item exposes the configured backup source label in the player state', () => {
+  const html = renderPlayer({
+    streamUrl: 'https://video.example.test/main.mp4',
+    streamSources: [
+      {url: 'https://video.example.test/main.mp4', label: 'Nguồn chính'},
+      {url: 'https://backup.example.test/fallback.m3u8', label: 'Dự phòng · provider'},
+    ],
+  });
+  assert.match(html, /<video[^>]*playsInline=""/i);
+  assert.match(html, /Đang kết nối Nguồn chính/);
+});
+
+
+test('a source list can start playback when the primary streamUrl field is absent', () => {
+  const html = renderPlayer({
+    streamSources: [
+      {url: 'https://video.example.test/primary.m3u8', label: 'Nguồn chính'},
+      {url: 'https://backup.example.test/fallback.mp4', label: 'Nguồn dự phòng'},
+    ],
+  });
+  assert.match(html, /<video[^>]*playsInline=""/i);
+  assert.match(html, /Đang kết nối Nguồn chính/);
+  assert.doesNotMatch(html, /PREVIEW · STILL IMAGE/);
+});

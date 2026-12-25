@@ -7,6 +7,7 @@ import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {DiscoveryCategoryHub} from './components/DiscoveryCategoryHub';
 import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, getMediaThumbnail, isLiveMediaRecord, toggleSavedId} from './utils/mediaCatalog';
+import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, isLiveMediaRecord, normalizePlaybackSources, toggleSavedId} from './utils/mediaCatalog';
 
 type NavTab = 'home' | 'videos' | 'discover' | 'saved' | 'profile' | 'player';
 type Member = {email: string; displayName?: string | null};
@@ -16,7 +17,7 @@ const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
 const isHttpsUrl = (value: unknown): value is string => {
   if (typeof value !== 'string') return false;
-  try { return new URL(value).protocol === 'https:'; } catch { return false; }
+  try { const url = new URL(value); return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password; } catch { return false; }
 };
 
 function toMediaItem(item: CatalogRecord): MediaItem | null {
@@ -76,26 +77,47 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/video-catalog', {headers: {accept: 'application/json'}, cache: 'no-store'})
-      .then((response) => {
+    let inFlight = false;
+    const loadCatalog = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const response = await fetch('/api/video-catalog', {
+          headers: {accept: 'application/json'},
+          cache: 'no-store',
+        });
         if (!response.ok) throw new Error('catalog_unavailable');
-        return response.json();
-      })
-      .then((payload: {items?: CatalogRecord[]}) => {
+        const payload = await response.json() as {items?: CatalogRecord[]};
         if (cancelled) return;
-        const items = Array.isArray(payload.items) ? payload.items.map(toMediaItem).filter((item): item is MediaItem => Boolean(item)) : [];
+        const items = Array.isArray(payload.items)
+          ? payload.items.map(toMediaItem).filter((item): item is MediaItem => Boolean(item))
+          : [];
         setCatalog(items);
         setCatalogLoaded(true);
         setCatalogError('');
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) {
-          setCatalog([]);
+          // Keep the last verified catalog visible during a temporary refresh failure.
           setCatalogLoaded(true);
-          setCatalogError('Không thể tải danh mục video đã được xác minh.');
+          setCatalogError('Không thể làm mới danh mục video đã được xác minh.');
         }
-      });
-    return () => { cancelled = true; };
+      } finally {
+        inFlight = false;
+      }
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void loadCatalog();
+    };
+    void loadCatalog();
+    const refreshTimer = window.setInterval(refreshWhenVisible, 10000);
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(refreshTimer);
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, []);
 
   useEffect(() => {
@@ -155,9 +177,12 @@ export default function App() {
         headers: {accept: 'application/json'},
       });
       const payload = await response.json();
-      if (!response.ok || !isHttpsUrl(payload.stream_url)) throw new Error('playback_unavailable');
+      if (!response.ok) throw new Error('playback_unavailable');
       if (playbackController.current !== controller) return;
-      setActiveVideo({...item, streamUrl: payload.stream_url});
+      const playbackSources = normalizePlaybackSources(payload.stream_url, payload.sources);
+      const primaryStreamUrl = playbackSources[0]?.url;
+      if (!primaryStreamUrl) throw new Error('playback_unavailable');
+      setActiveVideo({...item, streamUrl: primaryStreamUrl, streamSources: playbackSources});
       setActiveTab('player');
       setRecentIds((previous) => [item.id, ...previous.filter((id) => id !== item.id)].slice(0, 30));
     } catch {
