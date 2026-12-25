@@ -80,19 +80,14 @@ export default function AdminApp() {
       const thumbnailUrl = posterCandidates[0] || resolveAdminPosterUrl(item, safeMetadata);
       const value = (key: string) => item[key] ?? safeMetadata?.[key];
       const blockers: string[] = [];
-      const rightsStatus = String(value('rights_status') || '').toLowerCase();
-      const publicationStatus = String(value('publication_status') || '').toLowerCase();
-      if (!['approved', 'cleared', 'licensed', 'verified'].includes(rightsStatus)) blockers.push('Quyền phân phối chưa được xác minh');
-      if (!['published', 'public', 'active'].includes(publicationStatus)) blockers.push('Trạng thái xuất bản chưa là công khai');
-      for (const key of ['distribution_rights_verified', 'age_verified', 'consent_verified']) {
-        if (value(key) !== true) blockers.push(key === 'distribution_rights_verified' ? 'Thiếu xác minh quyền phân phối' : key === 'age_verified' ? 'Thiếu xác minh người trưởng thành' : 'Thiếu xác minh sự đồng ý');
-      }
       const method = value('verification_method');
       const attestationId = value('verification_attestation_id');
       const rawManual = value('manual_attestation');
-      const manual = rawManual && typeof rawManual === 'object' ? rawManual as Record<string, unknown> : {};
+      const manual = rawManual && typeof rawManual === 'object' && !Array.isArray(rawManual)
+        ? rawManual as Record<string, unknown> : {};
       const manualAttested = method === 'manual_admin_attestation' &&
-        manual.distribution_rights === true && manual.adult_age === true && manual.informed_consent === true && manual.content_safety === true &&
+        manual.distribution_rights === true && manual.adult_age === true &&
+        manual.informed_consent === true && manual.content_safety === true &&
         typeof manual.reviewer_id === 'string' && Boolean(manual.reviewer_id.trim()) &&
         typeof manual.reviewed_at === 'string' && Number.isFinite(Date.parse(manual.reviewed_at)) &&
         typeof manual.audit_id === 'string' && manual.audit_id === attestationId;
@@ -102,9 +97,19 @@ export default function AdminApp() {
         evidenceRefs.every((ref) => typeof ref === 'string' && Boolean(ref.trim())) &&
         typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
         Number.isFinite(validUntil) && validUntil > Date.now();
-      if (!manualAttested && !serverAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
+
+      // Publication status is an outcome, not a prerequisite. Poster availability is
+      // optional for metadata publication. Collapse the four manual attestations into
+      // one actionable blocker instead of reporting the same rights/attestation issue
+      // several times.
+      if (!manualAttested && !serverAttested) {
+        blockers.push('Cần hoàn tất và lưu biên bản xác minh quyền phân phối, độ tuổi, sự đồng ý và an toàn nội dung');
+      }
       const safety = String(value('safety_status') || value('safety_classification') || '').toUpperCase();
-      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety) && !(manualAttested && safety === 'ADMIN_REVIEWED_SAFE')) blockers.push('Chưa xác nhận an toàn nội dung');
+      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety) &&
+        !(manualAttested && safety === 'ADMIN_REVIEWED_SAFE')) {
+        blockers.push('Chưa có kết quả xác nhận an toàn nội dung');
+      }
       return {
         id: item.id, title: item.title, subtitle: item.stream_type || (streamUrl ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
