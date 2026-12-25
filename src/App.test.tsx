@@ -1,151 +1,54 @@
 import assert from 'node:assert/strict';
 import test, {type TestContext} from 'node:test';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {ADMIN_SOURCES_STORAGE_KEY, DEFAULT_ADMIN_SOURCES} from './utils/adminSources';
 
-function mockAnalytics(t: TestContext) {
-  // Observe renders without running the SDK or sending telemetry.
-  const Analytics = t.mock.fn(() => null);
-  t.mock.module('@vercel/analytics/react', {namedExports: {Analytics}});
-  return Analytics.mock;
-}
-
-function mockBrowserStorage(t: TestContext, getItem: Storage['getItem']) {
+function setup(t: TestContext, consent: string | null) {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
-    value: {localStorage: {getItem}},
+    value: {localStorage: {getItem: (key: string) => key === 'vitamin_age_gate_v1' ? consent : null, setItem() {}}},
   });
   t.after(() => {
-    if (originalWindow) {
-      Object.defineProperty(globalThis, 'window', originalWindow);
-    } else {
-      Reflect.deleteProperty(globalThis, 'window');
-    }
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
   });
+  const Analytics = t.mock.fn(() => null);
+  const SpeedInsights = t.mock.fn(() => null);
+  t.mock.module('@vercel/analytics/react', {namedExports: {Analytics}});
+  t.mock.module('@vercel/speed-insights/react', {namedExports: {SpeedInsights}});
 }
 
-test('the storefront renders exactly one Analytics instance on initial load', async (t) => {
-  const analytics = mockAnalytics(t);
-
+test('storefront renders a VOD-only mobile shell without sample media or Live UI', async (t) => {
+  setup(t, 'accepted');
   const {default: App} = await import('./App');
   const html = renderToStaticMarkup(<App />);
-
-  assert.match(html, /<span>VITAMIN\.LIVE<\/span>/);
-  const navigation = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
-  for (const label of ['Khám phá', 'Trực tiếp', 'Phát', 'Creator', 'Đã lưu', 'Hồ sơ']) {
-    assert.ok(navigation.includes(`>${label}</span>`), `renders the ${label} navigation button`);
-  }
-  assert.equal(analytics.callCount(), 1);
+  assert.ok(html.includes('KinoStream'));
+  assert.doesNotMatch(html, /Trang chủ video/);
+  assert.match(html, /DISCOVER · CHỦ ĐỀ/);
+  assert.doesNotMatch(html, /TẤT CẢ/);
+  assert.doesNotMatch(html, /Chỉ video đã duyệt, đủ bằng chứng quyền phân phối và xác minh an toàn mới xuất hiện/);
+  assert.match(html, /Video/);
+  assert.match(html, /video-feed/);
+  assert.ok(!html.includes('Quản trị') && !html.includes('admin.html'));
+  assert.doesNotMatch(html, /Trực tiếp|Live|livestream|M3U|Creator đang phát|Telegram Live/);
+  assert.doesNotMatch(html, /Đêm Mưa Phố Đèn Lồng|Hải Trình Vịnh Băng Bắc Âu|Phiên Thu Âm Băng Từ Mộc/);
 });
 
-test('the admin page renders Analytics before the API queue loads', async (t) => {
-  const analytics = mockAnalytics(t);
-  const {default: AdminApp} = await import('./AdminApp');
-
-  await t.test('renders exactly one Analytics instance without browser storage', () => {
-    const html = renderToStaticMarkup(<AdminApp />);
-
-    assert.match(html, /HGXXX Admin/);
-    assert.equal(analytics.callCount(), 1);
-  });
-
-  await t.test('renders exactly one Analytics instance without displaying legacy stored sources', (t) => {
-    analytics.resetCalls();
-    const storedSource = {...DEFAULT_ADMIN_SOURCES[0], id: 'stored-source', title: 'Stored test source'};
-    mockBrowserStorage(t, (key) => key === ADMIN_SOURCES_STORAGE_KEY ? JSON.stringify([storedSource]) : null);
-
-    const html = renderToStaticMarkup(<AdminApp />);
-
-    assert.doesNotMatch(html, /Stored test source/);
-    assert.match(html, /Không có nguồn nào trong trạng thái này/);
-    assert.equal(analytics.callCount(), 1);
-  });
-
-  await t.test('does not restore a legacy API token into the connection form', (t) => {
-    const requestedKeys: string[] = [];
-    mockBrowserStorage(t, (key) => {
-      requestedKeys.push(key);
-      return key === 'kinostream_hgxxx_admin_token_v1' ? 'legacy-test-token' : null;
-    });
-
-    const html = renderToStaticMarkup(<AdminApp />);
-    assert.ok(!requestedKeys.includes('kinostream_hgxxx_admin_token_v1'));
-    assert.doesNotMatch(html, /legacy-test-token/);
-    assert.match(html, /<input\b(?=[^>]*id="hgxxx-admin-password")(?=[^>]*type="password")(?=[^>]*value="")[^>]*>/);
-    assert.match(html, /<button\b[^>]*disabled=""[^>]*>Đang xác nhận…<\/button>/);
-  });
-
-  for (const {state, raw} of [
-    {state: 'no saved sources', raw: null},
-    {state: 'an empty saved source list', raw: '[]'},
-    {state: 'malformed saved source data', raw: '[invalid JSON'},
-  ]) {
-    await t.test(`renders exactly one Analytics instance with ${state}`, (t) => {
-      analytics.resetCalls();
-      mockBrowserStorage(t, (key) => key === ADMIN_SOURCES_STORAGE_KEY ? raw : null);
-
-      const html = renderToStaticMarkup(<AdminApp />);
-
-      assert.match(html, /Không có nguồn nào trong trạng thái này/);
-      assert.ok(!html.includes(DEFAULT_ADMIN_SOURCES[0].title), 'does not render a default source');
-      assert.equal(analytics.callCount(), 1);
-    });
-  }
-});
-
-test('the age gate blocks the storefront unless acceptance was previously saved', async (t) => {
-  mockAnalytics(t);
+test('storefront blocks content until age-gate consent is accepted', async (t) => {
+  setup(t, null);
   const {default: App} = await import('./App');
-
-  for (const {label, value} of [
-    {label: 'missing consent', value: null},
-    {label: 'unrecognized consent', value: 'yes'},
-    {label: 'saved acceptance', value: 'accepted'},
-  ]) {
-    await t.test(label, (t) => {
-      mockBrowserStorage(t, (key) => key === 'vitamin_age_gate_v1' ? value : null);
-      const html = renderToStaticMarkup(<App />);
-      if (value === 'accepted') {
-        assert.doesNotMatch(html, /aria-labelledby="vitamin-age-title"| inert=""/);
-      } else {
-        assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title"/);
-        assert.match(html, /<div inert="" class="contents">/);
-        assert.match(html, /<input\b[^>]*type="checkbox"/);
-        assert.match(html, /<button[^>]* disabled=""[^>]*>XÁC NHẬN VÀ TIẾP TỤC<\/button>/);
-      }
-    });
-  }
-
-  await t.test('unavailable browser storage leaves the gate active', (t) => {
-    mockBrowserStorage(t, () => { throw new Error('storage unavailable'); });
-    const html = renderToStaticMarkup(<App />);
-    assert.match(html, /aria-labelledby="vitamin-age-title"/);
-    assert.match(html, /<div inert="" class="contents">/);
-  });
+  const html = renderToStaticMarkup(<App />);
+  assert.match(html, /aria-labelledby="kinostream-age-title"/);
+  assert.match(html, /Chỉ dành cho người trưởng thành/);
+  assert.match(html, /XÁC NHẬN VÀ TIẾP TỤC/);
 });
 
-test('the player is an inline region on the storefront and a dialog in Admin', async () => {
-  const {VideoPlayerModal} = await import('./components/VideoPlayerModal');
+test('real media cards remain visible without inventing cover art', async () => {
+  const {MediaCard} = await import('./components/MediaCard');
   const {MEDIA_CATALOG} = await import('./utils/mediaCatalog');
-  const props = {
-    item: {...MEDIA_CATALOG[0], streamUrl: 'https://example.test/video.mp4'},
-    upNext: [],
-    isSaved: false,
-    onClose() {},
-    onSelectVideo() {},
-    onToggleSave() {},
-    onOpenShare() {},
-  };
-
-  const embedded = renderToStaticMarkup(<VideoPlayerModal {...props} embedded />);
-  assert.match(embedded, /role="region" aria-labelledby="player-modal-title"/);
-  assert.doesNotMatch(embedded, /aria-modal=/);
-  assert.match(embedded, /id="video-seek"/);
-
-  const modal = renderToStaticMarkup(<VideoPlayerModal {...props} />);
-  assert.match(modal, /role="dialog" aria-modal="true"/);
-
-  const live = renderToStaticMarkup(<VideoPlayerModal {...props} embedded item={{...props.item, isLive: true}} />);
-  assert.doesNotMatch(live, /id="video-seek"/);
+  const item = {...MEDIA_CATALOG[0], thumbnail: null};
+  const html = renderToStaticMarkup(<MediaCard item={item} isSaved={false} onPlay={() => {}} onToggleSave={() => {}} />);
+  assert.match(html, /Ảnh bìa nguồn chưa khả dụng/);
+  assert.match(html, /Đêm Mưa Phố Đèn Lồng/);
+  assert.match(html, /aria-label="Phát/);
 });

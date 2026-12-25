@@ -5,6 +5,12 @@ on:
     branches:
       - feat/free-live-video-preview
       - feat/vitamin-live-stream-provider
+      - fix/same-origin-api-routes
+      - feature/public-catalog-560-admin-approval
+      - feat/top-hamburger-video-navigation
+      - fix/vod-only-clean-main-preview
+      - fix/vod-catalog-approval-status-duplicate
+      - feat/manual-admin-attestation-preview
   workflow_dispatch:
 
 permissions:
@@ -17,7 +23,7 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: github.ref == 'refs/heads/feat/free-live-video-preview' || github.ref == 'refs/heads/feat/vitamin-live-stream-provider'
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'fix/vod-catalog-approval-status-duplicate' || github.ref_name == 'feat/manual-admin-attestation-preview'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -30,8 +36,6 @@ jobs:
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
-          ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
-          SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
           API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
           ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
           STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
@@ -40,16 +44,10 @@ jobs:
           missing=()
           [[ -n "$CF_API_TOKEN" ]] || missing+=(CLOUDFLARE_API_TOKEN)
           [[ -n "$CF_ACCOUNT_ID" ]] || missing+=(CLOUDFLARE_ACCOUNT_ID)
-          [[ -n "$ADMIN_PASSWORD" ]] || missing+=(KINOSTREAM_ADMIN_PASSWORD)
-          [[ -n "$SESSION_SECRET" ]] || missing+=(KINOSTREAM_SESSION_SECRET)
           [[ -n "$API_BASE" ]] || missing+=(KINOSTREAM_AI_BOT_API_BASE)
           [[ -n "$ADMIN_TOKEN" ]] || missing+=(KINOSTREAM_ADMIN_TOKEN)
           if (( ${#missing[@]} )); then
             printf 'Missing GitHub Actions secrets: %s\n' "${missing[*]}"
-            exit 1
-          fi
-          if (( ${#SESSION_SECRET} < 32 )); then
-            echo "KINOSTREAM_SESSION_SECRET must contain at least 32 characters."
             exit 1
           fi
           case "$API_BASE" in
@@ -69,14 +67,19 @@ jobs:
       - name: Type-check
         run: npm run lint
 
+      - name: Run Worker and Preview tests
+        run: npm run test:worker
+
+      - name: Run storefront and component regression tests
+        run: npm run test:ui
+
+      - name: Run admin approval browser regression test
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test tests/e2e/admin-approval.spec.ts --project=mobile-chromium
+
       - name: Build application
         run: npm run build
-
-      - name: Check Preview D1 for duplicate active rooms
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
-        run: bash .github/scripts/check-preview-active-rooms.sh
 
       - name: Apply pending migrations to isolated Preview D1
         env:
@@ -102,45 +105,16 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
-          KINOSTREAM_ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
-          KINOSTREAM_SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
           AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
           ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
           STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
         run: |
           set -euo pipefail
-          printf '%s' "$KINOSTREAM_ADMIN_PASSWORD" | npx --yes wrangler@4 secret put KINOSTREAM_ADMIN_PASSWORD --name kinostream-preview
-          printf '%s' "$KINOSTREAM_SESSION_SECRET" | npx --yes wrangler@4 secret put KINOSTREAM_SESSION_SECRET --name kinostream-preview
           printf '%s' "$AI_BOT_API_BASE" | npx --yes wrangler@4 secret put AI_BOT_API_BASE --name kinostream-preview
           printf '%s' "$ADMIN_TOKEN" | npx --yes wrangler@4 secret put ADMIN_TOKEN --name kinostream-preview
           if [[ -n "$STREAM_API_TOKEN" ]]; then
             printf '%s' "$STREAM_API_TOKEN" | npx --yes wrangler@4 secret put STREAM_API_TOKEN --name kinostream-preview
           fi
-
-      - name: Verify Cloudflare Stream API access (read-only)
-        id: stream_api_check
-        continue-on-error: true
-        env:
-          STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
-          STREAM_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
-        run: |
-          set -euo pipefail
-          if [[ -z "$STREAM_API_TOKEN" ]]; then
-            echo "STREAM_API_TOKEN is missing."
-            exit 1
-          fi
-          RESPONSE_FILE="$(mktemp)"
-          HTTP_STATUS="$(curl --silent --show-error --output "$RESPONSE_FILE" --write-out '%{http_code}' \
-            --header "Authorization: Bearer $STREAM_API_TOKEN" \
-            --header "Content-Type: application/json" \
-            "https://api.cloudflare.com/client/v4/accounts/$STREAM_ACCOUNT_ID/stream/live_inputs")"
-          if [[ "$HTTP_STATUS" != "200" ]] || ! jq -e '.success == true' "$RESPONSE_FILE" >/dev/null; then
-            echo "Cloudflare Stream read-only API check failed (HTTP $HTTP_STATUS)."
-            jq -r '.errors[]?.message // empty' "$RESPONSE_FILE" | head -n 3
-            exit 1
-          fi
-          LIVE_INPUT_COUNT="$(jq '.result.liveInputs | length' "$RESPONSE_FILE")"
-          echo "Cloudflare Stream read-only API check passed; visible live inputs: $LIVE_INPUT_COUNT"
 
       - name: Verify Preview API routes
         run: |
@@ -151,18 +125,224 @@ jobs:
           printf '%s' "$PLATFORM_RESPONSE" | grep -q '"database":"ready"'
           SESSION_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/session")"
           printf '%s' "$SESSION_RESPONSE" | grep -q '"configured":true'
-          LIVE_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/public/live-rooms")"
-          printf '%s' "$LIVE_RESPONSE" | grep -q '"freeViewing":true'
-          CREATOR_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/public/creators")"
-          printf '%s' "$CREATOR_RESPONSE" | grep -q '"items":'
+          for path in /api/public/live-rooms /api/public/creators /api/public/telegram/live /api/creator/me /api/creator/live/start /api/creator/live/end /api/telegram/live; do
+            status="$(curl --silent --show-error --output /tmp/removed-live-route.txt --write-out '%{http_code}' "$PREVIEW_URL$path")"
+            if [[ "$status" != "404" ]]; then
+              echo "Removed Live route $path should return HTTP 404, got $status"
+              cat /tmp/removed-live-route.txt
+              exit 1
+            fi
+          done
           if [[ "$ROOT_STATUS" != "200" ]]; then
             echo "Preview API routes are healthy, but the static root page is not HTTP 200."
             cat /tmp/preview-root.txt
             exit 1
           fi
-          echo "Preview static page, D1 schema, session and public API routes verified: $PREVIEW_URL"
+          echo "Preview static page, D1 schema, session and disabled Live routes verified: $PREVIEW_URL"
 
-      - name: Report optional Stream verification status
-        if: always() && steps.stream_api_check.outcome == 'failure'
+      - name: Verify HXX public VOD catalog and playback contract
         run: |
-          echo "::warning::Cloudflare Stream API is not enabled or the configured token lacks access. Preview deployment and API route checks were still completed."
+          set -euo pipefail
+          CATALOG="$(curl --fail --silent --show-error "$PREVIEW_URL/api/video-catalog?limit=10")"
+          printf '%s' "$CATALOG" | jq -e '.items | type == "array"' >/dev/null
+          echo "HXX-approved public VOD cards: $(printf '%s' "$CATALOG" | jq '.items | length')"
+          echo "Cards with real HTTPS posters: $(printf '%s' "$CATALOG" | jq '[.items[] | select((.thumbnail_url // "") | startswith("https://"))] | length')"
+          VIDEO_ID="$(printf '%s' "$CATALOG" | jq -r '.items[0].id // empty')"
+          if [[ -n "$VIDEO_ID" ]]; then
+            PLAYBACK="$(curl --fail --silent --show-error "$PREVIEW_URL/api/video-sources/$VIDEO_ID/playback")"
+            printf '%s' "$PLAYBACK" | jq -e '(.stream_url | type == "string" and startswith("https://")) and (.sources | type == "array" and length > 0)' >/dev/null
+            echo "HXX playback contract verified for one approved VOD item."
+          else
+            echo "No approved playable VOD item is currently public; playback test skipped."
+          fi
+
+      - name: Verify upstream admin VOD catalog contract
+        env:
+          AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          API_BASE="${AI_BOT_API_BASE%/}"
+          STATUS="$(curl --silent --show-error --output /tmp/upstream-admin-catalog.json --write-out '%{http_code}' --header "Authorization: Bearer $ADMIN_TOKEN" "$API_BASE/api/admin/video-sources")"
+          echo "Upstream admin catalog HTTP status: $STATUS"
+          if [[ "$STATUS" != "200" ]]; then cat /tmp/upstream-admin-catalog.json; exit 1; fi
+          jq -e '.items | type == "array"' /tmp/upstream-admin-catalog.json >/dev/null
+          echo "Upstream raw source rows: $(jq '.items | length' /tmp/upstream-admin-catalog.json)"
+          echo "Upstream approved rows: $(jq '[.items[] | select((.status // .moderation_status // "") == "approved")] | length' /tmp/upstream-admin-catalog.json)"
+          echo "Upstream rows with explicit SAFE classification: $(jq '[.items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) as $m | select((.safety_classification // .safety_status // $m.safety_classification // $m.safety_status // "") | ascii_upcase == "SAFE")] | length' /tmp/upstream-admin-catalog.json)"
+
+      - name: Inspect complete upstream admin catalog (all pages, counts only)
+        env:
+          AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          API_BASE="${AI_BOT_API_BASE%/}"
+          mkdir -p /tmp/kinostream-catalog-pages
+          offset=0
+          page=0
+          while (( page < 20 )); do
+            file="/tmp/kinostream-catalog-pages/$page.json"
+            STATUS="$(curl --silent --show-error --output "$file" --write-out '%{http_code}' --header "Authorization: Bearer $ADMIN_TOKEN" "$API_BASE/api/admin/video-sources?limit=500&offset=$offset")"
+            echo "Catalog page $page (offset=$offset) HTTP status: $STATUS"
+            if [[ "$STATUS" != "200" ]]; then echo "Cannot retrieve complete admin catalog."; exit 1; fi
+            count="$(jq '.items | length' "$file")"
+            echo "Catalog page $page rows: $count"
+            (( count > 0 )) || break
+            (( count < 500 )) && break
+            offset=$((offset + count))
+            page=$((page + 1))
+          done
+          jq -s '{items:(map(.items // []) | add | unique_by(.id))}' /tmp/kinostream-catalog-pages/*.json > /tmp/admin-source-catalog-all.json
+          cp /tmp/admin-source-catalog-all.json /tmp/admin-source-catalog.json
+          echo "Complete unique source rows: $(jq '.items | length' /tmp/admin-source-catalog-all.json)"
+          jq -c '(.items // []) as $items | {
+            raw_item_count: ($items | length),
+            status_counts: ($items | group_by(.status // .moderation_status // "missing") | map({status:(.[0].status // .[0].moderation_status // "missing"),count:length})),
+            items_with_cover_fields: ([$items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) as $m | select((.thumbnail_url // .thumbnail // .poster_url // .poster // .cover_url // .cover // .image_url // .image // $m.thumbnail_url // $m.thumbnail // $m.poster_url // $m.poster // $m.cover_url // $m.cover // $m.image_url // $m.image) != null)] | length)
+          }' /tmp/admin-source-catalog-all.json
+          echo "Admin source item keys: $(jq -r '(.items[0] // {} | keys | join(","))' /tmp/admin-source-catalog-all.json)"
+          echo "Admin source metadata keys (all rows): $(jq -r '[.items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) | keys[]?] | unique | join(",")' /tmp/admin-source-catalog-all.json)"
+          echo "Cloudflare Stream UID metadata rows: $(jq '[.items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) as $m | select(($m.stream_uid // "") | type == "string" and length > 0)] | length' /tmp/admin-source-catalog-all.json)"
+          echo "Cloudflare Stream manifest URL rows: $(jq '[.items[] | select((.stream_url // "") | test("^https://videodelivery\\.net/[^/]+/manifest/video\\.m3u8"))] | length' /tmp/admin-source-catalog-all.json)"
+          echo "Cover URL schemes: $(jq -c '[.items[] | select((.thumbnail_url // "") != "") | (.thumbnail_url | if startswith("https://") then "https" elif startswith("http://") then "http" elif startswith("/") then "relative" else "other" end)] | group_by(.) | map({scheme:.[0],count:length})' /tmp/admin-source-catalog-all.json)"
+          echo "Cover URL hosts: $(jq -c '[.items[] | (.thumbnail_url // "") | capture("^https?://(?<host>[^/]+)")? | .host // "relative-or-missing"] | group_by(.) | map({host:.[0],count:length})' /tmp/admin-source-catalog-all.json)"
+          echo "Stream URL host counts: $(jq -c '[.items[] | (.stream_url // "") | capture("^https?://(?<host>[^/]+)")? | .host // "missing"] | group_by(.) | map({host:.[0],count:length})' /tmp/admin-source-catalog-all.json)"
+
+      - name: Validate all upstream poster candidates (read-only batch)
+        env:
+          AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ ! -s /tmp/admin-source-catalog-all.json ]]; then echo "Complete catalog artifact missing; poster validation refused."; exit 1; fi
+          jq -r '
+            def poster_urls:
+              if type == "string" then
+                if test("^https://"; "i") then . else empty end
+              elif type == "array" then .[] | poster_urls
+              elif type == "object" then
+                to_entries[]
+                | select((.key | ascii_downcase) | test("thumbnail|poster|cover|image|artwork|still|(^url$)|(^src$)|secure_url|href"))
+                | .value | poster_urls
+              else empty end;
+            .items[]?
+            | [.thumbnail_url, .thumbnail, .poster_url, .poster, .cover_url, .cover, .image_url, .image,
+               (try (.metadata_json // "{}" | fromjson) catch {}), (.metadata // {})]
+            | .[] | poster_urls
+          ' /tmp/admin-source-catalog-all.json | sort -u > /tmp/poster-candidates.txt
+
+          TOTAL="$(wc -l < /tmp/poster-candidates.txt | tr -d ' ')"
+          echo "Unique HTTPS poster/image candidates: $TOTAL"
+          if [[ "$TOTAL" == "0" ]]; then echo "No HTTPS poster candidates were found."; exit 0; fi
+
+          xargs -r -P 8 -I '{}' bash -c '
+            url="$1"
+            result="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out "%{http_code}|%{content_type}" --max-time 15 "$url" 2>/dev/null || true)"
+            code="$(printf "%s" "$result" | cut -d "|" -f 1)"
+            mime="$(printf "%s" "$result" | cut -d "|" -f 2-)"
+            if [[ "$code" == 2?? && "$mime" == image/* ]]; then printf "valid\\n"
+            elif [[ "$code" == 2?? ]]; then printf "not_image\\n"
+            else printf "http_error\\n"; fi
+          ' _ '{}' < /tmp/poster-candidates.txt > /tmp/poster-validation-results.txt
+
+          VALID="$(grep -c '^valid$' /tmp/poster-validation-results.txt || true)"
+          NOT_IMAGE="$(grep -c '^not_image$' /tmp/poster-validation-results.txt || true)"
+          HTTP_ERROR="$(grep -c '^http_error$' /tmp/poster-validation-results.txt || true)"
+          CHECKED="$(wc -l < /tmp/poster-validation-results.txt | tr -d ' ')"
+          echo "Poster validation summary: checked=$CHECKED valid_image=$VALID non_image_response=$NOT_IMAGE http_or_timeout_error=$HTTP_ERROR"
+          if [[ "$CHECKED" != "$TOTAL" ]]; then echo "Poster validation incomplete; counts are not final."; exit 1; fi
+
+
+      - name: Verify admin login endpoint and credential rejection
+        run: |
+          set -euo pipefail
+          STATUS="$(curl --silent --show-error --output /tmp/admin-auth-check.json --write-out '%{http_code}' \
+            --header 'content-type: application/json' --header "Origin: $PREVIEW_URL" \
+            --data '{"password":"invalid-preview-probe-not-a-real-secret"}' \
+            "$PREVIEW_URL/api/session/login")"
+          if [[ "$STATUS" != "401" ]] || ! jq -e '.error == "invalid_credentials"' /tmp/admin-auth-check.json >/dev/null; then
+            echo "Admin login endpoint did not return the expected credential rejection."
+            cat /tmp/admin-auth-check.json
+            exit 1
+          fi
+          echo "Admin login route is active and rejects invalid credentials; successful login remains tied to the Cloudflare secret."
+
+      - name: Verify complete Worker catalog, real posters and playback proxy
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/worker-catalog-pages
+          offset=0
+          page=0
+          while (( page < 20 )); do
+            file="/tmp/worker-catalog-pages/$page.json"
+            status="$(curl --silent --show-error --output "$file" --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog?limit=200&offset=$offset")"
+            echo "Worker catalog page $page (offset=$offset) HTTP status: $status"
+            if [[ "$status" != "200" ]]; then cat "$file"; exit 1; fi
+            count="$(jq '.items | length' "$file")"
+            echo "Worker public cards on page $page: $count"
+            (( count > 0 )) || break
+            has_more="$(jq -r '.has_more // false' "$file")"
+            [[ "$has_more" == "true" ]] || break
+            offset=$((offset + 200))
+            page=$((page + 1))
+          done
+          jq -s '{items:(map(.items // []) | add | unique_by(.id))}' /tmp/worker-catalog-pages/*.json > /tmp/worker-catalog-all.json
+          jq -e '.items | type == "array" and all(.[]; .status == "approved")' /tmp/worker-catalog-all.json >/dev/null
+          COUNT="$(jq '.items | length' /tmp/worker-catalog-all.json)"
+          POSTER_COUNT="$(jq '[.items[] | select((.thumbnail_url // "") | startswith("https://"))] | length' /tmp/worker-catalog-all.json)"
+          echo "Complete public approved-card count: $COUNT"
+          echo "Public cards with HTTPS poster URLs: $POSTER_COUNT"
+          if [[ "$COUNT" == "0" ]]; then
+            echo "No approved records are currently public. Preview deployment is not considered complete."
+            exit 1
+          fi
+
+          COVER_VERIFIED=0
+          ATTEMPT=0
+          while IFS= read -r COVER_URL; do
+            ATTEMPT=$((ATTEMPT + 1))
+            result="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out '%{http_code}|%{content_type}' --max-time 20 "$COVER_URL" 2>/dev/null || true)"
+            code="${result%%|*}"
+            mime="${result#*|}"
+            if [[ "$code" == 2?? && "$mime" == image/* ]]; then
+              COVER_VERIFIED=1
+              echo "Real public poster verified: $mime (candidate $ATTEMPT)"
+              break
+            fi
+            if (( ATTEMPT >= 20 )); then break; fi
+          done < <(jq -r '.items[].thumbnail_url | select(type == "string" and startswith("https://"))' /tmp/worker-catalog-all.json)
+          if [[ "$POSTER_COUNT" -gt 0 && "$COVER_VERIFIED" != "1" ]]; then
+            echo "No reachable image was found in the first $ATTEMPT public poster candidates."
+            exit 1
+          fi
+
+          if [[ ! -s /tmp/admin-source-catalog-all.json ]]; then echo "Admin catalog artifact missing; cannot select a playback source."; exit 1; fi
+          PLAYBACK_VERIFIED=0
+          ATTEMPT=0
+          while IFS= read -r SOURCE_ID; do
+            ATTEMPT=$((ATTEMPT + 1))
+            playback_status="$(curl --silent --show-error --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback" || true)"
+            echo "Playback candidate $ATTEMPT ($SOURCE_ID) HTTP status: $playback_status"
+            if [[ "$playback_status" == "200" ]] && jq -e '.stream_url | type == "string" and startswith("https://")' /tmp/worker-playback.json >/dev/null; then
+              STREAM_URL="$(jq -r '.stream_url' /tmp/worker-playback.json)"
+              stream_result="$(curl --location --silent --show-error --range 0-4095 --output /dev/null --write-out '%{http_code}|%{content_type}' --max-time 30 "$STREAM_URL" 2>/dev/null || true)"
+              stream_code="${stream_result%%|*}"
+              stream_type="${stream_result#*|}"
+              if [[ "$stream_code" == "200" || "$stream_code" == "206" ]]; then
+                case "$stream_type" in
+                  video/*|application/vnd.apple.mpegurl|application/x-mpegURL|application/octet-stream)
+                    PLAYBACK_VERIFIED=1
+                    echo "Real VOD playback verified: $stream_type"
+                    break
+                    ;;
+                esac
+              fi
+            fi
+            if (( ATTEMPT >= 50 )); then break; fi
+          done < <(jq -r '[.items[] | select((.status // .moderation_status // "") == "approved" and ((.stream_url // "") | startswith("https://")))] | .[].id' /tmp/admin-source-catalog-all.json)
+          if [[ "$PLAYBACK_VERIFIED" != "1" ]]; then
+            echo "No approved HTTPS VOD source passed the public playback proxy in the first $ATTEMPT candidates."
+            exit 1
+          fi
+          echo "Complete public catalog, real poster and real VOD playback proxy verified."

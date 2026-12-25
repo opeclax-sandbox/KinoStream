@@ -1,5 +1,5 @@
 {
-  "name": "VITAMIN.LIVE",
+  "name": "KinoStream",
   "description": "Nền tảng khám phá video, livestream và creator premium dành cho người trưởng thành.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

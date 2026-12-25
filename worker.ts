@@ -1,10 +1,13 @@
-import {proxyAdminSources} from "./functions/_lib/adminSourcesProxy";
+import {proxyAdminPoster, proxyAdminSources, validateAdminSourceUrl} from "./functions/_lib/adminSourcesProxy";
+import {onRequestPost as createStreamDirectUpload} from "./functions/api/admin/stream/direct-upload";
+import {onRequestGet as getStreamUploadStatus} from "./functions/api/admin/stream/status";
 import type {Env} from "./functions/_lib/session";
 import {onRequestGet as getSession} from "./functions/api/session";
 import {onRequestPost as adminLogin} from "./functions/api/session/login";
 import {onRequestPost as adminLogout} from "./functions/api/session/logout";
 import {onRequestGet as listAdminVideos} from "./functions/api/admin/videos";
 import {onRequestPatch as updateAdminVideoStatus} from "./functions/api/admin/videos/[id]/status";
+import {onRequestGet as telegramGet, onRequestPost as telegramPost, onRequestPatch as telegramPatch} from "./functions/api/telegram";
 
 interface D1Result<T> { results: T[]; success: boolean; meta?: {changes?: number} }
 interface D1Statement {
@@ -23,8 +26,11 @@ type WorkerEnv = Env & {
   RESEND_API_KEY?: string;
   AUTH_EMAIL_FROM?: string;
   AUTH_SESSION_SECRET?: string;
-  STREAM_API_TOKEN?: string;
+  TELEGRAM_INGEST_WEBHOOK_SECRET?: string;
   STREAM_ACCOUNT_ID?: string;
+  STREAM_API_TOKEN?: string;
+  HXX_VIDEO_API_BASE?: string;
+  VERCEL_AUTOMATION_BYPASS_SECRET?: string;
 };
 type UserRow = {id:string; email_normalized:string; display_name:string|null; role:string; account_status:string};
 const encoder = new TextEncoder();
@@ -91,13 +97,12 @@ async function currentUser(request:Request,env:WorkerEnv):Promise<UserRow|null> 
 }
 async function platformStatus(env: WorkerEnv): Promise<Response> {
   try {
-    const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('app_users','age_verifications','creator_profiles','live_rooms','live_events','memberships','wallet_accounts','wallet_ledger','payment_intents','payment_webhook_events','moderation_reports','auth_challenges','user_sessions')").all<{name:string}>();
-    const expected=["app_users","age_verifications","creator_profiles","live_rooms","live_events","memberships","wallet_accounts","wallet_ledger","payment_intents","payment_webhook_events","moderation_reports","auth_challenges","user_sessions"];
+    const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('app_users','age_verifications','memberships','wallet_accounts','wallet_ledger','payment_intents','payment_webhook_events','moderation_reports','auth_challenges','user_sessions')").all<{name:string}>();
+    const expected=["app_users","age_verifications","memberships","wallet_accounts","wallet_ledger","payment_intents","payment_webhook_events","moderation_reports","auth_challenges","user_sessions"];
     const found=new Set(rows.results.map(row=>row.name));
     return json({database:found.size===expected.length?"ready":"schema_incomplete",tablesReady:found.size,tablesExpected:expected.length,capabilities:{
       emailOtp:env.RESEND_API_KEY&&env.AUTH_EMAIL_FROM&&env.AUTH_SESSION_SECRET?"configured":"email_provider_secrets_required",
-      ageVerification:"provider_not_configured",creatorVerification:"manual_review_required",
-      liveStreaming:env.STREAM_API_TOKEN&&env.STREAM_ACCOUNT_ID?"cloudflare_stream_live":"stream_provider_secrets_required",liveChatAndReactions:"identity_and_realtime_service_required",
+      ageVerification:"provider_not_configured",
       gifts:"disabled",payments:"disabled",coinIssuance:"disabled",memberships:"not_activated",
     }},found.size===expected.length?200:503);
   } catch { return json({database:"unavailable",error:"database_not_ready"},503); }
@@ -109,8 +114,8 @@ async function authStatus(env:WorkerEnv):Promise<Response>{
 async function sendOtpEmail(env:WorkerEnv,email:string,code:string):Promise<boolean>{
   if(!env.RESEND_API_KEY||!env.AUTH_EMAIL_FROM) return false;
   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"authorization":"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({
-    from:env.AUTH_EMAIL_FROM,to:[email],subject:"Mã đăng nhập VITAMIN.LIVE",
-    text:"Mã xác minh email VITAMIN.LIVE của bạn là "+code+". Mã có hiệu lực trong 10 phút. Không chia sẻ mã này với bất kỳ ai.",
+    from:env.AUTH_EMAIL_FROM,to:[email],subject:"Mã đăng nhập KinoStream",
+    text:"Mã xác minh email KinoStream của bạn là "+code+". Mã có hiệu lực trong 10 phút. Không chia sẻ mã này với bất kỳ ai.",
   })});
   return response.ok;
 }
@@ -207,134 +212,209 @@ async function updateProfile(request:Request,env:WorkerEnv):Promise<Response>{
   await env.DB.prepare("UPDATE app_users SET display_name=?,updated_at=datetime('now') WHERE id=?").bind(body.displayName.trim(),user.id).run();
   return json({ok:true,displayName:body.displayName.trim()});
 }
-async function creatorApply(request:Request,env:WorkerEnv):Promise<Response>{
-  if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
-  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
-  const age=await env.DB.prepare("SELECT status FROM age_verifications WHERE user_id=? AND status='verified' AND (expires_at IS NULL OR expires_at>datetime('now')) LIMIT 1").bind(user.id).first<{status:string}>();
-  if(!age)return json({error:"verified_age_required",message:"Creator applications remain closed until a compliant age-verification provider is configured."},403);
-  return json({error:"creator_application_not_open",message:"Creator onboarding is not yet enabled."},503);
-}
-
-type StreamLiveInput = {uid:string;status:string|null;playback?:{hls?:string};rtmps?:{url?:string;streamKey?:string}};
-async function streamRequest(env:WorkerEnv,path:string,method:"GET"|"POST"|"PUT"|"DELETE",body?:unknown):Promise<any>{
-  if(!env.STREAM_API_TOKEN||!env.STREAM_ACCOUNT_ID)throw new Error("stream_provider_not_configured");
-  const response=await fetch("https://api.cloudflare.com/client/v4/accounts/"+env.STREAM_ACCOUNT_ID+"/stream/live_inputs"+path,{
-    method,headers:{"authorization":"Bearer "+env.STREAM_API_TOKEN,"content-type":"application/json"},
-    ...(body===undefined?{}:{body:JSON.stringify(body)}),
-  });
-  const data=await response.json() as {success?:boolean;result?:any};
-  if(!response.ok||!data.success)throw new Error("stream_provider_request_failed");
-  return data.result;
-}
-async function creatorForUser(env:WorkerEnv,userId:string):Promise<{id:string;handle:string;verification_status:string}|null>{
-  return env.DB.prepare("SELECT id,handle,verification_status FROM creator_profiles WHERE user_id=? LIMIT 1").bind(userId).first<{id:string;handle:string;verification_status:string}>();
-}
-async function getLiveIngest(env:WorkerEnv,room:{id:string;playback_url:string|null},providerRoomRef:string):Promise<Response>{
-  try{
-    const live=await streamRequest(env,"/"+encodeURIComponent(providerRoomRef),"GET") as StreamLiveInput;
-    if(!live?.rtmps?.url||!live.rtmps.streamKey)throw new Error("stream_provider_invalid_response");
-    return json({roomId:room.id,provider:"cloudflare_stream",playbackUrl:live.playback?.hls||room.playback_url,ingest:{url:live.rtmps.url,streamKey:live.rtmps.streamKey},providerStatus:live.status||null});
-  }catch{return json({error:"stream_provider_unavailable"},503);}
-}
-async function creatorLiveStart(request:Request,env:WorkerEnv):Promise<Response>{
-  if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
-  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
-  const creator=await creatorForUser(env,user.id);if(!creator||creator.verification_status!=="verified")return json({error:"verified_creator_required"},403);
-  const age=await env.DB.prepare("SELECT 1 AS ok FROM age_verifications WHERE user_id=? AND status='verified' AND (expires_at IS NULL OR expires_at>datetime('now')) LIMIT 1").bind(user.id).first();
-  if(!age)return json({error:"verified_age_required"},403);
-  const body=await readJsonObject(request);
-  if(!body)return json({error:"invalid_json"},400);
-  if(body.roomId!==undefined){
-    if(typeof body.roomId!=="string"||!body.roomId)return json({error:"invalid_room_id"},400);
-    const room=await env.DB.prepare("SELECT id,provider_room_ref,playback_url FROM live_rooms WHERE id=? AND creator_id=? AND status IN ('scheduled','live') LIMIT 1").bind(body.roomId,creator.id).first<{id:string;provider_room_ref:string|null;playback_url:string|null}>();
-    if(!room?.provider_room_ref)return json({error:"live_room_not_found"},404);
-    return getLiveIngest(env,room,room.provider_room_ref);
-  }
-  const title=typeof body.title==="string"?body.title.trim():"";
-  const description=typeof body.description==="string"?body.description.trim():"";
-  if(title.length<3||title.length>100||description.length>500)return json({error:"invalid_live_details"},400);
-  const findActive = () => env.DB.prepare("SELECT id,provider_room_ref,playback_url FROM live_rooms WHERE creator_id=? AND status IN ('scheduled','live') ORDER BY created_at DESC LIMIT 1").bind(creator.id).first<{id:string;provider_room_ref:string|null;playback_url:string|null}>();
-  const reuseActive = async (active: NonNullable<Awaited<ReturnType<typeof findActive>>>) => {
-    if(!active.provider_room_ref)return json({error:"active_room_has_no_provider"},409);
-    return getLiveIngest(env,active,active.provider_room_ref);
-  };
-  const active=await findActive();
-  if(active)return reuseActive(active);
-  if(!env.STREAM_API_TOKEN||!env.STREAM_ACCOUNT_ID)return json({error:"stream_provider_not_configured",message:"Cloudflare Stream credentials must be configured as Worker secrets before creating a Live Input."},503);
-  const roomId=crypto.randomUUID();
-  let live: StreamLiveInput | undefined;
-  let inserted: boolean;
-  const removeInput = async (inputId: string) => {
-    try { await streamRequest(env,"/"+encodeURIComponent(inputId),"DELETE"); return true; }
-    catch { console.error("live_input_cleanup_failed"); return false; }
-  };
-  try{
-    live=await streamRequest(env,"","POST",{enabled:true,preferLowLatency:false,recording:{mode:"automatic"},meta:{roomId,creatorId:creator.id,creatorHandle:creator.handle}});
-    if(!live?.uid||!live.rtmps?.url||!live.rtmps.streamKey||!live.playback?.hls)throw new Error("stream_provider_invalid_response");
-    const result=await env.DB.prepare(`INSERT INTO live_rooms(id,creator_id,title,description,status,stream_provider,provider_room_ref,aspect_ratio,playback_url)
-      VALUES(?,?,?,?,'scheduled','cloudflare_stream',?,'9:16',?)
-      ON CONFLICT(creator_id) WHERE status IN ('scheduled','live') DO NOTHING`).bind(roomId,creator.id,title,description,live.uid,live.playback.hls).run();
-    if(!result.success)throw new Error("live_room_insert_failed");
-    inserted=result.meta?.changes===1;
-  }catch{
-    if(live?.uid && !(await removeInput(live.uid)))return json({error:"live_input_cleanup_failed"},502);
-    return json({error:"live_input_creation_failed"},502);
-  }
-  if(!inserted){
-    if(!(await removeInput(live.uid)))return json({error:"live_input_cleanup_failed"},502);
-    const winner=await findActive();
-    return winner ? reuseActive(winner) : json({error:"active_room_changed"},409);
-  }
-  return json({roomId,provider:"cloudflare_stream",playbackUrl:live.playback.hls,ingest:{url:live.rtmps.url,streamKey:live.rtmps.streamKey},providerStatus:live.status||null},201);
-
-}
-async function creatorLiveEnd(request:Request,env:WorkerEnv):Promise<Response>{
-  if(!sameOrigin(request))return json({error:"forbidden_origin"},403);
-  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
-  const creator=await creatorForUser(env,user.id);if(!creator||creator.verification_status!=="verified")return json({error:"verified_creator_required"},403);
-  const body=await readJsonObject(request);
-  if(!body)return json({error:"invalid_json"},400);
-  if(typeof body.roomId!=="string")return json({error:"invalid_room_id"},400);
-  const room=await env.DB.prepare("SELECT id,provider_room_ref FROM live_rooms WHERE id=? AND creator_id=? AND status IN ('scheduled','live') LIMIT 1").bind(body.roomId,creator.id).first<{id:string;provider_room_ref:string|null}>();
-  if(!room)return json({error:"live_room_not_found"},404);
-  try{if(room.provider_room_ref)await streamRequest(env,"/"+encodeURIComponent(room.provider_room_ref),"PUT",{enabled:false});}catch{return json({error:"stream_provider_unavailable"},503);}
-  await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=datetime('now') WHERE id=? AND creator_id=?").bind(room.id,creator.id).run();
-  return json({ok:true,roomId:room.id,status:"ended"});
-}
-async function syncRoomStatus(env:WorkerEnv,room:{id:string;provider_room_ref:string|null;status:string}):Promise<void>{
-  if(!room.provider_room_ref||!env.STREAM_API_TOKEN||!env.STREAM_ACCOUNT_ID)return;
-  try{
-    const live=await streamRequest(env,"/"+encodeURIComponent(room.provider_room_ref),"GET") as StreamLiveInput;
-    const connected=live.status==="connected"||live.status==="reconnected";
-    const nextStatus=connected?"live":"scheduled";
-    if(nextStatus!==room.status){
-      await env.DB.prepare("UPDATE live_rooms SET status=?,started_at=CASE WHEN ?='live' THEN COALESCE(started_at,datetime('now')) ELSE started_at END WHERE id=? AND status IN ('scheduled','live')").bind(nextStatus,nextStatus,room.id).run();
-    }
-  }catch{/* Keep last known state when provider polling is temporarily unavailable. */}
-}
-
-async function creatorLiveStatus(request:Request,env:WorkerEnv):Promise<Response>{
-  const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
-  const creator=await creatorForUser(env,user.id);if(!creator)return json({error:"creator_profile_required"},404);
-  const room=await env.DB.prepare("SELECT id,title,description,status,provider_room_ref,playback_url,started_at FROM live_rooms WHERE creator_id=? AND status IN ('scheduled','live') ORDER BY created_at DESC LIMIT 1").bind(creator.id).first<{id:string;title:string;description:string;status:string;provider_room_ref:string|null;playback_url:string|null;started_at:string|null}>();
-  if(room)await syncRoomStatus(env,room);
-  const latest=await env.DB.prepare("SELECT id,title,description,status,playback_url,started_at FROM live_rooms WHERE id=? LIMIT 1").bind(room?.id||"").first();
-  return json({creator:{id:creator.id,handle:creator.handle,verificationStatus:creator.verification_status},room:latest||null,providerConfigured:Boolean(env.STREAM_API_TOKEN&&env.STREAM_ACCOUNT_ID)});
-}
-
 async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>{
   const user=await currentUser(request,env);if(!user)return json({error:"unauthorized"},401);
   const rows=await env.DB.prepare("SELECT tier,status,starts_at,ends_at FROM memberships WHERE user_id=? ORDER BY created_at DESC LIMIT 10").bind(user.id).all();
   return json({items:rows.results,purchasesEnabled:false});
 }
+function isSafePlaybackUrl(value:unknown):value is string{
+  if(typeof value!=="string"||!value.trim())return false;
+  try{
+    const url=new URL(value.trim());
+    return url.protocol==="https:"&&Boolean(url.hostname)&&!url.username&&!url.password;
+  }catch{return false;}
+}
+function normalizeWorkerPlaybackSources(value:unknown):Array<Record<string,string>>{
+  if(!Array.isArray(value))return [];
+  const seen=new Set<string>();
+  const sources:Array<Record<string,string>>=[];
+  for(const candidate of value){
+    if(!candidate||typeof candidate!=="object"||Array.isArray(candidate))continue;
+    const source=candidate as Record<string,unknown>;
+    if(!isSafePlaybackUrl(source.url))continue;
+    const url=source.url.trim();
+    if(seen.has(url))continue;
+    seen.add(url);
+    sources.push({
+      url,
+      ...(typeof source.type==="string"?{type:source.type.slice(0,80)}:{}),
+      ...(typeof source.label==="string"?{label:source.label.slice(0,120)}:{}),
+    });
+  }
+  return sources;
+}
+function isApprovedPublicVod(item:Record<string,unknown>):boolean{
+  if(String(item.status||item.moderation_status||"").toLowerCase()!=="approved")return false;
+  // Never publish a catalog card unless the upstream has a verified, playable HTTPS source.
+  if(item.playback_available!==true)return false;
+  let metadata:Record<string,unknown>={};
+  if(typeof item.metadata_json==="string"&&item.metadata_json.trim()){
+    try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;else return false;}catch{return false;}
+  }
+  if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata={...metadata,...item.metadata as Record<string,unknown>};
+  const sources=[item,metadata];
+  const truthy=(value:unknown)=>value===true||value===1||value==="1"||value==="true";
+  const liveFlags=["isLive","is_live","live","is_live_stream","isLiveStream","live_enabled"];
+  if(sources.some((source)=>liveFlags.some((key)=>truthy(source[key]))))return false;
+  const liveMarkers=new Set(["live","livestream","live_stream","stream_live","telegram_live","streaming","on_air","đang_live"]);
+  const liveFields=["type","kind","media_type","content_type","stream_type","playback_type","status","category","room_type","live_status"];
+  if(sources.some((source)=>liveFields.some((key)=>{
+    const value=source[key];
+    if(typeof value!=="string")return false;
+    const normalized=value.trim().toLowerCase().replace(/[\s-]+/g,"_");
+    return liveMarkers.has(normalized)||normalized.includes("telegram_live");
+  })))return false;
+  const identityText=[item.title,item.description,metadata.title,metadata.description].filter((value)=>typeof value==="string").join(" ");
+  if(/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(identityText))return false;
+  const sourceUrls=[item.stream_url,item.source_url,item.manifest_url,metadata.stream_url,metadata.source_url,metadata.manifest_url];
+  if(sourceUrls.some((value)=>typeof value==="string"&&/\/live-bvc\/|\/live\//i.test(value)))return false;
+  return true;
+}
+
+async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Response>{
+  const path=new URL(request.url).pathname;
+  const isCatalog=path==="/api/video-catalog";
+  const playbackMatch=new RegExp("^/api/video-sources/([^/]+)/playback$").exec(path);
+  if(!isCatalog&&!playbackMatch)return json({error:"not_found"},404);
+
+  // Prefer the HXX API when configured. It owns rights, publication, age,
+  // consent and safe-source verification; the legacy AI Bot API is fallback only.
+  const hxxBase=typeof env.HXX_VIDEO_API_BASE==="string"?env.HXX_VIDEO_API_BASE.trim():"";
+  const useHxx=Boolean(hxxBase);
+  const apiBase=useHxx?hxxBase:env.AI_BOT_API_BASE;
+  try{if(!apiBase||new URL(apiBase).protocol!=="https:")return json({error:"catalog_upstream_not_configured"},503);}catch{return json({error:"catalog_upstream_not_configured"},503);}
+  const headers:Record<string,string>={accept:"application/json","user-agent":"KinoStream-Worker/1.0"};
+  if(useHxx&&env.VERCEL_AUTOMATION_BYPASS_SECRET)headers["x-vercel-protection-bypass"]=env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  try{
+    if(isCatalog){
+      const params=new URL(request.url).searchParams;
+      const requestedLimit=Number(params.get("limit")||(useHxx?100:200));
+      const limit=Number.isFinite(requestedLimit)?Math.min(useHxx?100:200,Math.max(1,Math.floor(requestedLimit))):(useHxx?100:200);
+      const requestedOffset=Number(params.get("offset")||0);
+      const offset=Number.isFinite(requestedOffset)?Math.max(0,Math.floor(requestedOffset)):0;
+      const upstreamUrl=useHxx
+        ?new URL("/api/videos",apiBase)
+        :new URL("/api/video-catalog",apiBase);
+      if(useHxx){
+        upstreamUrl.searchParams.set("page",String(Math.floor(offset/limit)+1));
+        upstreamUrl.searchParams.set("limit",String(limit));
+      }else{
+        upstreamUrl.searchParams.set("limit",String(limit));
+        upstreamUrl.searchParams.set("offset",String(offset));
+      }
+      const upstream=await fetch(upstreamUrl,{method:"GET",redirect:"error",headers});
+      if(!upstream.ok){
+        console.error("KinoStream public catalog upstream returned non-OK response",{status:upstream.status,useHxx});
+        return json({error:"catalog_unavailable"},upstream.status===404?404:502);
+      }
+      const payload=await upstream.json() as {items?:Array<Record<string,unknown>>;total?:number;has_more?:boolean};
+      const raw=Array.isArray(payload.items)?payload.items:[];
+      const items=raw.flatMap((source)=>{
+        const item=useHxx?{
+          ...source,
+          status:"approved",
+          playback_available:source.playback_available===true,
+          stream_type:source.playback_type,
+          thumbnail_url:source.poster_url,
+          provider:"HXX",
+        }:source;
+        if(!isApprovedPublicVod(item))return [];
+        const id=typeof item.id==="string"?item.id:"";
+        const title=typeof item.title==="string"?item.title.trim():"";
+        if(!id||!title)return [];
+        const thumbnail=typeof item.thumbnail_url==="string"&&isSafePlaybackUrl(item.thumbnail_url)
+          ?item.thumbnail_url.trim():null;
+        // HXX cards require a real HTTPS poster; never substitute a generated placeholder.
+        if(useHxx&&!thumbnail)return [];
+        // The current player supports MP4 and HLS, not embedded iframe players.
+        if(useHxx&&!["mp4","hls"].includes(String(item.stream_type||"").toLowerCase()))return [];
+        return [{
+          id,title,
+          description:typeof item.description==="string"?item.description:"",
+          category:typeof item.category==="string"?item.category:"cinema",
+          provider:typeof item.provider==="string"?item.provider:"video",
+          stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected VOD",
+          thumbnail_url:thumbnail,
+          status:"approved",
+          created_at:typeof item.created_at==="string"?item.created_at:null,
+        }];
+      });
+      const hasMore=payload.has_more===true;
+      const total=Number.isFinite(Number(payload.total))?Number(payload.total):(useHxx?offset+items.length+(hasMore?limit:0):items.length);
+      return json({items,total,limit,offset,has_more:hasMore},200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
+    }
+
+    let id:string;
+    try{id=decodeURIComponent(playbackMatch![1]);}catch{return json({error:"invalid_id"},400);}
+    if(!id||id.length>256||id.includes("/")||id.includes("\\")||id==="."||id==="..")return json({error:"invalid_id"},400);
+
+    const upstreamUrl=useHxx
+      ?new URL("/api/videos/"+encodeURIComponent(id)+"/playback",apiBase)
+      :new URL("/api/video-sources/"+encodeURIComponent(id)+"/playback",apiBase);
+    const upstream=await fetch(upstreamUrl,{method:"GET",redirect:"error",headers});
+    if(!upstream.ok){
+      const status=[403,404,423].includes(upstream.status)?upstream.status:502;
+      const error=upstream.status===403||upstream.status===423?"playback_not_authorized":"playback_unavailable";
+      let reason:string|undefined;
+      try{const body=await upstream.json() as {reason?:unknown};if(typeof body.reason==="string")reason=body.reason;}catch{/* non-JSON error */}
+      console.error("KinoStream upstream playback request was rejected",{status:upstream.status,useHxx,reason});
+      return json({error,...(reason?{reason}:{})},status);
+    }
+
+    const payload=await upstream.json() as Record<string,unknown>;
+    if(useHxx){
+      const player=payload.player&&typeof payload.player==="object"&&!Array.isArray(payload.player)
+        ?payload.player as Record<string,unknown>:null;
+      const kind=typeof player?.kind==="string"?player.kind.toLowerCase():"";
+      const playerUrl=player?.url;
+      if(!player||!["mp4","hls"].includes(kind)||!isSafePlaybackUrl(playerUrl)){
+        return json({error:"playback_source_missing",reason:"unsupported_or_invalid_hxx_player"},502);
+      }
+      const url=playerUrl.trim();
+      const lowerPath=new URL(url).pathname.toLowerCase();
+      if((kind==="hls"&&!lowerPath.endsWith(".m3u8"))||(kind==="mp4"&&!lowerPath.endsWith(".mp4"))){
+        return json({error:"playback_source_missing",reason:"hxx_player_format_mismatch"},502);
+      }
+      return json({
+        video_id:id,
+        stream_url:url,
+        sources:[{url,type:kind==="hls"?"application/vnd.apple.mpegurl":"video/mp4",label:kind.toUpperCase()}],
+      },200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
+    }
+
+    const primary=isSafePlaybackUrl(payload.stream_url)?payload.stream_url.trim():null;
+    const sources=normalizeWorkerPlaybackSources(payload.sources);
+    if(!primary&&sources.length===0)return json({error:"playback_source_missing",message:"No valid HTTPS playback URL was returned by the upstream provider."},502);
+    if(primary)payload.stream_url=primary;
+    else delete payload.stream_url;
+    if(Array.isArray(payload.sources))payload.sources=sources;
+    return json(payload,200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
+  }catch(error){
+    const errorName=error instanceof Error?error.name:"UnknownError";
+    const errorMessage=(error instanceof Error?error.message:"Unknown error").replace(new RegExp("https?://[^ ]+","g"),"<upstream-url>").split(String.fromCharCode(10)).join(" ").split(String.fromCharCode(13)).join(" ").slice(0,160);
+    console.error("KinoStream upstream API request failed",{errorName,errorMessage,path,useHxx});
+    return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},502);
+  }
+}
+
 export default {
  async fetch(request:Request,env:WorkerEnv):Promise<Response>{
   const url=new URL(request.url),context={request,env};
   if(url.pathname==="/api/session")return request.method==="GET"?getSession(context):methodNotAllowed();
   if(url.pathname==="/api/session/login")return request.method==="POST"?adminLogin(context):methodNotAllowed();
   if(url.pathname==="/api/session/logout")return request.method==="POST"?adminLogout(context):methodNotAllowed();
+  if(url.pathname==="/api/admin/video-sources/validate")return request.method==="POST"?validateAdminSourceUrl(context):methodNotAllowed();
+  if(url.pathname==="/api/admin/poster")return request.method==="GET"?proxyAdminPoster(context):methodNotAllowed();
   if(url.pathname==="/api/admin/video-sources"||url.pathname.startsWith("/api/admin/video-sources/"))return proxyAdminSources(context);
   if(url.pathname==="/api/admin/videos")return request.method==="GET"?listAdminVideos(context):methodNotAllowed();
+  const streamStatusMatch=url.pathname.match(new RegExp("^/api/admin/stream/([^/]+)/status$"));
+  if(streamStatusMatch){
+    if(request.method!=="GET")return methodNotAllowed();
+    let uid:string;
+    try{uid=decodeURIComponent(streamStatusMatch[1]);}catch{return json({error:"invalid_stream_uid"},400);}
+    return getStreamUploadStatus({...context,params:{uid}});
+  }
+  if(url.pathname==="/api/admin/stream/direct-upload")return request.method==="POST"?createStreamDirectUpload(context):methodNotAllowed();
   const statusMatch=url.pathname.match(/^\/api\/admin\/videos\/([^/]+)\/status$/);
   if(statusMatch){if(request.method!=="PATCH")return methodNotAllowed();let id:string;try{id=decodeURIComponent(statusMatch[1]);}catch{return json({error:"invalid_id"},400);}return updateAdminVideoStatus({...context,params:{id}});}
   if(url.pathname==="/api/platform/status")return request.method==="GET"?platformStatus(env):methodNotAllowed();
@@ -344,18 +424,17 @@ export default {
   if(url.pathname==="/api/auth/me")return request.method==="GET"?getUserMe(request,env):methodNotAllowed();
   if(url.pathname==="/api/auth/logout")return request.method==="POST"?logoutUser(request,env):methodNotAllowed();
   if(url.pathname==="/api/auth/profile")return request.method==="PATCH"?updateProfile(request,env):methodNotAllowed();
-  if(url.pathname==="/api/creator/apply")return request.method==="POST"?creatorApply(request,env):methodNotAllowed();
   if(url.pathname==="/api/me/membership")return request.method==="GET"?membershipStatus(request,env):methodNotAllowed();
-  if(url.pathname==="/api/creator/me")return request.method==="GET"?creatorLiveStatus(request,env):methodNotAllowed();
-  if(url.pathname==="/api/creator/live/start")return request.method==="POST"?creatorLiveStart(request,env):methodNotAllowed();
-  if(url.pathname==="/api/creator/live/end")return request.method==="POST"?creatorLiveEnd(request,env):methodNotAllowed();
-  if(url.pathname==="/api/public/creators"){
-   if(request.method!=="GET")return methodNotAllowed();
-   try{const result=await env.DB.prepare("SELECT c.id,c.handle,c.display_name,c.bio,c.avatar_url,c.verified_at,CASE WHEN EXISTS(SELECT 1 FROM live_rooms r WHERE r.creator_id=c.id AND r.status='live') THEN 1 ELSE 0 END AS is_live FROM creator_profiles c WHERE c.verification_status='verified' ORDER BY is_live DESC,c.verified_at DESC LIMIT 50").all();return json({items:result.results});}catch{return json({error:"database_not_ready"},503);}
+   if(url.pathname.startsWith("/api/telegram/")||url.pathname.startsWith("/api/public/telegram/")){
+   const telegramContext={request,env};
+   if(request.method==="GET")return telegramGet(telegramContext);
+   if(request.method==="POST")return telegramPost(telegramContext);
+   if(request.method==="PATCH")return telegramPatch(telegramContext);
+   return methodNotAllowed();
   }
-  if(url.pathname==="/api/public/live-rooms"){
+if(url.pathname==="/api/video-catalog"||/^\/api\/video-sources\/[^/]+\/playback$/.test(url.pathname)){
    if(request.method!=="GET")return methodNotAllowed();
-   try{const pending=await env.DB.prepare("SELECT id,provider_room_ref,status FROM live_rooms WHERE status IN ('scheduled','live') AND stream_provider='cloudflare_stream' ORDER BY created_at DESC LIMIT 50").all<{id:string;provider_room_ref:string|null;status:string}>();for(const room of pending.results)await syncRoomStatus(env,room);const result=await env.DB.prepare("SELECT r.id,r.title,r.description,r.aspect_ratio,r.started_at,r.playback_url,c.handle AS creator_handle,c.display_name AS creator_name FROM live_rooms r JOIN creator_profiles c ON c.id=r.creator_id WHERE r.status='live' AND c.verification_status='verified' AND r.playback_url IS NOT NULL AND length(trim(r.playback_url))>0 ORDER BY r.started_at DESC LIMIT 50").all();return json({items:result.results,freeViewing:true,provider:"cloudflare_stream"});}catch{return json({error:"database_not_ready"},503);}
+   return proxyPublicCatalog(request,env);
   }
   if(url.pathname==="/api/age-verification/start")return request.method==="POST"?json({error:"age_verification_provider_not_configured",message:"Self-declaration is not accepted as age verification. Access remains restricted until an approved provider is configured."},503):methodNotAllowed();
   if(url.pathname.startsWith("/api/payments/")||url.pathname==="/api/wallet/checkout")return request.method==="POST"?json({error:"payments_disabled",message:"Checkout, coin issuance and membership activation are disabled in this Preview."},503):methodNotAllowed();

@@ -76,16 +76,14 @@ test('Preview health is ready without Stream credentials or provider calls', asy
   const data = await status.json();
   assert.equal(data.database, 'ready');
   assert.equal(data.tablesReady, data.tablesExpected);
-  assert.equal(data.capabilities.liveStreaming, 'stream_provider_secrets_required');
+  assert.equal('liveStreaming' in data.capabilities, false);
   assert.equal(data.capabilities.payments, 'disabled');
 
   const adminSession = await request('/api/session');
   assert.equal(adminSession.status, 200);
   assert.deepEqual(await adminSession.json(), {authenticated: false, configured: true});
 
-  const rooms = await request('/api/public/live-rooms');
-  assert.equal(rooms.status, 200);
-  assert.deepEqual(await rooms.json(), {items: [], freeViewing: true, provider: 'cloudflare_stream'});
+  await expectError(await request('/api/public/live-rooms'), 404, 'not_found');
   assert.equal(provider.mock.callCount(), 0);
 });
 
@@ -94,7 +92,7 @@ test('Preview distinguishes an incomplete schema from healthy routes and static 
   const status = await request('/api/platform/status');
   assert.equal(status.status, 503);
   assert.equal((await status.json()).database, 'schema_incomplete');
-  await expectError(await request('/api/public/live-rooms'), 503, 'database_not_ready');
+  await expectError(await request('/api/public/live-rooms'), 404, 'not_found');
   await expectError(await request('/api/platform/status', {method: 'POST'}), 405, 'method_not_allowed');
   await expectError(await request('/api/unknown'), 404, 'not_found');
   assert.equal(await (await request('/')).text(), 'static asset');
@@ -195,97 +193,86 @@ test('OTP requests respect the per-address cooldown without sending mail', async
   assert.equal(delivery.mock.callCount(), 0);
 });
 
-test('a verified, age-verified creator can create, reuse, and end one live input', async (t) => {
-  const {db, mutate, seedCreator} = preview(t, {stream: true});
-  const cookie = seedCreator();
-  const input = {uid: 'provider-input', rtmps: {url: 'rtmps://ingest.example.test', streamKey: 'private-test-key'}, playback: {hls: playback}};
-  const provider = t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
-    const endpoint = new URL(String(url)).pathname;
-    if (init?.method === 'PUT') return Response.json({success: false}, {status: 503});
-    return Response.json({success: true, result: input});
-  });
-  const start = '/api/creator/live/start';
-  const end = '/api/creator/live/end';
-  const details = {title: '  Test broadcast  ', description: '  Fixture description  '};
-
-  db.exec("UPDATE age_verifications SET expires_at='2000-01-01'");
-  await expectError(await mutate(start, details, {cookie}), 403, 'verified_age_required');
-  assert.equal(provider.mock.callCount(), 0);
-  db.exec('UPDATE age_verifications SET expires_at=NULL');
-
-  const created = await mutate(start, details, {cookie});
-  assert.equal(created.status, 201);
-  const {roomId, ingest, playbackUrl} = await created.json();
-  assert.deepEqual(ingest, input.rtmps);
-  assert.equal(playbackUrl, playback);
-  const room = db.prepare('SELECT title, description, status, playback_url FROM live_rooms WHERE id=?').get(roomId);
-  assert.deepEqual({...room}, {title: 'Test broadcast', description: 'Fixture description', status: 'scheduled', playback_url: playback});
-
-  const reused = await mutate(start, details, {cookie});
-  assert.equal(reused.status, 200);
-  assert.equal((await reused.json()).roomId, roomId);
-  assert.equal(db.prepare('SELECT count(*) AS count FROM live_rooms').get()?.count, 1);
-  assert.deepEqual(provider.mock.calls.map(({arguments: [url, init]}) => [new URL(String(url)).pathname.split('/').at(-1), init?.method]), [
-    ['live_inputs', 'POST'], ['provider-input', 'GET'],
-  ]);
-
-  await expectError(await mutate(end, {roomId}, {cookie}), 503, 'stream_provider_unavailable');
-  assert.equal(db.prepare('SELECT status FROM live_rooms WHERE id=?').get(roomId)?.status, 'scheduled');
-  provider.mock.mockImplementationOnce(async () => Response.json({success: true, result: input}));
-  const ended = await mutate(end, {roomId}, {cookie});
-  assert.equal(ended.status, 200);
-  assert.deepEqual(await ended.json(), {ok: true, roomId, status: 'ended'});
-  assert.equal(db.prepare('SELECT status FROM live_rooms WHERE id=?').get(roomId)?.status, 'ended');
-  assert.match(String(provider.mock.calls[3].arguments[0]), /\/provider-input$/);
-  assert.equal(provider.mock.calls[3].arguments[1]?.method, 'PUT');
-  assert.deepEqual(JSON.parse(String(provider.mock.calls[3].arguments[1]?.body)), {enabled: false});
-});
-
-test('public directories show only verified creators and playable live rooms, even when status polling fails', async (t) => {
+test('Creator and Live endpoints stay disabled while existing D1 records are retained', async (t) => {
   const {db, request, seedCreator} = preview(t, {stream: true});
   seedCreator();
   db.exec(`
-    INSERT INTO app_users(id) VALUES('pending-user');
-    INSERT INTO creator_profiles(id, user_id, handle, display_name)
-      VALUES('pending', 'pending-user', 'pending', 'Pending Creator');
+    INSERT INTO live_rooms(id, creator_id, title, status)
+      VALUES ('retained-room', 'host', 'Existing room', 'ended');
   `);
-  for (const handle of ['outage', 'offline', 'blank', 'missing']) {
-    db.prepare('INSERT INTO app_users(id) VALUES(?)').run(handle);
-    db.prepare("INSERT INTO creator_profiles(id, user_id, handle, display_name, verification_status) VALUES(?,?,?,?,'verified')")
-      .run(handle, handle, handle, handle);
+  for (const path of ['/api/creator/me', '/api/creator/live/start', '/api/creator/live/end', '/api/public/creators', '/api/public/live-rooms', '/api/public/telegram/live']) {
+    const response = await request(path, {method: path.endsWith('/start') || path.endsWith('/end') ? 'POST' : 'GET'});
+    assert.equal(response.status, 404, path);
   }
-  const insert = db.prepare(`
-    INSERT INTO live_rooms(id, creator_id, title, status, stream_provider, provider_room_ref, playback_url)
-    VALUES(?, ?, ?, ?, 'cloudflare_stream', ?, ?)
-  `);
-  insert.run('connecting', 'host', 'Connected broadcast', 'scheduled', 'new-input', playback);
-  insert.run('outage', 'outage', 'Last known live broadcast', 'live', 'outage-input', playback);
-  insert.run('offline', 'offline', 'Offline broadcast', 'live', 'offline-input', playback);
-  insert.run('blank', 'blank', 'Blank playback', 'live', null, '  ');
-  insert.run('missing', 'missing', 'Missing playback', 'live', null, null);
-  insert.run('pending', 'pending', 'Unverified broadcast', 'live', null, playback);
-  insert.run('ended', 'host', 'Finished broadcast', 'ended', null, playback);
-  t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL) => {
-    const input = new URL(String(url)).pathname.split('/').at(-1);
-    if (input === 'outage-input') return Response.json({success: false}, {status: 503});
-    return Response.json({success: true, result: {status: input === 'new-input' ? 'reconnected' : 'disconnected'}});
-  });
+  assert.equal(db.prepare('SELECT count(*) AS count FROM live_rooms').get()?.count, 1);
+  assert.equal(db.prepare('SELECT title FROM live_rooms WHERE id=?').get('retained-room')?.title, 'Existing room');
+});
 
-  const response = await request('/api/public/live-rooms');
+test('Telegram history import is idempotent and keeps all records private and pending', async (t) => {
+  const {db, mutate, request} = preview(t);
+  const login = await mutate('/api/session/login', {password: 'fixture-admin-password'});
+  assert.equal(login.status, 200);
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  assert.match(cookie, /^__Host-kinostream_admin=/);
+
+  const post = {
+    id: 12345,
+    url: 'https://t.me/hcclip/12345',
+    date: '2026-12-25T14:44:58+00:00',
+    caption: 'Sample film (2024)\nCast metadata',
+  };
+  const photo = {
+    id: 12346,
+    url: 'https://t.me/hcclip/12346',
+    date: '2026-12-25T14:44:58+00:00',
+    caption: 'Cover candidate',
+  };
+  const imported = await mutate('/api/telegram/history/import', {
+    channel: 'hcclip', items: [post], photos: [photo],
+  }, {cookie});
+  assert.equal(imported.status, 200);
+  const result = await imported.json();
+  assert.equal(result.processedVideos, 1);
+  assert.equal(result.processedPhotos, 1);
+  assert.equal(result.publication, 'blocked_pending_review_and_rights');
+  assert.equal(result.playback, 'not_created');
+
+  const row = db.prepare('SELECT title, release_year, telegram_post_url, rights_status, moderation_status, ingest_status, playback_url, thumbnail_url FROM telegram_media_items').get();
+  assert.equal(row?.title, 'Sample film (2024)');
+  assert.equal(row?.release_year, 2024);
+  assert.equal(row?.telegram_post_url, post.url);
+  assert.equal(row?.rights_status, 'pending');
+  assert.equal(row?.moderation_status, 'pending');
+  assert.equal(row?.ingest_status, 'discovered');
+  assert.equal(row?.playback_url, null);
+  assert.equal(row?.thumbnail_url, null);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM telegram_history_assets').get()?.count, 1);
+
+  const repeated = await mutate('/api/telegram/history/import', {
+    channel: '@hcclip', items: [post], photos: [photo],
+  }, {cookie});
+  assert.equal(repeated.status, 200);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM telegram_media_items').get()?.count, 1);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM telegram_history_assets').get()?.count, 1);
+
+  const privateList = await request('/api/telegram/media', {headers: {cookie}});
+  assert.equal(privateList.status, 200);
+  assert.equal((await privateList.json()).items.length, 1);
+  const publicList = await request('/api/public/telegram/media');
+  assert.equal(publicList.status, 200);
+  assert.deepEqual((await publicList.json()).items, []);
+});
+
+test('Telegram history import rejects mismatched or non-Telegram post URLs', async (t) => {
+  const {mutate} = preview(t);
+  const login = await mutate('/api/session/login', {password: 'fixture-admin-password'});
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  const response = await mutate('/api/telegram/history/import', {
+    channel: 'hcclip',
+    items: [{id: 77, url: 'https://example.invalid/77', date: '2026-12-25T00:00:00Z', caption: 'Not trusted'}],
+  }, {cookie});
   assert.equal(response.status, 200);
-  const {items, freeViewing} = await response.json();
-  assert.equal(freeViewing, true);
-  assert.deepEqual(items.map(({id}: {id: string}) => id).sort(), ['connecting', 'outage']);
-  const connected = items.find(({id}: {id: string}) => id === 'connecting');
-  assert.equal(connected.playback_url, playback);
-  assert.equal(connected.creator_handle, 'on-air');
-  assert.ok(connected.started_at);
-  assert.equal(connected.provider_room_ref, undefined);
-
-  const creators = await request('/api/public/creators');
-  assert.equal(creators.status, 200);
-  const directory = await creators.json();
-  assert.deepEqual(directory.items.filter(({handle}: {handle: string}) => handle === 'on-air' || handle === 'pending').map(({handle, is_live}: {handle: string; is_live: number}) => ({handle, is_live})), [
-    {handle: 'on-air', is_live: 1},
-  ]);
+  const result = await response.json();
+  assert.equal(result.processedVideos, 0);
+  assert.equal(result.rejected, 1);
 });

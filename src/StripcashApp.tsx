@@ -1,4 +1,6 @@
 import {ArrowLeft, BarChart3, ExternalLink, Globe2, KeyRound, Link2, PlayCircle, Radio, ShieldCheck, Sparkles} from 'lucide-react';
+import {Analytics} from '@vercel/analytics/react';
+import {SpeedInsights} from '@vercel/speed-insights/react';
 
 const modules = [
   {icon: Radio, title: 'Stripcash Live', description: 'Khu vực danh sách model trực tuyến và bộ lọc. Dữ liệu thật sẽ chỉ xuất hiện sau khi được cấp Models API.', status: 'Chờ Models API'},
@@ -62,5 +64,7 @@ export default function StripcashApp() {
         <p className="text-center font-mono text-[10px] text-zinc-600">UI SCAFFOLD ONLY · NO LIVE API CONNECTION</p>
       </main>
     </div>
+    <Analytics />
+    <SpeedInsights />
   </div>;
 }
