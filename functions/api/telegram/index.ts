@@ -67,7 +67,8 @@ function captionYear(caption:string,provided:unknown):number|null{
 }
 function captionTitle(caption:string,messageId:string,provided:unknown):string{
   const explicit=text(provided,240);if(explicit)return explicit;
-  const first=caption.split(/\r?\n/).map(v=>v.replace(/<[^>]*>/g,"").replace(/[*_~`]/g,"").trim()).find(Boolean);
+  const first=caption.split(/\r?
+/).map(v=>v.replace(/<[^>]*>/g,"").replace(/[*_~`]/g,"").trim()).find(Boolean);
   return first?first.slice(0,240):"Telegram video #"+messageId;
 }
 async function historySource(context:Context,channel:string):Promise<string>{
@@ -140,7 +141,8 @@ export async function onRequestGet(context:Context):Promise<Response>{
   try{
     if(path==="/api/public/telegram/media")return publicMedia(context);
     const denied=await admin(context);if(denied)return denied;
-    if(path==="/api/telegram/history/import")return importTelegramHistory(context,body);\n  if(path==="/api/telegram/sources"){
+    if(path==="/api/telegram/history/import")return importTelegramHistory(context,body);
+  if(path==="/api/telegram/sources"){
       const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,'library' AS ingest_mode,enabled,status,last_seen_at,last_error_code,created_at,updated_at FROM telegram_sources ORDER BY created_at DESC").all();
       return json({items:rows.results});
     }
@@ -148,7 +150,11 @@ export async function onRequestGet(context:Context):Promise<Response>{
       const rows=await context.env.DB.prepare("SELECT m.*,s.label AS source_label FROM telegram_media_items m JOIN telegram_sources s ON s.id=m.source_id ORDER BY m.created_at DESC LIMIT 2000").all();
       return json({items:rows.results});
     }
-    if(path==="/api/telegram/history/assets"){\n      const rows=await context.env.DB.prepare("SELECT a.*,s.label AS source_label FROM telegram_history_assets a JOIN telegram_sources s ON s.id=a.source_id ORDER BY a.message_date DESC LIMIT 1000").all();\n      return json({items:rows.results});\n    }\n    if(path==="/api/telegram/outputs"){
+    if(path==="/api/telegram/history/assets"){
+      const rows=await context.env.DB.prepare("SELECT a.*,s.label AS source_label FROM telegram_history_assets a JOIN telegram_sources s ON s.id=a.source_id ORDER BY a.message_date DESC LIMIT 1000").all();
+      return json({items:rows.results});
+    }
+    if(path==="/api/telegram/outputs"){
       const rows=await context.env.DB.prepare("SELECT id,name,output_type,target_ref,status,enabled,created_at,updated_at FROM telegram_outputs WHERE output_type IN ('external_hls','external_api') ORDER BY created_at ASC").all();
       return json({items:rows.results});
     }
