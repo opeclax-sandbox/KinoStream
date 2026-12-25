@@ -622,36 +622,15 @@ export default function AdminApp() {
   const handleConfirmApproval = async () => {
     const record = approvalTarget;
     if (!record || approvalBusy) return;
-    const posterUrl = posterFor(record).trim();
-    const streamUrl = (record.streamUrl || '').trim();
-    if (posterImageErrors[record.id] || !/^https:\/\//i.test(posterUrl)) {
-      const message = 'Ảnh bìa chưa tải được hoặc chưa có URL HTTPS hợp lệ. Hãy nhập và lưu một ảnh bìa thật khác trước khi duyệt.';
-      setApprovalFeedback((current) => ({...current, [record.id]: message}));
-      setNotice({type: 'error', message});
-      return;
-    }
-    if (!/^https:\/\//i.test(streamUrl) || /\/live-bvc\/|\/live\//i.test(streamUrl) || /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
-      const message = 'Video chưa có nguồn VOD HTTPS hợp lệ. Không thể phê duyệt nguồn thiếu hoặc thuộc Live.';
-      setApprovalFeedback((current) => ({...current, [record.id]: message}));
-      setNotice({type: 'error', message});
-      return;
-    }
     if (!Object.values(approvalAttestation).every(Boolean)) {
       setNotice({type: 'error', message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.'});
       return;
     }
     setApprovalBusy(true);
     try {
-      if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
-        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-          method: 'PATCH',
-          body: JSON.stringify({
-            thumbnail_url: posterUrl,
-            stream_url: record.streamUrl,
-            reason: 'Admin saved validated VOD playback and poster URLs before approval.',
-          }),
-        });
-      }
+      // Review approval is independent of media ingestion. Missing poster/playback
+      // metadata must not make the admin action appear locked; the public Worker
+      // separately withholds records until a valid VOD source and poster exist.
       const manualAttestation = {
         ...approvalAttestation,
         reviewer_id: 'kinostream-admin',
