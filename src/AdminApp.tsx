@@ -670,7 +670,7 @@ export default function AdminApp() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".json,.m3u,.m3u8,application/json,text/plain"
+                accept=".json,.m3u,.m3u8,.csv,.txt,.xlsx,.xls,.xlsm,application/json,text/plain,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 onChange={handleImportCandidateFile}
                 className="sr-only"
                 aria-label="Nạp tệp nguồn tích hợp JSON hoặc M3U"
