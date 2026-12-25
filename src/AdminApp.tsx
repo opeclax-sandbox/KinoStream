@@ -78,6 +78,35 @@ export default function AdminApp() {
       const streamUrl = resolveAdminPlaybackUrl(item, safeMetadata);
       const posterCandidates = resolveAdminPosterCandidates(item, safeMetadata);
       const thumbnailUrl = posterCandidates[0] || resolveAdminPosterUrl(item, safeMetadata);
+      const value = (key: string) => item[key] ?? safeMetadata?.[key];
+      const blockers: string[] = [];
+      const rightsStatus = String(value('rights_status') || '').toLowerCase();
+      const publicationStatus = String(value('publication_status') || '').toLowerCase();
+      if (!['approved', 'cleared', 'licensed', 'verified'].includes(rightsStatus)) blockers.push('Quyền phân phối chưa được xác minh');
+      if (!['published', 'public', 'active'].includes(publicationStatus)) blockers.push('Trạng thái xuất bản chưa là công khai');
+      for (const key of ['distribution_rights_verified', 'age_verified', 'consent_verified']) {
+        if (value(key) !== true) blockers.push(key === 'distribution_rights_verified' ? 'Thiếu xác minh quyền phân phối' : key === 'age_verified' ? 'Thiếu xác minh người trưởng thành' : 'Thiếu xác minh sự đồng ý');
+      }
+      const method = value('verification_method');
+      const attestationId = value('verification_attestation_id');
+      const rawManual = value('manual_attestation');
+      const manual = rawManual && typeof rawManual === 'object' ? rawManual as Record<string, unknown> : {};
+      const manualAttested = method === 'manual_admin_attestation' &&
+        manual.distribution_rights === true && manual.adult_age === true && manual.informed_consent === true && manual.content_safety === true &&
+        typeof manual.reviewer_id === 'string' && Boolean(manual.reviewer_id.trim()) &&
+        typeof manual.reviewed_at === 'string' && Number.isFinite(Date.parse(manual.reviewed_at)) &&
+        typeof manual.audit_id === 'string' && manual.audit_id === attestationId;
+      const evidenceRefs = ['distribution_evidence_ref', 'age_evidence_ref', 'consent_evidence_ref'].map(value);
+      const validUntil = Date.parse(String(value('valid_until') || ''));
+      const serverAttested = method === 'server_evidence_verifier' &&
+        evidenceRefs.every((ref) => typeof ref === 'string' && Boolean(ref.trim())) &&
+        typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
+        Number.isFinite(validUntil) && validUntil > Date.now();
+      if (!manualAttested && !serverAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
+      const safety = String(value('safety_status') || value('safety_classification') || '').toUpperCase();
+      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety) && !(manualAttested && safety === 'ADMIN_REVIEWED_SAFE')) blockers.push('Chưa xác nhận an toàn nội dung');
+      if (!streamUrl || !/^https:\/\//i.test(streamUrl)) blockers.push('Thiếu nguồn phát VOD HTTPS hợp lệ');
+      if (!thumbnailUrl || !/^https:\/\//i.test(thumbnailUrl)) blockers.push('Thiếu ảnh bìa HTTPS hợp lệ');
       return {
         id: item.id, title: item.title, subtitle: item.stream_type || (streamUrl ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
@@ -85,6 +114,7 @@ export default function AdminApp() {
         streamUrl,
         thumbnailUrl,
         posterCandidates,
+        publicationBlockers: blockers,
         storedThumbnailUrl: typeof item.thumbnail_url === 'string' ? item.thumbnail_url : '',
         autoPosterNeedsSave: posterCandidates.length > 0,
         autoPlaybackNeedsSave: !item.stream_url && Boolean(streamUrl),
@@ -1273,6 +1303,15 @@ export default function AdminApp() {
                           </h3>
                           <p className="mt-0.5 text-xs text-zinc-400 line-clamp-2">{src.description}</p>
                         </div>
+
+                        {(src.publicationBlockers?.length ?? 0) > 0 && (
+                          <div className="border border-amber-500/30 bg-amber-500/[0.05] p-2.5" aria-label="Điều kiện còn thiếu để công khai">
+                            <p className="mb-1.5 text-[11px] font-semibold text-amber-200">Chưa đủ điều kiện công khai · {src.publicationBlockers?.length} mục</p>
+                            <ul className="space-y-1 text-[11px] leading-4 text-zinc-300">
+                              {src.publicationBlockers?.map((reason) => <li key={reason} className="flex gap-2"><span className="text-amber-400">•</span><span>{reason}</span></li>)}
+                            </ul>
+                          </div>
+                        )}
 
                         <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
                           {src.streamUrl || 'Metadata đã nhập · chưa có URL phát'}
