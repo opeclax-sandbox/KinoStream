@@ -15,6 +15,7 @@ export interface AdminSourceRecord {
   storedThumbnailUrl?: string;
   autoPosterNeedsSave?: boolean;
   autoPlaybackNeedsSave?: boolean;
+  publicationBlockers?: string[];
   isLive?: boolean;
   resolution: StreamQuality;
   durationSec: number;
