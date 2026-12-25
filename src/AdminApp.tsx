@@ -1474,7 +1474,8 @@ export default function AdminApp() {
               </label>
             ))}
             <button type="button" onClick={() => void handleConfirmApproval()}
-              disabled={approvalBusy || !Object.values(approvalAttestation).every(Boolean)}
+              disabled={approvalBusy}
+              aria-disabled={approvalBusy}
               className="inline-flex min-h-[56px] w-full touch-manipulation items-center justify-center gap-2 border border-emerald-300 bg-emerald-500 px-3 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">
               <Check className="h-5 w-5" />
               {approvalBusy ? 'ĐANG GHI NHẬN DUYỆT…' : 'XÁC NHẬN PHÊ DUYỆT VIDEO'}
