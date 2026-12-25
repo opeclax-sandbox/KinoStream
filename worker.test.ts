@@ -455,6 +455,7 @@ test('public catalog exposes all approved cards even when poster or playback is 
         {id: 'invalid-poster-1', title: 'Approved with invalid poster', status: 'approved', thumbnail_url: 'javascript:alert(1)'},
       ], total: 6, limit: 200, offset: 0, has_more: false});
     }
+    if (url.pathname === '/api/video-sources/missing-source/playback') return Response.json({message: 'source unavailable'});
     assert.equal(url.pathname, '/api/video-sources/approved-1/playback');
     return Response.json({stream_url: 'https://media.example.test/approved.m3u8'});
   });
@@ -473,11 +474,18 @@ test('public catalog exposes all approved cards even when poster or playback is 
   const playback = await request('/api/video-sources/approved-1/playback');
   assert.equal(playback.status, 200);
   assert.deepEqual(await playback.json(), {stream_url: 'https://media.example.test/approved.m3u8'});
-  assert.equal(upstream.mock.callCount(), 2);
+
+  const missingPlayback = await request('/api/video-sources/missing-source/playback');
+  assert.equal(missingPlayback.status, 502);
+  assert.deepEqual(await missingPlayback.json(), {
+    error: 'playback_source_missing',
+    message: 'No valid HTTPS playback URL was returned by the upstream provider.',
+  });
+  assert.equal(upstream.mock.callCount(), 3);
 
   assert.equal((await request('/api/video-sources/%2E%2E%2Fsecret/playback')).status, 400);
   assert.equal((await request('/api/video-catalog', {method: 'POST'})).status, 405);
-  assert.equal(upstream.mock.callCount(), 2);
+  assert.equal(upstream.mock.callCount(), 3);
 });
 
 test('public VOD catalog accepts a persisted manual admin attestation with audit metadata', async (t) => {
