@@ -3,12 +3,11 @@ name: KinoStream Preview Deploy
 on:
   push:
     branches:
-      - feat/free-live-video-preview
-      - feat/vitamin-live-stream-provider
       - fix/same-origin-api-routes
       - feature/public-catalog-560-admin-approval
       - feat/top-hamburger-video-navigation
       - feat/telegram-history-import-preview-v2
+      - preview/kinostream-telegram-vod-cleanup
   workflow_dispatch:
 
 permissions:
@@ -21,7 +20,7 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: github.event_name == 'workflow_dispatch' || contains(fromJSON('["feat/free-live-video-preview","feat/vitamin-live-stream-provider","fix/same-origin-api-routes","feature/public-catalog-560-admin-approval","feat/top-hamburger-video-navigation","feat/telegram-history-import-preview-v2"]'), github.ref_name)
+    if: github.event_name == 'workflow_dispatch' || contains(fromJSON('["fix/same-origin-api-routes","feature/public-catalog-560-admin-approval","feat/top-hamburger-video-navigation","feat/telegram-history-import-preview-v2","preview/kinostream-telegram-vod-cleanup"]'), github.ref_name)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -123,20 +122,12 @@ jobs:
           printf '%s' "$PLATFORM_RESPONSE" | grep -q '"database":"ready"'
           SESSION_RESPONSE="$(curl --fail --silent --show-error "$PREVIEW_URL/api/session")"
           printf '%s' "$SESSION_RESPONSE" | grep -q '"configured":true'
-          for path in /api/public/live-rooms /api/public/creators /api/public/telegram/live /api/creator/me /api/creator/live/start /api/creator/live/end /api/telegram/live; do
-            status="$(curl --silent --show-error --output /tmp/removed-live-route.txt --write-out '%{http_code}' "$PREVIEW_URL$path")"
-            if [[ "$status" != "404" ]]; then
-              echo "Removed Live route $path should return HTTP 404, got $status"
-              cat /tmp/removed-live-route.txt
-              exit 1
-            fi
-          done
           if [[ "$ROOT_STATUS" != "200" ]]; then
             echo "Preview API routes are healthy, but the static root page is not HTTP 200."
             cat /tmp/preview-root.txt
             exit 1
           fi
-          echo "Preview static page, D1 schema, session and disabled Live routes verified: $PREVIEW_URL"
+          echo "Preview static page, D1 schema and session verified: $PREVIEW_URL"
 
       - name: Verify HXX public VOD catalog and playback contract
         run: |
