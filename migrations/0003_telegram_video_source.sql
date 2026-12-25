@@ -46,6 +46,18 @@ CREATE INDEX IF NOT EXISTS idx_telegram_media_public ON telegram_media_items(mod
 CREATE INDEX IF NOT EXISTS idx_telegram_media_source ON telegram_media_items(source_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_telegram_media_message_date ON telegram_media_items(message_date DESC);
 
+CREATE TABLE IF NOT EXISTS telegram_outputs (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  output_type TEXT NOT NULL CHECK(output_type IN ('external_hls','external_api')),
+  target_ref TEXT,
+  status TEXT NOT NULL DEFAULT 'disabled' CHECK(status IN ('disabled','configured','active','error')),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_telegram_outputs_enabled ON telegram_outputs(enabled,status);
+
 CREATE TABLE IF NOT EXISTS telegram_ingest_events (
   event_id TEXT PRIMARY KEY,
   source_id TEXT NOT NULL REFERENCES telegram_sources(id),
