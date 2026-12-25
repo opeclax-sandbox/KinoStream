@@ -40,3 +40,10 @@ The import button remains available for an idempotent re-import from the admin p
 ## Isolation
 
 Feature branch: `feat/telegram-history-import-preview-v2`. Base: `fix/vod-only-catalog-integrity-preview`. No changes to `main` and no Production deployment. The Preview D1 migration and metadata import affect only `kinostream-preview-db`.
+
+## Preview-only restoration status
+
+- The isolated Preview database is `kinostream-preview-db`; `main` and Production remain unchanged.
+- The VOD-only migration set retains member authentication and admin review audit tables, but excludes creator/live-room/live-event and Telegram live-session migrations.
+- Historical Telegram references remain private and pending: 1,020 video posts and 547 photo-post references. No playback URLs or cover assets are synthesized.
+- The active deployment is gated on Preview build, Worker tests, and VOD playback verification.
