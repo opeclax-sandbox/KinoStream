@@ -148,6 +148,62 @@ jobs:
           fi
           echo "Preview static page, D1 schema, session and disabled Live routes verified: $PREVIEW_URL"
 
+      - name: Import Telegram history into isolated Preview D1
+        env:
+          PREVIEW_URL: ${{ env.PREVIEW_URL }}
+          ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import glob, json, os, pathlib, urllib.request
+
+          root = os.environ['PREVIEW_URL'].rstrip('/')
+          origin = root
+          def request(path, payload=None, cookie=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              headers = {'Origin': origin, 'Accept': 'application/json'}
+              if data is not None:
+                  headers['Content-Type'] = 'application/json'
+              if cookie:
+                  headers['Cookie'] = cookie
+              req = urllib.request.Request(root + path, data=data, headers=headers, method='GET' if data is None else 'POST')
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  return json.loads(response.read().decode()), response.headers
+
+          login, headers = request('/api/session/login', {'password': os.environ['ADMIN_PASSWORD']})
+          set_cookie = headers.get('Set-Cookie')
+          if not set_cookie:
+              raise SystemExit('Preview admin login did not return a session cookie')
+          cookie = set_cookie.split(';', 1)[0]
+
+          def load(prefix):
+              rows = []
+              for path in sorted(glob.glob('public/telegram-import/' + prefix + '-*.json')):
+                  rows.extend(json.loads(pathlib.Path(path).read_text()))
+              return rows
+
+          videos = load('hcclip-videos')
+          photos = load('hcclip-photos')
+          if len(videos) != 1020 or len(photos) != 547:
+              raise SystemExit(f'Manifest totals mismatch: videos={len(videos)} photos={len(photos)}')
+
+          video_done = photo_done = rejected = 0
+          for offset in range(0, len(videos), 50):
+              result, _ = request('/api/telegram/history/import', {'channel': 'hcclip', 'items': videos[offset:offset+50]}, cookie)
+              video_done += int(result.get('processedVideos', 0))
+              rejected += int(result.get('rejected', 0))
+          for offset in range(0, len(photos), 50):
+              result, _ = request('/api/telegram/history/import', {'channel': 'hcclip', 'photos': photos[offset:offset+50]}, cookie)
+              photo_done += int(result.get('processedPhotos', 0))
+              rejected += int(result.get('rejected', 0))
+
+          media, _ = request('/api/telegram/media', cookie=cookie)
+          assets, _ = request('/api/telegram/history/assets', cookie=cookie)
+          video_rows = sum(1 for row in media.get('items', []) if row.get('source_label') == '@hcclip')
+          photo_rows = sum(1 for row in assets.get('items', []) if row.get('source_label') == '@hcclip')
+          if rejected or video_done != 1020 or photo_done != 547 or video_rows < 1020 or photo_rows < 547:
+              raise SystemExit(f'Preview import verification failed: processed={video_done}/{photo_done}, rejected={rejected}, stored={video_rows}/{photo_rows}')
+          print(f'Preview Telegram import verified: {video_rows} pending video records and {photo_rows} unassigned photo references')
+          PY
       - name: Verify upstream catalog and playback API
         env:
           AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
