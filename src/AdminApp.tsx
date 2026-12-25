@@ -1395,6 +1395,9 @@ export default function AdminApp() {
                           <button type="button"
                             data-testid="confirm-video-approval"
                             aria-label={'Phê duyệt video ' + src.title}
+                            onPointerUp={(event) => {
+                              if (event.pointerType === 'touch') void handleConfirmApproval(src);
+                            }}
                             onClick={() => void handleConfirmApproval(src)}
                             disabled={approvalBusyId === src.id}
                             className="relative z-10 flex min-h-[64px] w-full touch-manipulation select-none items-center justify-center border-2 border-emerald-300 bg-emerald-500 px-3 text-base font-bold text-black active:bg-emerald-400 disabled:cursor-wait disabled:opacity-60">
