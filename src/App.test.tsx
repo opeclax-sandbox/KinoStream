@@ -26,6 +26,7 @@ test('storefront renders a VOD-only mobile shell without sample media or Live UI
   assert.match(html, /Trang chủ/);
   assert.match(html, /Video/);
   assert.match(html, /video-feed/);
+  assert.doesNotMatch(html, /Quản trị|admin\.html/);
   assert.doesNotMatch(html, /Trực tiếp|Live|livestream|M3U|Creator đang phát|Telegram Live/);
   assert.doesNotMatch(html, /Đêm Mưa Phố Đèn Lồng|Hải Trình Vịnh Băng Bắc Âu|Phiên Thu Âm Băng Từ Mộc/);
 });
