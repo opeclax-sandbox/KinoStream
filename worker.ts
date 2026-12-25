@@ -326,7 +326,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
     const payload=await upstream.json() as Record<string,unknown>;
     const primary=isSafePlaybackUrl(payload.stream_url)?payload.stream_url.trim():null;
     const sources=normalizeWorkerPlaybackSources(payload.sources);
-    if(!primary&&sources.length===0)return json({error:"playback_unavailable"},502);
+    if(!primary&&sources.length===0)return json({error:"playback_source_missing",message:"No valid HTTPS playback URL was returned by the upstream provider."},502);
     if(primary)payload.stream_url=primary;
     else delete payload.stream_url;
     if(Array.isArray(payload.sources))payload.sources=sources;
