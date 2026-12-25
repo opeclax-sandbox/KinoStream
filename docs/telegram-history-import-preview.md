@@ -34,3 +34,5 @@ Import never approves rights or moderation, never creates playback URLs, and nev
 ## Isolation
 
 Feature branch: `feat/telegram-history-import-preview-v2`. Base: `fix/vod-only-catalog-integrity-preview`. No changes to `main`, no Production deployment, and no remote D1 migration until Preview validation passes.
+
+The Preview deploy workflow runs the same authenticated, idempotent manifest import after API health checks. It imports metadata only and leaves every video pending.
