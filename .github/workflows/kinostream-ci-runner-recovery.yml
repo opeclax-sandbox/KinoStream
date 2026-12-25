@@ -20,7 +20,7 @@ concurrency:
 jobs:
   verify:
     name: Typecheck, tests and production build (no deploy)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
