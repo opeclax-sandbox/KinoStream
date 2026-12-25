@@ -163,12 +163,15 @@ test('parseAdminCandidateImport parses safe JSON candidates and blocks unsafe en
   });
 
   const parsed = parseAdminCandidateImport(jsonPayload, 'partner.json');
-  assert.equal(parsed.records.length, 2);
+  assert.equal(parsed.records.length, 3);
   assert.equal(parsed.records[0].status, 'pending');
   assert.equal(parsed.records[1].streamUrl, 'https://example.com/pending-hidden.m3u8');
   assert.equal(parsed.records[1].status, 'pending');
+  assert.equal(parsed.records[2].title, 'Thiếu URL');
+  assert.equal(parsed.records[2].streamUrl, '');
+  assert.equal(parsed.records[2].status, 'pending');
   assert.equal(parsed.blockedCount, 1);
-  assert.equal(parsed.invalidCount, 1);
+  assert.equal(parsed.invalidCount, 0);
 });
 
 test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pending', () => {
