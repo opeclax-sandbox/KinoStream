@@ -61,28 +61,27 @@ test('admin approval uses a tappable in-app dialog and confirms one VOD record',
 });
 
 
-test('admin approval dialog opens even when a VOD source is missing a playback URL', async ({page}) => {
+test('admin approval remains actionable without media metadata; public publication stays gated', async ({page}) => {
+  let status = 'pending_review';
   const writes: string[] = [];
   await page.route('**/api/session', route => route.fulfill({json: {authenticated: false, configured: true}}));
   await page.route('**/api/session/login', route => route.fulfill({json: {authenticated: true}}));
   await page.route('**/api/admin/video-sources/audit', route => route.fulfill({json: {items: []}}));
-  await page.route('**/api/admin/poster**', route => route.fulfill({status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0l8AAAAASUVORK5CYII=', 'base64')}));
   await page.route('**/api/admin/video-sources?**', route => route.fulfill({
-    json: {
-      total: 1,
-      items: [{
-        id: 'approval-ui-missing-stream',
-        title: 'Preview VOD missing stream test',
-        provider: 'kinostream',
-        status: 'pending_review',
-        stream_url: '',
-        thumbnail_url: 'https://images.example.test/poster.jpg',
-        metadata: {},
-      }],
-    },
+    json: {total: 1, items: [{
+      id: 'approval-ui-missing-stream', title: 'Preview VOD missing stream test',
+      provider: 'kinostream', status, stream_url: '', thumbnail_url: '', metadata: {},
+    }]},
   }));
   await page.route('**/api/admin/video-sources/approval-ui-missing-stream**', async route => {
-    writes.push(route.request().method() + ' ' + new URL(route.request().url()).pathname);
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    writes.push(method + ' ' + url.pathname);
+    if (method === 'PATCH' && url.pathname.endsWith('/rights')) return route.fulfill({json: {ok: true}});
+    if (method === 'PATCH' && url.pathname.endsWith('/review')) {
+      status = 'approved';
+      return route.fulfill({json: {ok: true, status: 'approved'}});
+    }
     return route.fulfill({status: 400, json: {error: 'unexpected_write'}});
   });
 
@@ -90,13 +89,15 @@ test('admin approval dialog opens even when a VOD source is missing a playback U
   await page.locator('#hgxxx-admin-password').fill('preview-test-password');
   await page.getByRole('button', {name: 'Đăng nhập'}).click();
   await expect(page.getByText('Preview VOD missing stream test')).toBeVisible();
-
   await page.getByRole('button', {name: /Mở xác nhận phê duyệt Preview VOD missing stream test/}).click();
   const dialog = page.getByRole('dialog', {name: 'Xác nhận phê duyệt video'});
   await expect(dialog).toBeVisible();
+  const checks = dialog.getByRole('checkbox');
+  for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
   const confirm = dialog.getByRole('button', {name: 'XÁC NHẬN PHÊ DUYỆT VIDEO'});
   await expect(confirm).toBeEnabled();
   await confirm.click();
-  await expect(dialog.getByRole('alert')).toContainText('chưa có nguồn VOD HTTPS hợp lệ');
-  expect(writes).toHaveLength(0);
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-missing-stream/rights');
+  expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-missing-stream/review');
 });
