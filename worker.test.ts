@@ -628,8 +628,8 @@ test('public catalog forwards bounded page offsets without duplicating videos', 
   const env = fixtures(t);
   const pages = [
     Array.from({length: 200}, (_, index) => ({id: 'video-' + index, title: 'Video ' + index, status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/video-' + index + '.jpg'})),
-    Array.from({length: 200}, (_, index) => ({id: 'video-' + (200 + index), title: 'Video ' + (200 + index), status: 'approved', thumbnail_url: 'https://img.example.test/video-' + (200 + index) + '.jpg'})),
-    Array.from({length: 160}, (_, index) => ({id: 'video-' + (400 + index), title: 'Video ' + (400 + index), status: 'approved', thumbnail_url: 'https://img.example.test/video-' + (400 + index) + '.jpg'})),
+    Array.from({length: 200}, (_, index) => ({id: 'video-' + (200 + index), title: 'Video ' + (200 + index), status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/video-' + (200 + index) + '.jpg'})),
+    Array.from({length: 160}, (_, index) => ({id: 'video-' + (400 + index), title: 'Video ' + (400 + index), status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/video-' + (400 + index) + '.jpg'})),
   ];
   const offsets: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
