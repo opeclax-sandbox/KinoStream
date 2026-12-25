@@ -80,7 +80,7 @@ test('admin approval uses the inline manual panel and persists rights before rev
 });
 
 
-test('manual approval keeps a metadata-incomplete record pending and shows the backend reason', async ({page}) => {
+test('manual approval publishes metadata-only VOD cards without inventing playback or poster URLs', async ({page}) => {
   let status = 'pending_review';
   const writes: string[] = [];
   await page.route('**/api/session', route => route.fulfill({json: {authenticated: false, configured: true}}));
@@ -88,17 +88,18 @@ test('manual approval keeps a metadata-incomplete record pending and shows the b
   await page.route('**/api/admin/video-sources/audit', route => route.fulfill({json: {items: []}}));
   await page.route('**/api/admin/video-sources?**', route => route.fulfill({
     json: {total: 1, items: [{
-      id: 'approval-ui-missing-stream', title: 'Preview VOD missing stream test',
+      id: 'approval-ui-metadata-only', title: 'Preview VOD metadata-only test',
       provider: 'kinostream', status, stream_url: '', thumbnail_url: '', metadata: {},
     }]},
   }));
-  await page.route('**/api/admin/video-sources/approval-ui-missing-stream**', async route => {
+  await page.route('**/api/admin/video-sources/approval-ui-metadata-only**', async route => {
     const url = new URL(route.request().url());
     const method = route.request().method();
     writes.push(method + ' ' + url.pathname);
     if (method === 'PATCH' && url.pathname.endsWith('/rights')) return route.fulfill({json: {ok: true}});
     if (method === 'PATCH' && url.pathname.endsWith('/review')) {
-      return route.fulfill({status: 423, json: {error: 'rights_or_safety_evidence_incomplete', message: 'Thiếu nguồn VOD hoặc ảnh bìa hợp lệ.'}});
+      status = 'approved';
+      return route.fulfill({json: {ok: true, status: 'approved'}});
     }
     return route.fulfill({status: 400, json: {error: 'unexpected_write'}});
   });
@@ -106,17 +107,21 @@ test('manual approval keeps a metadata-incomplete record pending and shows the b
   await page.goto('/admin.html');
   await page.locator('#hgxxx-admin-password').fill('preview-test-password');
   await page.getByRole('button', {name: 'Đăng nhập'}).click();
-  await expect(page.getByText('Preview VOD missing stream test')).toBeVisible();
-  const reviewPanel = page.getByRole('region', {name: 'Duyệt thủ công Preview VOD missing stream test'});
+  await expect(page.getByText('Preview VOD metadata-only test')).toBeVisible();
+  const reviewPanel = page.getByRole('region', {name: 'Duyệt thủ công Preview VOD metadata-only test'});
   await expect(reviewPanel).toBeVisible();
   const checks = reviewPanel.getByRole('checkbox');
+  await expect(checks).toHaveCount(4);
   for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
   const confirm = reviewPanel.getByRole('button', {name: 'PHÊ DUYỆT VIDEO'});
   await expect(confirm).toBeEnabled();
   await confirm.tap();
-  await expect(reviewPanel).toBeVisible();
-  await expect(reviewPanel.getByRole('alert')).toContainText('Video chưa có nguồn VOD HTTPS hợp lệ.');
-  // A record without a VOD URL must be rejected by the client guard before
-  // any rights or approval mutation reaches the backend.
-  expect(writes.filter((entry) => entry.endsWith('/rights') || entry.endsWith('/review'))).toEqual([]);
+
+  await expect(reviewPanel).toHaveCount(0);
+  await expect(page.getByText('Đã duyệt', {exact: true}).first()).toBeVisible();
+  expect(writes.filter((entry) => entry.endsWith('/rights') || entry.endsWith('/review'))).toEqual([
+    'PATCH /api/admin/video-sources/approval-ui-metadata-only/rights',
+    'PATCH /api/admin/video-sources/approval-ui-metadata-only/review',
+  ]);
+  expect(writes.some((entry) => entry.includes('/approval-ui-metadata-only') && !entry.endsWith('/rights') && !entry.endsWith('/review'))).toBe(false);
 });
