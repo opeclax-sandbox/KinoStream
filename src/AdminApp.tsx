@@ -118,7 +118,7 @@ export default function AdminApp() {
                   const image = new Image();
                   image.onload = () => resolve(true);
                   image.onerror = () => resolve(false);
-                  image.src = candidate;
+                  image.src = adminPosterSrc(candidate);
                 });
                 if (imageLoaded) {
                   if (candidate !== record.storedThumbnailUrl) payload.thumbnail_url = candidate;
@@ -744,7 +744,16 @@ export default function AdminApp() {
     });
   };
 
-  const posterFor = (record: AdminSourceRecord) => posterUrls[record.id] ?? record.posterCandidates?.[posterCandidateIndex[record.id] ?? 0] ?? record.thumbnailUrl ?? '';
+  const posterCandidatesFor = (record: AdminSourceRecord) => Array.from(new Set([
+    (posterUrls[record.id] ?? '').trim(),
+    ...(record.posterCandidates || []),
+    record.thumbnailUrl || '',
+  ].filter((url) => /^https:\/\//i.test(url))));
+  const posterFor = (record: AdminSourceRecord) => {
+    const candidates = posterCandidatesFor(record);
+    return candidates[posterCandidateIndex[record.id] ?? 0] || '';
+  };
+  const adminPosterSrc = (url: string) => '/api/admin/poster?url=' + encodeURIComponent(url);
 
   const handlePlaySource = (record: AdminSourceRecord) => {
     const previewUrl = record.streamUrl.trim();
@@ -1211,13 +1220,13 @@ export default function AdminApp() {
                       >
                         {posterFor(src) && !posterImageErrors[src.id] ? (
                           <img
-                            src={posterFor(src)}
+                            src={adminPosterSrc(posterFor(src))}
                             alt={'Ảnh bìa ' + src.title}
                             loading="lazy"
                             onError={() => {
-                              const candidates = src.posterCandidates || [];
+                              const candidates = posterCandidatesFor(src);
                               const index = posterCandidateIndex[src.id] ?? 0;
-                              if (!posterUrls[src.id] && index + 1 < candidates.length) setPosterCandidateIndex((current) => ({...current, [src.id]: index + 1}));
+                              if (index + 1 < candidates.length) setPosterCandidateIndex((current) => ({...current, [src.id]: index + 1}));
                               else setPosterImageErrors((current) => ({...current, [src.id]: true}));
                             }}
                             onLoad={() => setPosterImageErrors((current) => ({...current, [src.id]: false}))}
@@ -1263,7 +1272,7 @@ export default function AdminApp() {
                           id={'poster-url-' + src.id}
                           type="url"
                           value={posterUrls[src.id] ?? src.thumbnailUrl ?? ''}
-                          onChange={(event) => { setPosterImageErrors((current) => ({...current, [src.id]: false})); setPosterUrls((current) => ({...current, [src.id]: event.target.value})); }}
+                          onChange={(event) => { setPosterImageErrors((current) => ({...current, [src.id]: false})); setPosterCandidateIndex((current) => ({...current, [src.id]: 0})); setPosterUrls((current) => ({...current, [src.id]: event.target.value})); }}
                           placeholder="https://cdn.example.com/poster.jpg"
                           className="min-h-[40px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[11px] text-white placeholder:text-zinc-500"
                         />
@@ -1348,9 +1357,10 @@ export default function AdminApp() {
                       <button type="button" onClick={() => handlePlaySource(record)} disabled={!record.streamUrl}
                         className="group relative block aspect-[3/4] w-full overflow-hidden border border-white/[0.12] bg-black text-left disabled:cursor-not-allowed">
                         {poster && !posterImageErrors[record.id] ? (
-                          <img src={poster} alt={'Ảnh bìa ' + record.title} loading="lazy"
+                          <img src={adminPosterSrc(poster)} alt={'Ảnh bìa ' + record.title} loading="lazy"
                             onError={() => {
-                              if (!posterUrls[record.id] && index + 1 < candidates.length) setPosterCandidateIndex((current) => ({...current, [record.id]: index + 1}));
+                              const allCandidates = posterCandidatesFor(record);
+                              if (index + 1 < allCandidates.length) setPosterCandidateIndex((current) => ({...current, [record.id]: index + 1}));
                               else setPosterImageErrors((current) => ({...current, [record.id]: true}));
                             }}
                             onLoad={() => setPosterImageErrors((current) => ({...current, [record.id]: false}))}
