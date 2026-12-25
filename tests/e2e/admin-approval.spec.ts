@@ -7,6 +7,7 @@ test('admin approval uses a tappable in-app dialog and confirms one VOD record',
   await page.route('**/api/session', route => route.fulfill({json: {authenticated: false, configured: true}}));
   await page.route('**/api/session/login', route => route.fulfill({json: {authenticated: true}}));
   await page.route('**/api/admin/video-sources/audit', route => route.fulfill({json: {items: []}}));
+  await page.route('**/api/admin/poster**', route => route.fulfill({status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0l8AAAAASUVORK5CYII=', 'base64')}));
   await page.route('**/api/admin/video-sources?**', route => route.fulfill({
     json: {
       total: 1,
