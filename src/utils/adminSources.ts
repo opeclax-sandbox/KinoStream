@@ -232,7 +232,7 @@ export function parseAdminCandidateImport(
   invalidCount: number;
 } {
   const lowerName = fileName.toLowerCase();
-  if (/\\.(csv|xlsx?|xlsm)$/i.test(lowerName)) {
+  if (/\.(csv|xlsx?|xlsm)$/i.test(lowerName)) {
     throw new Error('Tệp CSV/Excel không phải danh mục VOD đã chuẩn hóa. Không tự chuyển URL trong bảng thành nguồn phát; hãy rà soát quyền phân phối, độ tuổi, sự đồng ý và URL media trực tiếp trước khi tạo tệp JSON/M3U.');
   }
   if (lowerName.endsWith('.txt') && !rawText.trim().startsWith('#EXTM3U')) {
