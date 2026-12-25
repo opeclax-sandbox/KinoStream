@@ -740,7 +740,8 @@ export default function AdminApp() {
               }),
             });
             approved += 1;
-          } catch (error) {
+          }
+        } catch (error) {
             failedIds.push(record.id);
             failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
           } finally {
