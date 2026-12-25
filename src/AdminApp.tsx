@@ -611,6 +611,17 @@ export default function AdminApp() {
   };
 
   const handleApprove = (record: AdminSourceRecord) => {
+    // Always open the confirmation sheet. Data validation belongs to the
+    // confirmation action, not the card tap; otherwise the card looks dead.
+    setApprovalFeedback((current) => ({...current, [record.id]: ''}));
+    setApprovalAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
+    setApprovalTarget(record);
+    setNotice(null);
+  };
+
+  const handleConfirmApproval = async () => {
+    const record = approvalTarget;
+    if (!record || approvalBusy) return;
     const posterUrl = posterFor(record).trim();
     const streamUrl = (record.streamUrl || '').trim();
     if (posterImageErrors[record.id] || !/^https:\/\//i.test(posterUrl)) {
@@ -625,20 +636,10 @@ export default function AdminApp() {
       setNotice({type: 'error', message});
       return;
     }
-    setApprovalFeedback((current) => ({...current, [record.id]: 'Đã mở bước xác nhận. Chọn đủ 4 ô trong cửa sổ xác nhận bên dưới.'}));
-    setApprovalAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
-    setApprovalTarget(record);
-    setNotice(null);
-  };
-
-  const handleConfirmApproval = async () => {
-    const record = approvalTarget;
-    if (!record || approvalBusy) return;
     if (!Object.values(approvalAttestation).every(Boolean)) {
       setNotice({type: 'error', message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.'});
       return;
     }
-    const posterUrl = posterFor(record).trim();
     setApprovalBusy(true);
     try {
       if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
@@ -1460,6 +1461,9 @@ export default function AdminApp() {
               <button type="button" disabled={approvalBusy} onClick={() => setApprovalTarget(null)} aria-label="Đóng xác nhận" className="min-h-[44px] min-w-[44px] border border-white/20 text-white disabled:opacity-40"><X className="mx-auto h-5 w-5" /></button>
             </div>
             <p className="text-xs leading-5 text-zinc-300">Chỉ đánh dấu khi đã trực tiếp kiểm tra và có căn cứ cho chính video này. Không xác nhận thay cho video chưa kiểm tra.</p>
+            {approvalFeedback[approvalTarget.id] && (
+              <p role="alert" aria-live="assertive" className="border border-amber-400/50 bg-amber-400/10 px-3 py-2 text-xs leading-5 text-amber-100">{approvalFeedback[approvalTarget.id]}</p>
+            )}
             {([
               ['distribution_rights', 'Tôi đã xác minh quyền phân phối hợp lệ'],
               ['adult_age', 'Tôi đã xác minh tất cả người xuất hiện đều là người trưởng thành'],
