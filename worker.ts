@@ -29,6 +29,7 @@ type WorkerEnv = Env & {
   TELEGRAM_INGEST_WEBHOOK_SECRET?: string;
   STREAM_ACCOUNT_ID?: string;
   STREAM_API_TOKEN?: string;
+  HXX_VIDEO_API_BASE?: string;
 };
 type UserRow = {id:string; email_normalized:string; display_name:string|null; role:string; account_status:string};
 const encoder = new TextEncoder();
@@ -274,29 +275,55 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
   const isCatalog=path==="/api/video-catalog";
   const playbackMatch=new RegExp("^/api/video-sources/([^/]+)/playback$").exec(path);
   if(!isCatalog&&!playbackMatch)return json({error:"not_found"},404);
-  try{if(!env.AI_BOT_API_BASE||new URL(env.AI_BOT_API_BASE).protocol!=="https:")return json({error:"catalog_upstream_not_configured"},503);}catch{return json({error:"catalog_upstream_not_configured"},503);}
+
+  // Prefer the HXX API when configured. It owns rights, publication, age,
+  // consent and safe-source verification; the legacy AI Bot API is fallback only.
+  const hxxBase=typeof env.HXX_VIDEO_API_BASE==="string"?env.HXX_VIDEO_API_BASE.trim():"";
+  const useHxx=Boolean(hxxBase);
+  const apiBase=useHxx?hxxBase:env.AI_BOT_API_BASE;
+  try{if(!apiBase||new URL(apiBase).protocol!=="https:")return json({error:"catalog_upstream_not_configured"},503);}catch{return json({error:"catalog_upstream_not_configured"},503);}
   const headers:Record<string,string>={accept:"application/json","user-agent":"KinoStream-Worker/1.0"};
   try{
     if(isCatalog){
       const params=new URL(request.url).searchParams;
-      const requestedLimit=Number(params.get("limit")||200);
-      const limit=Number.isFinite(requestedLimit)?Math.min(200,Math.max(1,Math.floor(requestedLimit))):200;
+      const requestedLimit=Number(params.get("limit")||100);
+      const limit=Number.isFinite(requestedLimit)?Math.min(useHxx?100:200,Math.max(1,Math.floor(requestedLimit))):(useHxx?100:200);
       const requestedOffset=Number(params.get("offset")||0);
       const offset=Number.isFinite(requestedOffset)?Math.max(0,Math.floor(requestedOffset)):0;
-      const upstreamUrl=new URL("/api/video-catalog",env.AI_BOT_API_BASE);
-      upstreamUrl.searchParams.set("limit",String(limit));
-      upstreamUrl.searchParams.set("offset",String(offset));
+      const upstreamUrl=useHxx
+        ?new URL("/api/videos",apiBase)
+        :new URL("/api/video-catalog",apiBase);
+      if(useHxx){
+        upstreamUrl.searchParams.set("page",String(Math.floor(offset/limit)+1));
+        upstreamUrl.searchParams.set("limit",String(limit));
+      }else{
+        upstreamUrl.searchParams.set("limit",String(limit));
+        upstreamUrl.searchParams.set("offset",String(offset));
+      }
       const upstream=await fetch(upstreamUrl,{method:"GET",redirect:"error",headers});
-      if(!upstream.ok){console.error("KinoStream public catalog upstream returned non-OK response",{status:upstream.status});return json({error:"catalog_unavailable"},upstream.status===404?404:502);}
+      if(!upstream.ok){
+        console.error("KinoStream public catalog upstream returned non-OK response",{status:upstream.status,useHxx});
+        return json({error:"catalog_unavailable"},upstream.status===404?404:502);
+      }
       const payload=await upstream.json() as {items?:Array<Record<string,unknown>>;total?:number;has_more?:boolean};
       const raw=Array.isArray(payload.items)?payload.items:[];
-      const items=raw.flatMap((item)=>{
+      const items=raw.flatMap((source)=>{
+        const item=useHxx?{
+          ...source,
+          status:"approved",
+          playback_available:source.playback_available===true,
+          stream_type:source.playback_type,
+          thumbnail_url:source.poster_url,
+          provider:"HXX",
+        }:source;
         if(!isApprovedPublicVod(item))return [];
         const id=typeof item.id==="string"?item.id:"";
         const title=typeof item.title==="string"?item.title.trim():"";
         if(!id||!title)return [];
         const thumbnail=typeof item.thumbnail_url==="string"&&isSafePlaybackUrl(item.thumbnail_url)
           ?item.thumbnail_url.trim():null;
+        // The current player supports MP4 and HLS, not embedded iframe players.
+        if(useHxx&&!["mp4","hls"].includes(String(item.stream_type||"").toLowerCase()))return [];
         return [{
           id,title,
           description:typeof item.description==="string"?item.description:"",
@@ -308,24 +335,49 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
           created_at:typeof item.created_at==="string"?item.created_at:null,
         }];
       });
-      return json({
-        items,total:Number(payload.total||items.length),limit,offset,
-        has_more:payload.has_more===true,
-      },200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
+      const hasMore=payload.has_more===true;
+      const total=Number.isFinite(Number(payload.total))?Number(payload.total):(useHxx?offset+items.length+(hasMore?limit:0):items.length);
+      return json({items,total,limit,offset,has_more:hasMore},200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
     }
 
     let id:string;
     try{id=decodeURIComponent(playbackMatch![1]);}catch{return json({error:"invalid_id"},400);}
     if(!id||id.length>256||id.includes("/")||id.includes("\\")||id==="."||id==="..")return json({error:"invalid_id"},400);
-    const upstreamUrl=new URL("/api/video-sources/"+encodeURIComponent(id)+"/playback",env.AI_BOT_API_BASE);
+
+    const upstreamUrl=useHxx
+      ?new URL("/api/videos/"+encodeURIComponent(id)+"/playback",apiBase)
+      :new URL("/api/video-sources/"+encodeURIComponent(id)+"/playback",apiBase);
     const upstream=await fetch(upstreamUrl,{method:"GET",redirect:"error",headers});
     if(!upstream.ok){
       const status=[403,404,423].includes(upstream.status)?upstream.status:502;
-      const error=upstream.status===423||upstream.status===403?"playback_not_authorized":"playback_unavailable";
-      console.error("KinoStream upstream playback request was rejected",{status:upstream.status});
-      return json({error},status);
+      const error=upstream.status===403||upstream.status===423?"playback_not_authorized":"playback_unavailable";
+      let reason:string|undefined;
+      try{const body=await upstream.json() as {reason?:unknown};if(typeof body.reason==="string")reason=body.reason;}catch{/* non-JSON error */}
+      console.error("KinoStream upstream playback request was rejected",{status:upstream.status,useHxx,reason});
+      return json({error,...(reason?{reason}:{})},status);
     }
+
     const payload=await upstream.json() as Record<string,unknown>;
+    if(useHxx){
+      const player=payload.player&&typeof payload.player==="object"&&!Array.isArray(payload.player)
+        ?payload.player as Record<string,unknown>:null;
+      const kind=typeof player?.kind==="string"?player.kind.toLowerCase():"";
+      const playerUrl=player?.url;
+      if(!player||!["mp4","hls"].includes(kind)||!isSafePlaybackUrl(playerUrl)){
+        return json({error:"playback_source_missing",reason:"unsupported_or_invalid_hxx_player"},502);
+      }
+      const url=playerUrl.trim();
+      const lowerPath=new URL(url).pathname.toLowerCase();
+      if((kind==="hls"&&!lowerPath.endsWith(".m3u8"))||(kind==="mp4"&&!lowerPath.endsWith(".mp4"))){
+        return json({error:"playback_source_missing",reason:"hxx_player_format_mismatch"},502);
+      }
+      return json({
+        video_id:id,
+        stream_url:url,
+        sources:[{url,type:kind==="hls"?"application/vnd.apple.mpegurl":"video/mp4",label:kind.toUpperCase()}],
+      },200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
+    }
+
     const primary=isSafePlaybackUrl(payload.stream_url)?payload.stream_url.trim():null;
     const sources=normalizeWorkerPlaybackSources(payload.sources);
     if(!primary&&sources.length===0)return json({error:"playback_source_missing",message:"No valid HTTPS playback URL was returned by the upstream provider."},502);
@@ -336,7 +388,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
   }catch(error){
     const errorName=error instanceof Error?error.name:"UnknownError";
     const errorMessage=(error instanceof Error?error.message:"Unknown error").replace(new RegExp("https?://[^ ]+","g"),"<upstream-url>").split(String.fromCharCode(10)).join(" ").split(String.fromCharCode(13)).join(" ").slice(0,160);
-    console.error("KinoStream upstream API request failed",{errorName,errorMessage,path});
+    console.error("KinoStream upstream API request failed",{errorName,errorMessage,path,useHxx});
     return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},502);
   }
 }
