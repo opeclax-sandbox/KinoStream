@@ -5,13 +5,13 @@ import {SpeedInsights} from '@vercel/speed-insights/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
-  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterUrl,
   createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
 
 type FilterTab = 'all' | AdminSourceStatus;
+type AdminPage = 'overview' | 'review' | 'posters';
 type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
@@ -76,7 +76,6 @@ export default function AdminApp() {
     const mappedSources = sourceItems.map((item: any): AdminSourceRecord => {
       const safeMetadata = normalizeAdminMetadata(item.metadata, item.metadata_json);
       const streamUrl = resolveAdminPlaybackUrl(item, safeMetadata);
-      const thumbnailUrl = resolveAdminPosterUrl(item, safeMetadata);
       const posterCandidates = resolveAdminPosterCandidates(item, safeMetadata);
       const thumbnailUrl = posterCandidates[0] || resolveAdminPosterUrl(item, safeMetadata);
       const value = (key: string) => item[key] ?? safeMetadata?.[key];
@@ -114,7 +113,6 @@ export default function AdminApp() {
         categoryLabel: item.category || 'Chờ phân loại',
         streamUrl,
         thumbnailUrl,
-        autoPosterNeedsSave: !item.thumbnail_url && Boolean(thumbnailUrl),
         posterCandidates,
         publicationBlockers: blockers,
         storedThumbnailUrl: typeof item.thumbnail_url === 'string' ? item.thumbnail_url : '',
@@ -152,6 +150,7 @@ export default function AdminApp() {
                 image.src = record.thumbnailUrl as string;
               });
               if (imageLoaded) payload.thumbnail_url = record.thumbnailUrl;
+            }
             if (record.autoPosterNeedsSave && record.posterCandidates?.length) {
               for (const candidate of record.posterCandidates) {
                 const imageLoaded = await new Promise<boolean>((resolve) => {
@@ -290,8 +289,6 @@ export default function AdminApp() {
   const [bulkAttestation, setBulkAttestation] = useState<ManualAttestation>({
     distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
   });
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
   const [approvalTarget, setApprovalTarget] = useState<AdminSourceRecord | null>(null);
   const [approvalAttestation, setApprovalAttestation] = useState<ManualAttestation>({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
   const [approvalBusy, setApprovalBusy] = useState(false);
@@ -476,16 +473,6 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
       return;
     }
-    }
-    const directPoster = directPosterUrl.trim();
-    if (directPoster && !/^https:\/\//i.test(directPoster)) {
-      setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật.'});
-      return;
-    }
-    if (targetStatus === 'approved' && !directPoster) {
-      setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
-      return;
-    }
     const manualAttestation: ManualAttestation | null = targetStatus === 'approved' ? {
       distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
     } : null;
@@ -633,52 +620,6 @@ export default function AdminApp() {
     }
   };
 
-  const handleApprove = async (record: AdminSourceRecord) => {
-    const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
-    if (posterImageErrors[record.id] || !/^https:\/\//i.test(posterUrl)) {
-      setNotice({type: 'error', message: 'Ảnh bìa chưa tải được hoặc chưa có URL HTTPS hợp lệ. Hãy nhập và lưu một ảnh bìa thật khác trước khi duyệt.'});
-      return;
-    }
-    const confirmed = window.confirm(
-      'Bạn xác nhận đã trực tiếp kiểm tra video "' + record.title + '": ảnh bìa thật, quyền phân phối hợp lệ, người xuất hiện đều là người trưởng thành, có sự đồng ý phù hợp và nội dung an toàn. Hệ thống sẽ ghi người duyệt, thời gian và quyết định vào nhật ký quản trị. Tiếp tục?'
-    );
-    if (!confirmed) return;
-    try {
-      if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
-        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-          method: 'PATCH',
-          body: JSON.stringify({
-            thumbnail_url: posterUrl,
-            ...(record.streamUrl ? {stream_url: record.streamUrl} : {}),
-            reason: 'Admin saved automatically resolved VOD playback and poster URLs before approval.',
-          }),
-        });
-      }
-      return;
-    }
-    const posterUrl = posterFor(record).trim();
-    if (!/^https:\/\//i.test(posterUrl)) {
-      setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật, không dùng ảnh giả hoặc placeholder.'});
-      return;
-    }
-    setPosterSavingId(record.id);
-    try {
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-        method: 'PATCH',
-        body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster.'}),
-      });
-      await reloadSources();
-      if (signal.aborted) return;
-      setPosterUrls((current) => ({...current, [record.id]: posterUrl}));
-      setNotice({type: 'success', message: 'Đã lưu ảnh bìa thật cho ' + record.title + ' và ghi nhật ký quản trị.'});
-    } catch (error) {
-      if (signal.aborted) return;
-      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể lưu ảnh bìa.'});
-    } finally {
-      setPosterSavingId(null);
-    }
-  };
-
   const handleApprove = (record: AdminSourceRecord) => {
     // Always open the confirmation sheet. Data validation belongs to the
     // confirmation action, not the card tap; otherwise the card looks dead.
@@ -711,9 +652,6 @@ export default function AdminApp() {
         method: 'PATCH',
         body: JSON.stringify({
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: {
-            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-          },
           manual_attestation: manualAttestation,
         }),
       });
@@ -722,9 +660,6 @@ export default function AdminApp() {
         body: JSON.stringify({
           action: 'approve',
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: {
-            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-          },
           manual_attestation: manualAttestation,
         }),
       });
@@ -733,7 +668,6 @@ export default function AdminApp() {
       setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt thủ công và nhật ký cho ' + record.title + '.'});
       setApprovalTarget(null);
       setApprovalFeedback((current) => ({...current, [record.id]: ''}));
-      setNotice({type: 'success', message: 'Đã duyệt thủ công video ' + record.title + ' và tải lại hàng chờ.'});
     } catch (error) {
       if (signal.aborted) return;
       const message = error instanceof Error ? error.message : 'Không thể ghi nhận duyệt video.';
@@ -777,27 +711,6 @@ export default function AdminApp() {
   const handleApproveAll = async () => {
     const targets = selectedPendingSources;
     if (!targets.length || bulkBusy) return;
-    const checks = bulkEvidence;
-    const ready = targets.filter((record) => {
-      const attestation = checks[record.id];
-      const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
-      const streamUrl = (record.streamUrl || '').trim();
-      const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
-        !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
-      return Boolean(attestation?.distribution_rights && attestation?.adult_age &&
-        attestation?.informed_consent && attestation?.content_safety && isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
-    });
-    const missing = targets.length - ready.length;
-    if (!ready.length) {
-      setNotice({type: 'error', message: 'Chưa có video nào đủ bốn xác nhận và có ảnh bìa HTTPS thật. Các video còn thiếu vẫn giữ nguyên trạng thái chờ duyệt.'});
-      return;
-    }
-    const confirmed = window.confirm(
-      'Ghi nhận xác nhận thủ công cho ' + ready.length + ' video đã đủ bốn điều kiện và ảnh bìa thật. ' +
-      (missing ? missing + ' video chưa đủ xác nhận sẽ tiếp tục ở hàng chờ. ' : '') +
-      'Mỗi quyết định sẽ được lưu vào nhật ký quản trị. Tiếp tục?'
-    );
-    if (!confirmed) return;
 
     if (!Object.values(bulkAttestation).every(Boolean)) {
       setNotice({type: 'error', message: 'Hãy xác nhận đủ bốn điều kiện kiểm duyệt cho toàn bộ video đã chọn.'});
@@ -827,7 +740,6 @@ export default function AdminApp() {
       const batch = ready.slice(offset, offset + concurrency);
       await Promise.all(batch.map(async (record) => {
         try {
-          const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
           const posterUrl = posterFor(record).trim();
           if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
             await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
@@ -1308,6 +1220,8 @@ export default function AdminApp() {
                     <Check className="h-4 w-4" />
                     {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Duyệt thủ công hàng loạt'}
                   </button>
+                </div>
+              )}
               <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Xác nhận một lần cho toàn bộ danh sách đã chọn; video thiếu nguồn VOD HTTPS hoặc ảnh bìa hợp lệ sẽ không được duyệt.</p>
               {selectedPendingSources.length > 0 && (
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
@@ -1646,3 +1560,4 @@ export default function AdminApp() {
     </div>
   );
 }
+

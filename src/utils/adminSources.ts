@@ -11,8 +11,6 @@ export interface AdminSourceRecord {
   categoryLabel: string;
   streamUrl: string;
   thumbnailUrl?: string;
-  autoPosterNeedsSave?: boolean;
-  autoPlaybackNeedsSave?: boolean;
   posterCandidates?: string[];
   storedThumbnailUrl?: string;
   autoPosterNeedsSave?: boolean;
