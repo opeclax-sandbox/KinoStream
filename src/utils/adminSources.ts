@@ -13,6 +13,8 @@ export interface AdminSourceRecord {
   thumbnailUrl?: string;
   posterCandidates?: string[];
   storedThumbnailUrl?: string;
+  autoPosterNeedsSave?: boolean;
+  autoPlaybackNeedsSave?: boolean;
   publicationBlockers?: string[];
   isLive?: boolean;
   resolution: StreamQuality;
@@ -377,6 +379,56 @@ export function inferStreamTag(streamUrl: string): string {
   if (lower.includes('.mp4')) return 'MP4 Stream';
   if (lower.includes('.webm')) return 'WebM Stream';
   return 'Direct Stream';
+}
+
+
+type ParsedM3uEntry = {
+  id: string;
+  name: string;
+  group: string;
+  groupLabel: string;
+  protocol: string;
+  streamUrl: string;
+};
+
+export function parseM3uPlaylist(rawText: string): ParsedM3uEntry[] {
+  const entries: ParsedM3uEntry[] = [];
+  let pending: {id: string; name: string; group: string} | null = null;
+  const lines = rawText.split(/\\r?\\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (/^#EXTINF:/i.test(line)) {
+      const comma = line.indexOf(',');
+      const attributes = comma >= 0 ? line.slice(0, comma) : line;
+      const displayName = comma >= 0 ? line.slice(comma + 1).trim() : '';
+      const attribute = (name: string) => {
+        const match = new RegExp('(?:^|\\\\s)' + name + '="([^"]*)"', 'i').exec(attributes);
+        return match?.[1]?.trim() || '';
+      };
+      const group = attribute('group-title') || 'M3U';
+      const id = attribute('tvg-id') || attribute('tvg-name') || 'm3u-' + (entries.length + 1);
+      const name = displayName || attribute('tvg-name') || 'Nguồn M3U ' + (entries.length + 1);
+      pending = {id, name, group};
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    if (!pending) continue;
+    if (!/^https?:\\/\\//i.test(line)) {
+      pending = null;
+      continue;
+    }
+    entries.push({
+      id: pending.id,
+      name: pending.name,
+      group: pending.group,
+      groupLabel: pending.group,
+      protocol: inferStreamTag(line),
+      streamUrl: line,
+    });
+    pending = null;
+  }
+  return entries;
 }
 
 export function createDirectStreamSource(input: {

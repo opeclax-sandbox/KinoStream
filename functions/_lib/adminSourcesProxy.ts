@@ -421,7 +421,6 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
         if (requiredChecks.some((key) => supplied[key] !== true)) {
           return json({
             error: 'manual_attestation_required',
-            message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.',
             message: 'Cần xác nhận đã kiểm tra quyền phân phối, độ tuổi người trưởng thành, sự đồng ý và an toàn nội dung cho chính video này.',
           }, 400);
         }
