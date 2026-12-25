@@ -81,6 +81,11 @@ jobs:
       - name: Run storefront and component regression tests
         run: npm run test:ui
 
+      - name: Run admin approval browser regression test
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test tests/e2e/admin-approval.spec.ts --project=mobile-chromium
+
       - name: Build application
         run: npm run build
 
@@ -162,36 +167,137 @@ jobs:
           echo "Upstream approved rows: $(jq '[.items[] | select((.status // .moderation_status // "") == "approved")] | length' /tmp/upstream-admin-catalog.json)"
           echo "Upstream rows with explicit SAFE classification: $(jq '[.items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) as $m | select((.safety_classification // .safety_status // $m.safety_classification // $m.safety_status // "") | ascii_upcase == "SAFE")] | length' /tmp/upstream-admin-catalog.json)"
 
-      - name: Inspect complete upstream admin catalog (counts only)
+      - name: Inspect complete upstream admin catalog (all pages, counts only)
         env:
           AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
           ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
         run: |
           set -euo pipefail
           API_BASE="${AI_BOT_API_BASE%/}"
-          STATUS="$(curl --silent --show-error --output /tmp/admin-source-catalog.json --write-out '%{http_code}' --header "Authorization: Bearer $ADMIN_TOKEN" "$API_BASE/api/admin/video-sources")"
-          echo "Upstream admin source catalog HTTP status: $STATUS"
-          if [[ "$STATUS" != "200" ]]; then echo "Admin source catalog count inspection unavailable."; exit 1; fi
+          mkdir -p /tmp/kinostream-catalog-pages
+          offset=0
+          page=0
+          while (( page < 20 )); do
+            file="/tmp/kinostream-catalog-pages/$page.json"
+            STATUS="$(curl --silent --show-error --output "$file" --write-out '%{http_code}' --header "Authorization: Bearer $ADMIN_TOKEN" "$API_BASE/api/admin/video-sources?limit=500&offset=$offset")"
+            echo "Catalog page $page (offset=$offset) HTTP status: $STATUS"
+            if [[ "$STATUS" != "200" ]]; then echo "Cannot retrieve complete admin catalog."; exit 1; fi
+            count="$(jq '.items | length' "$file")"
+            echo "Catalog page $page rows: $count"
+            (( count > 0 )) || break
+            (( count < 500 )) && break
+            offset=$((offset + count))
+            page=$((page + 1))
+          done
+          jq -s '{items:(map(.items // []) | add | unique_by(.id))}' /tmp/kinostream-catalog-pages/*.json > /tmp/admin-source-catalog-all.json
+          cp /tmp/admin-source-catalog-all.json /tmp/admin-source-catalog.json
+          echo "Complete unique source rows: $(jq '.items | length' /tmp/admin-source-catalog-all.json)"
           jq -c '(.items // []) as $items | {
             raw_item_count: ($items | length),
             status_counts: ($items | group_by(.status // .moderation_status // "missing") | map({status:(.[0].status // .[0].moderation_status // "missing"),count:length})),
             items_with_cover_fields: ([$items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) as $m | select((.thumbnail_url // .thumbnail // .poster_url // .poster // .cover_url // .cover // .image_url // .image // $m.thumbnail_url // $m.thumbnail // $m.poster_url // $m.poster // $m.cover_url // $m.cover // $m.image_url // $m.image) != null)] | length)
-          }' /tmp/admin-source-catalog.json
-          echo "Admin source item keys: $(jq -r '(.items[0] // {} | keys | join(","))' /tmp/admin-source-catalog.json)"
-          echo "Admin source metadata keys (all rows): $(jq -r '[.items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) | keys[]?] | unique | join(",")' /tmp/admin-source-catalog.json)"
-          echo "Cloudflare Stream UID metadata rows: $(jq '[.items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) as $m | select(($m.stream_uid // "") | type == "string" and length > 0)] | length' /tmp/admin-source-catalog.json)"
-          echo "Cloudflare Stream manifest URL rows: $(jq '[.items[] | select((.stream_url // "") | test("^https://videodelivery\\.net/[^/]+/manifest/video\\.m3u8"))] | length' /tmp/admin-source-catalog.json)"
-          echo "Cover URL schemes: $(jq -c '[.items[] | select((.thumbnail_url // "") != "") | (.thumbnail_url | if startswith("https://") then "https" elif startswith("http://") then "http" elif startswith("/") then "relative" else "other" end)] | group_by(.) | map({scheme:.[0],count:length})' /tmp/admin-source-catalog.json)"
-          echo "Cover URL hosts: $(jq -c '[.items[] | (.thumbnail_url // "") | capture("^https?://(?<host>[^/]+)")? | .host // "relative-or-missing"] | group_by(.) | map({host:.[0],count:length})' /tmp/admin-source-catalog.json)"
-          echo "Stream URL host counts: $(jq -c '[.items[] | (.stream_url // "") | capture("^https?://(?<host>[^/]+)")? | .host // "missing"] | group_by(.) | map({host:.[0],count:length})' /tmp/admin-source-catalog.json)"
-          for QUERY in "limit=1000" "page=2" "offset=500" "per_page=1000" "page=2&limit=100"; do
-            STATUS="$(curl --silent --show-error --output /tmp/admin-source-page.json --write-out '%{http_code}' --header "Authorization: Bearer $ADMIN_TOKEN" "$API_BASE/api/admin/video-sources?$QUERY")"
-            if [[ "$STATUS" == "200" ]]; then
-              echo "Admin source query $QUERY returned $(jq '.items | length' /tmp/admin-source-page.json) items."
-            else
-              echo "Admin source query $QUERY returned HTTP $STATUS."
+          }' /tmp/admin-source-catalog-all.json
+          echo "Admin source item keys: $(jq -r '(.items[0] // {} | keys | join(","))' /tmp/admin-source-catalog-all.json)"
+          echo "Admin source metadata keys (all rows): $(jq -r '[.items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) | keys[]?] | unique | join(",")' /tmp/admin-source-catalog-all.json)"
+          echo "Cloudflare Stream UID metadata rows: $(jq '[.items[] | (.metadata // (try (.metadata_json // "{}" | fromjson) catch {})) as $m | select(($m.stream_uid // "") | type == "string" and length > 0)] | length' /tmp/admin-source-catalog-all.json)"
+          echo "Cloudflare Stream manifest URL rows: $(jq '[.items[] | select((.stream_url // "") | test("^https://videodelivery\\.net/[^/]+/manifest/video\\.m3u8"))] | length' /tmp/admin-source-catalog-all.json)"
+          echo "Cover URL schemes: $(jq -c '[.items[] | select((.thumbnail_url // "") != "") | (.thumbnail_url | if startswith("https://") then "https" elif startswith("http://") then "http" elif startswith("/") then "relative" else "other" end)] | group_by(.) | map({scheme:.[0],count:length})' /tmp/admin-source-catalog-all.json)"
+          echo "Cover URL hosts: $(jq -c '[.items[] | (.thumbnail_url // "") | capture("^https?://(?<host>[^/]+)")? | .host // "relative-or-missing"] | group_by(.) | map({host:.[0],count:length})' /tmp/admin-source-catalog-all.json)"
+          echo "Stream URL host counts: $(jq -c '[.items[] | (.stream_url // "") | capture("^https?://(?<host>[^/]+)")? | .host // "missing"] | group_by(.) | map({host:.[0],count:length})' /tmp/admin-source-catalog-all.json)"
+
+      - name: Validate all upstream poster candidates (read-only batch)
+        env:
+          AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ ! -s /tmp/admin-source-catalog-all.json ]]; then echo "Complete catalog artifact missing; poster validation refused."; exit 1; fi
+          jq -r '
+            def poster_urls:
+              if type == "string" then
+                if test("^https://"; "i") then . else empty end
+              elif type == "array" then .[] | poster_urls
+              elif type == "object" then
+                to_entries[]
+                | select((.key | ascii_downcase) | test("thumbnail|poster|cover|image|artwork|still|(^url$)|(^src$)|secure_url|href"))
+                | .value | poster_urls
+              else empty end;
+            .items[]?
+            | [.thumbnail_url, .thumbnail, .poster_url, .poster, .cover_url, .cover, .image_url, .image,
+               (try (.metadata_json // "{}" | fromjson) catch {}), (.metadata // {})]
+            | .[] | poster_urls
+          ' /tmp/admin-source-catalog-all.json | sort -u > /tmp/poster-candidates.txt
+
+          TOTAL="$(wc -l < /tmp/poster-candidates.txt | tr -d ' ')"
+          echo "Unique HTTPS poster/image candidates: $TOTAL"
+          if [[ "$TOTAL" == "0" ]]; then echo "No HTTPS poster candidates were found."; exit 0; fi
+
+          xargs -r -P 8 -I '{}' bash -c '
+            url="$1"
+            result="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out "%{http_code}|%{content_type}" --max-time 15 "$url" 2>/dev/null || true)"
+            code="$(printf "%s" "$result" | cut -d "|" -f 1)"
+            mime="$(printf "%s" "$result" | cut -d "|" -f 2-)"
+            if [[ "$code" == 2?? && "$mime" == image/* ]]; then printf "valid\\n"
+            elif [[ "$code" == 2?? ]]; then printf "not_image\\n"
+            else printf "http_error\\n"; fi
+          ' _ '{}' < /tmp/poster-candidates.txt > /tmp/poster-validation-results.txt
+
+          VALID="$(grep -c '^valid$' /tmp/poster-validation-results.txt || true)"
+          NOT_IMAGE="$(grep -c '^not_image$' /tmp/poster-validation-results.txt || true)"
+          HTTP_ERROR="$(grep -c '^http_error$' /tmp/poster-validation-results.txt || true)"
+          CHECKED="$(wc -l < /tmp/poster-validation-results.txt | tr -d ' ')"
+          echo "Poster validation summary: checked=$CHECKED valid_image=$VALID non_image_response=$NOT_IMAGE http_or_timeout_error=$HTTP_ERROR"
+          if [[ "$CHECKED" != "$TOTAL" ]]; then echo "Poster validation incomplete; counts are not final."; exit 1; fi
+
+
+      - name: Verify authenticated admin poster proxy with a real upstream image
+        env:
+          ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ ! -s /tmp/admin-source-catalog-all.json ]]; then echo "Admin catalog artifact missing."; exit 1; fi
+          jq -r '
+            def poster_urls:
+              if type == "string" then if test("^https://"; "i") then . else empty end
+              elif type == "array" then .[] | poster_urls
+              elif type == "object" then to_entries[] | select((.key | ascii_downcase) | test("thumbnail|poster|cover|image|artwork|still|(^url$)|(^src$)|secure_url|href")) | .value | poster_urls
+              else empty end;
+            .items[]? | [.thumbnail_url,.thumbnail,.poster_url,.poster,.cover_url,.cover,.image_url,.image,
+              (try (.metadata_json // "{}" | fromjson) catch {}),(.metadata // {})]
+            | .[] | poster_urls
+          ' /tmp/admin-source-catalog-all.json | sort -u > /tmp/admin-poster-proxy-candidates.txt
+          if [[ ! -s /tmp/admin-poster-proxy-candidates.txt ]]; then echo "No HTTPS poster candidate exists to test the admin proxy."; exit 1; fi
+          COOKIE_JAR="$(mktemp)"
+          LOGIN_STATUS="$(curl --silent --show-error --output /tmp/admin-login.json --cookie-jar "$COOKIE_JAR" --write-out '%{http_code}' \
+            --header 'content-type: application/json' --header "Origin: $PREVIEW_URL" \
+            --data "$(jq -cn --arg password "$ADMIN_PASSWORD" '{password:$password}')" \
+            "$PREVIEW_URL/api/session/login")"
+          echo "Admin login HTTP status: $LOGIN_STATUS"
+          if [[ "$LOGIN_STATUS" != "200" ]] || ! jq -e '.ok == true' /tmp/admin-login.json >/dev/null; then
+            cat /tmp/admin-login.json
+            exit 1
+          fi
+          VERIFIED=0
+          ATTEMPT=0
+          while IFS= read -r POSTER_URL; do
+            ATTEMPT=$((ATTEMPT + 1))
+            ENCODED_POSTER="$(jq -rn --arg url "$POSTER_URL" '$url | @uri')"
+            POSTER_STATUS="$(curl --silent --show-error --output /tmp/admin-proxy-poster.bin --dump-header /tmp/admin-proxy-poster-headers.txt \
+              --cookie "$COOKIE_JAR" --max-time 25 --write-out '%{http_code}' "$PREVIEW_URL/api/admin/poster?url=$ENCODED_POSTER" || true)"
+            POSTER_TYPE="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/ {gsub("\r",""); sub(/^[^:]*:[[:space:]]*/,""); print tolower($0)}' /tmp/admin-proxy-poster-headers.txt 2>/dev/null | tail -n 1)"
+            if [[ "$POSTER_STATUS" == "200" && "$POSTER_TYPE" == image/* ]] && [[ -s /tmp/admin-proxy-poster.bin ]]; then
+              VERIFIED=1
+              break
             fi
-          done
+            if (( ATTEMPT >= 15 )); then break; fi
+          done < /tmp/admin-poster-proxy-candidates.txt
+          rm -f "$COOKIE_JAR"
+          if [[ "$VERIFIED" != "1" ]]; then
+            echo "Admin poster proxy could not fetch a verified image from the first $ATTEMPT candidates."
+            cat /tmp/admin-proxy-poster-headers.txt 2>/dev/null || true
+            exit 1
+          fi
+          echo "Admin login, same-origin poster proxy, image MIME and non-empty image body verified after $ATTEMPT candidate(s)."
 
       - name: Verify Worker catalog, real posters and playback proxy
         run: |

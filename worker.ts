@@ -1,4 +1,4 @@
-import {proxyAdminSources, validateAdminSourceUrl} from "./functions/_lib/adminSourcesProxy";
+import {proxyAdminPoster, proxyAdminSources, validateAdminSourceUrl} from "./functions/_lib/adminSourcesProxy";
 import {onRequestPost as createStreamDirectUpload} from "./functions/api/admin/stream/direct-upload";
 import {onRequestGet as getStreamUploadStatus} from "./functions/api/admin/stream/status";
 import type {Env} from "./functions/_lib/session";
@@ -444,6 +444,7 @@ export default {
   if(url.pathname==="/api/session/login")return request.method==="POST"?adminLogin(context):methodNotAllowed();
   if(url.pathname==="/api/session/logout")return request.method==="POST"?adminLogout(context):methodNotAllowed();
   if(url.pathname==="/api/admin/video-sources/validate")return request.method==="POST"?validateAdminSourceUrl(context):methodNotAllowed();
+  if(url.pathname==="/api/admin/poster")return request.method==="GET"?proxyAdminPoster(context):methodNotAllowed();
   if(url.pathname==="/api/admin/video-sources"||url.pathname.startsWith("/api/admin/video-sources/"))return proxyAdminSources(context);
   if(url.pathname==="/api/admin/videos")return request.method==="GET"?listAdminVideos(context):methodNotAllowed();
   const streamStatusMatch=url.pathname.match(new RegExp("^/api/admin/stream/([^/]+)/status$"));

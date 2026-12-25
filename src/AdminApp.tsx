@@ -6,6 +6,7 @@ import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
   createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterUrl,
+  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
@@ -76,6 +77,37 @@ export default function AdminApp() {
       const safeMetadata = normalizeAdminMetadata(item.metadata, item.metadata_json);
       const streamUrl = resolveAdminPlaybackUrl(item, safeMetadata);
       const thumbnailUrl = resolveAdminPosterUrl(item, safeMetadata);
+      const posterCandidates = resolveAdminPosterCandidates(item, safeMetadata);
+      const thumbnailUrl = posterCandidates[0] || resolveAdminPosterUrl(item, safeMetadata);
+      const value = (key: string) => item[key] ?? safeMetadata?.[key];
+      const blockers: string[] = [];
+      const rightsStatus = String(value('rights_status') || '').toLowerCase();
+      const publicationStatus = String(value('publication_status') || '').toLowerCase();
+      if (!['approved', 'cleared', 'licensed', 'verified'].includes(rightsStatus)) blockers.push('Quyền phân phối chưa được xác minh');
+      if (!['published', 'public', 'active'].includes(publicationStatus)) blockers.push('Trạng thái xuất bản chưa là công khai');
+      for (const key of ['distribution_rights_verified', 'age_verified', 'consent_verified']) {
+        if (value(key) !== true) blockers.push(key === 'distribution_rights_verified' ? 'Thiếu xác minh quyền phân phối' : key === 'age_verified' ? 'Thiếu xác minh người trưởng thành' : 'Thiếu xác minh sự đồng ý');
+      }
+      const method = value('verification_method');
+      const attestationId = value('verification_attestation_id');
+      const rawManual = value('manual_attestation');
+      const manual = rawManual && typeof rawManual === 'object' ? rawManual as Record<string, unknown> : {};
+      const manualAttested = method === 'manual_admin_attestation' &&
+        manual.distribution_rights === true && manual.adult_age === true && manual.informed_consent === true && manual.content_safety === true &&
+        typeof manual.reviewer_id === 'string' && Boolean(manual.reviewer_id.trim()) &&
+        typeof manual.reviewed_at === 'string' && Number.isFinite(Date.parse(manual.reviewed_at)) &&
+        typeof manual.audit_id === 'string' && manual.audit_id === attestationId;
+      const evidenceRefs = ['distribution_evidence_ref', 'age_evidence_ref', 'consent_evidence_ref'].map(value);
+      const validUntil = Date.parse(String(value('valid_until') || ''));
+      const serverAttested = method === 'server_evidence_verifier' &&
+        evidenceRefs.every((ref) => typeof ref === 'string' && Boolean(ref.trim())) &&
+        typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
+        Number.isFinite(validUntil) && validUntil > Date.now();
+      if (!manualAttested && !serverAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
+      const safety = String(value('safety_status') || value('safety_classification') || '').toUpperCase();
+      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety) && !(manualAttested && safety === 'ADMIN_REVIEWED_SAFE')) blockers.push('Chưa xác nhận an toàn nội dung');
+      if (!streamUrl || !/^https:\/\//i.test(streamUrl)) blockers.push('Thiếu nguồn phát VOD HTTPS hợp lệ');
+      if (!thumbnailUrl || !/^https:\/\//i.test(thumbnailUrl)) blockers.push('Thiếu ảnh bìa HTTPS hợp lệ');
       return {
         id: item.id, title: item.title, subtitle: item.stream_type || (streamUrl ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
@@ -83,6 +115,10 @@ export default function AdminApp() {
         streamUrl,
         thumbnailUrl,
         autoPosterNeedsSave: !item.thumbnail_url && Boolean(thumbnailUrl),
+        posterCandidates,
+        publicationBlockers: blockers,
+        storedThumbnailUrl: typeof item.thumbnail_url === 'string' ? item.thumbnail_url : '',
+        autoPosterNeedsSave: posterCandidates.length > 0,
         autoPlaybackNeedsSave: !item.stream_url && Boolean(streamUrl),
         isLive: [safeMetadata?.is_live, safeMetadata?.isLive, safeMetadata?.live, safeMetadata?.is_live_stream, safeMetadata?.isLiveStream, safeMetadata?.live_enabled].some((value) => value === true || value === 1 || value === 'true' || value === '1'),
         resolution: safeMetadata?.resolution === '720p' || safeMetadata?.resolution === '480p' ? safeMetadata.resolution : '1080p',
@@ -116,6 +152,19 @@ export default function AdminApp() {
                 image.src = record.thumbnailUrl as string;
               });
               if (imageLoaded) payload.thumbnail_url = record.thumbnailUrl;
+            if (record.autoPosterNeedsSave && record.posterCandidates?.length) {
+              for (const candidate of record.posterCandidates) {
+                const imageLoaded = await new Promise<boolean>((resolve) => {
+                  const image = new Image();
+                  image.onload = () => resolve(true);
+                  image.onerror = () => resolve(false);
+                  image.src = adminPosterSrc(candidate);
+                });
+                if (imageLoaded) {
+                  if (candidate !== record.storedThumbnailUrl) payload.thumbnail_url = candidate;
+                  break;
+                }
+              }
             }
             if (Object.keys(payload).length) {
               await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
@@ -229,6 +278,8 @@ export default function AdminApp() {
     }
   };
 
+  const [adminPage, setAdminPage] = useState<AdminPage>('review');
+  const [posterCandidateIndex, setPosterCandidateIndex] = useState<Record<string, number>>({});
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
@@ -236,6 +287,15 @@ export default function AdminApp() {
   const [bulkEvidence, setBulkEvidence] = useState<Record<string, ManualAttestation>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
+  const [bulkAttestation, setBulkAttestation] = useState<ManualAttestation>({
+    distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
+  });
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
+  const [approvalTarget, setApprovalTarget] = useState<AdminSourceRecord | null>(null);
+  const [approvalAttestation, setApprovalAttestation] = useState<ManualAttestation>({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalFeedback, setApprovalFeedback] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -416,6 +476,16 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
       return;
     }
+    }
+    const directPoster = directPosterUrl.trim();
+    if (directPoster && !/^https:\/\//i.test(directPoster)) {
+      setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật.'});
+      return;
+    }
+    if (targetStatus === 'approved' && !directPoster) {
+      setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
+      return;
+    }
     const manualAttestation: ManualAttestation | null = targetStatus === 'approved' ? {
       distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
     } : null;
@@ -584,6 +654,59 @@ export default function AdminApp() {
           }),
         });
       }
+      return;
+    }
+    const posterUrl = posterFor(record).trim();
+    if (!/^https:\/\//i.test(posterUrl)) {
+      setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật, không dùng ảnh giả hoặc placeholder.'});
+      return;
+    }
+    setPosterSavingId(record.id);
+    try {
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+        method: 'PATCH',
+        body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster.'}),
+      });
+      await reloadSources();
+      if (signal.aborted) return;
+      setPosterUrls((current) => ({...current, [record.id]: posterUrl}));
+      setNotice({type: 'success', message: 'Đã lưu ảnh bìa thật cho ' + record.title + ' và ghi nhật ký quản trị.'});
+    } catch (error) {
+      if (signal.aborted) return;
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể lưu ảnh bìa.'});
+    } finally {
+      setPosterSavingId(null);
+    }
+  };
+
+  const handleApprove = (record: AdminSourceRecord) => {
+    // Always open the confirmation sheet. Data validation belongs to the
+    // confirmation action, not the card tap; otherwise the card looks dead.
+    setApprovalFeedback((current) => ({...current, [record.id]: ''}));
+    setApprovalAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
+    setApprovalTarget(record);
+    setNotice(null);
+  };
+
+  const handleConfirmApproval = async () => {
+    const record = approvalTarget;
+    if (!record || approvalBusy) return;
+    if (!Object.values(approvalAttestation).every(Boolean)) {
+      setNotice({type: 'error', message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.'});
+      return;
+    }
+    setApprovalBusy(true);
+    try {
+      // Review approval is independent of media ingestion. Missing poster/playback
+      // metadata must not make the admin action appear locked; the public Worker
+      // separately withholds records until a valid VOD source and poster exist.
+      const manualAttestation = {
+        ...approvalAttestation,
+        reviewer_id: 'kinostream-admin',
+        reviewed_at: new Date().toISOString(),
+      };
+      // HGXXX stores the manual rights attestation in video_rights first.
+      // Its /review endpoint checks rightsEligible() and returns 423 until this row exists.
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -591,6 +714,7 @@ export default function AdminApp() {
           manual_attestation: {
             distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
           },
+          manual_attestation: manualAttestation,
         }),
       });
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
@@ -601,14 +725,22 @@ export default function AdminApp() {
           manual_attestation: {
             distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
           },
+          manual_attestation: manualAttestation,
         }),
       });
       await reloadSources();
       if (signal.aborted) return;
       setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt thủ công và nhật ký cho ' + record.title + '.'});
+      setApprovalTarget(null);
+      setApprovalFeedback((current) => ({...current, [record.id]: ''}));
+      setNotice({type: 'success', message: 'Đã duyệt thủ công video ' + record.title + ' và tải lại hàng chờ.'});
     } catch (error) {
       if (signal.aborted) return;
-      setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX từ chối duyệt.'});
+      const message = error instanceof Error ? error.message : 'Không thể ghi nhận duyệt video.';
+      setApprovalFeedback((current) => ({...current, [record.id]: message}));
+      setNotice({type: 'error', message: message + ' · Video vẫn được giữ trong hàng chờ.'});
+    } finally {
+      setApprovalBusy(false);
     }
   };
 
@@ -667,6 +799,23 @@ export default function AdminApp() {
     );
     if (!confirmed) return;
 
+    if (!Object.values(bulkAttestation).every(Boolean)) {
+      setNotice({type: 'error', message: 'Hãy xác nhận đủ bốn điều kiện kiểm duyệt cho toàn bộ video đã chọn.'});
+      return;
+    }
+    const ready = targets.filter((record) => {
+      const posterUrl = posterFor(record).trim();
+      const streamUrl = (record.streamUrl || '').trim();
+      const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
+        !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
+      return Boolean(isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
+    });
+    const missing = targets.length - ready.length;
+    if (!ready.length) {
+      setNotice({type: 'error', message: 'Không có video nào trong danh sách có đủ nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ. Hãy sửa các video bị thiếu trước khi duyệt.'});
+      return;
+    }
+    // The four explicit attestations above are the confirmation. Execute on the first tap.
     setBulkBusy(true);
     setBulkProgress({done: 0, total: ready.length});
     let approved = 0;
@@ -679,6 +828,7 @@ export default function AdminApp() {
       await Promise.all(batch.map(async (record) => {
         try {
           const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
+          const posterUrl = posterFor(record).trim();
           if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
             await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
               method: 'PATCH',
@@ -722,16 +872,29 @@ export default function AdminApp() {
     if (signal.aborted) return;
     const missingIds = targets.filter((record) => !ready.some((candidate) => candidate.id === record.id)).map((record) => record.id);
     setSelectedSourceIds([...missingIds, ...failedIds]);
+    setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
     setBulkBusy(false);
     setBulkProgress({done: 0, total: 0});
     setNotice({
       type: approved > 0 ? 'success' : 'error',
       message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
         (missing ? missing + ' video thiếu nguồn VOD HTTPS, xác nhận hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
+        (missing ? missing + ' video thiếu nguồn VOD HTTPS hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
         (failedIds.length ? failedIds.length + ' video chưa hoàn tất thao tác duyệt, vẫn được giữ lại. ' : '') +
         (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
     });
   };
+
+  const posterCandidatesFor = (record: AdminSourceRecord) => Array.from(new Set([
+    (posterUrls[record.id] ?? '').trim(),
+    ...(record.posterCandidates || []),
+    record.thumbnailUrl || '',
+  ].filter((url) => /^https:\/\//i.test(url))));
+  const posterFor = (record: AdminSourceRecord) => {
+    const candidates = posterCandidatesFor(record);
+    return candidates[posterCandidateIndex[record.id] ?? 0] || '';
+  };
+  const adminPosterSrc = (url: string) => '/api/admin/poster?url=' + encodeURIComponent(url);
 
   const handlePlaySource = (record: AdminSourceRecord) => {
     const previewUrl = record.streamUrl.trim();
@@ -741,7 +904,7 @@ export default function AdminApp() {
     }
     // This is an authenticated admin-only preview. It deliberately bypasses the
     // public playback endpoint, which must continue to reject hidden/pending records.
-    setActiveVideo({...adminSourceToMediaItem(record), streamUrl: previewUrl});
+    setActiveVideo({...adminSourceToMediaItem(record), thumbnail: posterFor(record) || null, streamUrl: previewUrl});
   };
 
   const upNextForAdmin = useMemo(() => {
@@ -841,6 +1004,19 @@ export default function AdminApp() {
             </div>
           </section>
 
+          <nav aria-label="Các trang quản trị" className="grid grid-cols-3 gap-1 border border-white/[0.14] bg-[#080808] p-1">
+            {([
+              ['overview', 'Tổng quan'],
+              ['review', 'Kiểm duyệt'],
+              ['posters', 'Kho ảnh bìa'],
+            ] as const).map(([page, label]) => (
+              <button key={page} type="button" onClick={() => setAdminPage(page)} aria-current={adminPage === page ? 'page' : undefined}
+                className={`min-h-[42px] border px-2 text-[11px] font-semibold ${adminPage === page ? 'border-white bg-white text-black' : 'border-transparent text-zinc-400 hover:border-white/20 hover:text-white'}`}>
+                {label}
+              </button>
+            ))}
+          </nav>
+
           {notice && (
             <div
               role="status"
@@ -865,6 +1041,7 @@ export default function AdminApp() {
             </div>
           )}
 
+          {adminPage === 'overview' && <>
           <section aria-label="Tải video lên Cloudflare Stream" className="vercel-gloss rounded-none border border-white/[0.15] p-4 space-y-3">
             <div>
               <h2 className="font-display text-base font-semibold text-white flex items-center gap-2"><Upload className="h-4 w-4"/>Tải video lên Cloudflare Stream</h2>
@@ -1017,7 +1194,10 @@ export default function AdminApp() {
             </form>
           </section>
 
+          </>}
+
           {/* Moderation Queue */}
+          {adminPage === 'review' && <>
           <section aria-label="Danh sách phê duyệt nguồn tích hợp" className="space-y-3">
             <div className="relative">
               <label htmlFor="admin-source-search" className="sr-only">
@@ -1128,6 +1308,35 @@ export default function AdminApp() {
                     <Check className="h-4 w-4" />
                     {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Duyệt thủ công hàng loạt'}
                   </button>
+              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Xác nhận một lần cho toàn bộ danh sách đã chọn; video thiếu nguồn VOD HTTPS hoặc ảnh bìa hợp lệ sẽ không được duyệt.</p>
+              {selectedPendingSources.length > 0 && (
+                <div className="space-y-3 border-t border-white/[0.1] pt-3">
+                  <div className="space-y-2 border border-white/[0.1] p-2.5">
+                    <p className="text-xs font-semibold text-white">Xác nhận kiểm duyệt cho {selectedPendingSources.length} video đã chọn</p>
+                    {([
+                      ['distribution_rights', 'Tôi đã kiểm tra và xác nhận quyền phân phối hợp lệ'],
+                      ['adult_age', 'Tôi đã xác nhận người xuất hiện đều là người trưởng thành'],
+                      ['informed_consent', 'Tôi đã kiểm tra sự đồng ý phù hợp'],
+                      ['content_safety', 'Tôi đã xem và xác nhận nội dung an toàn'],
+                    ] as const).map(([key, label]) => (
+                      <label key={key} className="flex min-h-[38px] items-center gap-2 text-[11px] text-zinc-300">
+                        <input type="checkbox" checked={bulkAttestation[key]}
+                          onChange={(event) => setBulkAttestation((current) => ({...current, [key]: event.target.checked}))}
+                          className="h-4 w-4 accent-white" />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  <div className="space-y-2 border border-amber-400/50 bg-amber-400/[0.06] p-3">
+                    <p className="text-xs font-semibold text-amber-100">Đã xác nhận 4 điều kiện kiểm duyệt cho {selectedPendingSources.length} video</p>
+                    <p className="text-[11px] text-zinc-300">Nhấn một lần để gửi duyệt các video đủ nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ. Video không đạt điều kiện sẽ được giữ lại.</p>
+                    <button type="button" onClick={() => void handleApproveAll()}
+                      disabled={bulkBusy || !selectedPendingSources.length || !Object.values(bulkAttestation).every(Boolean)}
+                      className="inline-flex min-h-[60px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-base font-bold text-black disabled:opacity-40" style={{WebkitTapHighlightColor: "transparent", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none"}}>
+                      <Check className="h-5 w-5" />
+                      {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'PHÊ DUYỆT VIDEO ĐÃ CHỌN'}
+                    </button>
+                  </div>
                 </div>
               )}
             </section>
@@ -1170,8 +1379,41 @@ export default function AdminApp() {
                   return (
                     <article
                       key={src.id}
-                      className="vercel-card flex flex-col justify-between gap-3 rounded-none border border-white/[0.14] p-4"
+                      className="vercel-card flex flex-col justify-between gap-3 rounded-none border border-white/[0.14] p-3"
                     >
+                      <button
+                        type="button"
+                        onClick={() => handlePlaySource(src)}
+                        disabled={!src.streamUrl}
+                        aria-label={'Phát thử ' + src.title}
+                        className="group relative block aspect-video w-full overflow-hidden border border-white/[0.14] bg-[#080808] text-left disabled:cursor-not-allowed"
+                      >
+                        {posterFor(src) && !posterImageErrors[src.id] ? (
+                          <img
+                            src={adminPosterSrc(posterFor(src))}
+                            alt={'Ảnh bìa ' + src.title}
+                            loading="lazy"
+                            onError={() => {
+                              const candidates = posterCandidatesFor(src);
+                              const index = posterCandidateIndex[src.id] ?? 0;
+                              if (index + 1 < candidates.length) setPosterCandidateIndex((current) => ({...current, [src.id]: index + 1}));
+                              else setPosterImageErrors((current) => ({...current, [src.id]: true}));
+                            }}
+                            onLoad={() => setPosterImageErrors((current) => ({...current, [src.id]: false}))}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                          />
+                        ) : (
+                          <span className="flex h-full w-full items-center justify-center px-3 text-center text-xs text-zinc-500">
+                            {posterImageErrors[src.id] ? 'Ảnh bìa lỗi · chọn URL ảnh khác bên dưới' : 'Chưa có ảnh bìa thật'}
+                          </span>
+                        )}
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/10 transition-colors group-hover:bg-black/45">
+                          <span className="flex h-12 w-12 items-center justify-center border border-white/80 bg-black/80 text-white">
+                            <Play className="h-5 w-5 fill-current" />
+                          </span>
+                        </span>
+                        {!src.streamUrl && <span className="absolute bottom-2 left-2 border border-white/20 bg-black/85 px-2 py-1 text-[10px] text-zinc-300">Chưa có nguồn phát</span>}
+                      </button>
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className={`border px-2 py-0.5 font-mono text-[11px] font-medium ${badge.className}`}>
@@ -1189,9 +1431,41 @@ export default function AdminApp() {
                           <p className="mt-0.5 text-xs text-zinc-400 line-clamp-2">{src.description}</p>
                         </div>
 
+                        {(src.publicationBlockers?.length ?? 0) > 0 && (
+                          <div className="border border-amber-500/30 bg-amber-500/[0.05] p-2.5" aria-label="Điều kiện còn thiếu để công khai">
+                            <p className="mb-1.5 text-[11px] font-semibold text-amber-200">Chưa đủ điều kiện công khai · {src.publicationBlockers?.length} mục</p>
+                            <ul className="space-y-1 text-[11px] leading-4 text-zinc-300">
+                              {src.publicationBlockers?.map((reason) => <li key={reason} className="flex gap-2"><span className="text-amber-400">•</span><span>{reason}</span></li>)}
+                            </ul>
+                          </div>
+                        )}
+
                         <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
                           {src.streamUrl || 'Metadata đã nhập · chưa có URL phát'}
                         </div>
+                      </div>
+                      {approvalFeedback[src.id] && (
+                        <p role="status" aria-live="polite" className="border border-amber-400/40 bg-amber-400/[0.06] px-3 py-2 text-xs leading-5 text-amber-100">{approvalFeedback[src.id]}</p>
+                      )}
+
+                      <div className="space-y-2 border-t border-white/[0.1] pt-3">
+                        <label className="block text-[11px] text-zinc-400" htmlFor={'poster-url-' + src.id}>URL ảnh bìa thật (HTTPS)</label>
+                        <input
+                          id={'poster-url-' + src.id}
+                          type="url"
+                          value={posterUrls[src.id] ?? src.thumbnailUrl ?? ''}
+                          onChange={(event) => { setPosterImageErrors((current) => ({...current, [src.id]: false})); setPosterCandidateIndex((current) => ({...current, [src.id]: 0})); setPosterUrls((current) => ({...current, [src.id]: event.target.value})); }}
+                          placeholder="https://cdn.example.com/poster.jpg"
+                          className="min-h-[40px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[11px] text-white placeholder:text-zinc-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={posterSavingId === src.id || !/^https:\/\//i.test(posterFor(src).trim())}
+                          onClick={() => void handleSavePoster(src)}
+                          className="min-h-[36px] border border-white/[0.16] px-3 text-[11px] text-zinc-200 disabled:opacity-40"
+                        >
+                          {posterSavingId === src.id ? 'Đang lưu ảnh bìa…' : 'Lưu ảnh bìa'}
+                        </button>
                       </div>
 
                       <div className="space-y-2 border-t border-white/[0.1] pt-3">
@@ -1249,9 +1523,10 @@ export default function AdminApp() {
                           <button
                             type="button"
                             onClick={() => handleApprove(src)}
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-600/35 whitespace-nowrap"
+                            aria-label={'Mở duyệt thủ công ' + src.title}
+                            className="inline-flex min-h-[48px] touch-manipulation select-none items-center justify-center gap-1.5 rounded-none border border-emerald-400 bg-emerald-600/30 px-4 py-2 text-sm font-bold text-emerald-100 hover:bg-emerald-600/50 whitespace-nowrap active:scale-[0.98]"
                           >
-                            <Check className="h-3.5 w-3.5" />
+                            <Check className="h-4 w-4" />
                             <span>Phê duyệt</span>
                           </button>
                         )}
@@ -1268,12 +1543,90 @@ export default function AdminApp() {
                         )}
 
                       </div>
+                      {approvalTarget?.id === src.id && (
+                        <section aria-label={'Duyệt thủ công ' + src.title} className="space-y-3 border border-emerald-400/40 bg-emerald-500/[0.04] p-3">
+                          <div>
+                            <h4 className="text-sm font-bold text-emerald-100">Duyệt thủ công</h4>
+                            <p className="mt-1 text-[11px] leading-4 text-zinc-400">Kiểm tra trực tiếp video và đánh dấu đủ bốn điều kiện trước khi ghi nhận.</p>
+                          </div>
+                          {approvalFeedback[src.id] && <p role="alert" className="border border-amber-400/40 p-2 text-xs text-amber-100">{approvalFeedback[src.id]}</p>}
+                          {([
+                            ['distribution_rights', 'Đã xác minh quyền phân phối'],
+                            ['adult_age', 'Đã xác minh người trưởng thành'],
+                            ['informed_consent', 'Đã xác minh sự đồng ý'],
+                            ['content_safety', 'Đã kiểm tra an toàn nội dung'],
+                          ] as const).map(([key, label]) => (
+                            <label key={key} className="flex min-h-[44px] items-center gap-3 border border-white/10 px-2.5 text-xs text-zinc-200">
+                              <input type="checkbox" checked={approvalAttestation[key]} disabled={approvalBusy}
+                                onChange={(event) => setApprovalAttestation((current) => ({...current, [key]: event.target.checked}))}
+                                className="h-5 w-5 shrink-0 accent-white" />
+                              <span>{label}</span>
+                            </label>
+                          ))}
+                          <button type="button" onClick={() => void handleConfirmApproval()}
+                            disabled={approvalBusy || !Object.values(approvalAttestation).every(Boolean)}
+                            className="min-h-[50px] w-full touch-manipulation border border-emerald-300 bg-emerald-500 px-3 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">
+                            {approvalBusy ? 'ĐANG GHI NHẬN…' : 'XÁC NHẬN DUYỆT VIDEO'}
+                          </button>
+                          <button type="button" disabled={approvalBusy} onClick={() => setApprovalTarget(null)}
+                            className="min-h-[42px] w-full border border-white/20 text-xs text-zinc-300 disabled:opacity-40">Hủy</button>
+                        </section>
+                      )}
                     </article>
                   );
                 })}
               </div>
             )}
           </section>
+          </>}
+
+          {adminPage === 'posters' && (
+            <section aria-label="Thư viện ảnh bìa kiểm duyệt" className="space-y-3">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-white">Kho ảnh bìa thật</h2>
+                <p className="mt-1 text-xs text-zinc-400">Ảnh lấy từ metadata nguồn và URL poster đã xác minh. Chạm ảnh để xem video trong trình phát quản trị.</p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {filteredSources.map((record) => {
+                  const candidates = record.posterCandidates || [];
+                  const index = posterCandidateIndex[record.id] ?? 0;
+                  const poster = posterFor(record);
+                  return (
+                    <article key={record.id} className="vercel-card min-w-0 border border-white/[0.14] p-2">
+                      <button type="button" onClick={() => handlePlaySource(record)} disabled={!record.streamUrl}
+                        className="group relative block aspect-[3/4] w-full overflow-hidden border border-white/[0.12] bg-black text-left disabled:cursor-not-allowed">
+                        {poster && !posterImageErrors[record.id] ? (
+                          <img src={adminPosterSrc(poster)} alt={'Ảnh bìa ' + record.title} loading="lazy"
+                            onError={() => {
+                              const allCandidates = posterCandidatesFor(record);
+                              if (index + 1 < allCandidates.length) setPosterCandidateIndex((current) => ({...current, [record.id]: index + 1}));
+                              else setPosterImageErrors((current) => ({...current, [record.id]: true}));
+                            }}
+                            onLoad={() => setPosterImageErrors((current) => ({...current, [record.id]: false}))}
+                            className="h-full w-full object-cover" />
+                        ) : (
+                          <span className="flex h-full w-full items-center justify-center px-2 text-center text-[11px] text-zinc-500">{posterImageErrors[record.id] ? 'Không tải được ảnh bìa' : 'Chưa có ảnh bìa thật'}</span>
+                        )}
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/45">
+                          <span className="flex h-11 w-11 items-center justify-center border border-white/70 bg-black/75 text-white"><Play className="h-5 w-5 fill-current" /></span>
+                        </span>
+                      </button>
+                      <p className="mt-2 line-clamp-2 min-h-9 text-xs font-semibold text-white">{record.title}</p>
+                      <div className="mt-2 flex items-center justify-between gap-1">
+                        <span className="text-[10px] text-zinc-500">{candidates.length} ảnh nguồn</span>
+                        <span className="text-[10px] text-zinc-400">{STATUS_BADGE[record.status].label}</span>
+                      </div>
+                      {candidates.length > 1 && (
+                        <button type="button" onClick={() => { setPosterImageErrors((current) => ({...current, [record.id]: false})); setPosterCandidateIndex((current) => ({...current, [record.id]: (index + 1) % candidates.length})); }}
+                          className="mt-2 min-h-[34px] w-full border border-white/[0.16] text-[10px] text-zinc-300">Ảnh tiếp theo</button>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+              {filteredSources.length === 0 && <p className="border border-white/15 p-5 text-center text-xs text-zinc-500">Không có nguồn phù hợp bộ lọc.</p>}
+            </section>
+          )}
         </main>
       </div>
 

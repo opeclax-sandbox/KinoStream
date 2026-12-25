@@ -13,6 +13,11 @@ export interface AdminSourceRecord {
   thumbnailUrl?: string;
   autoPosterNeedsSave?: boolean;
   autoPlaybackNeedsSave?: boolean;
+  posterCandidates?: string[];
+  storedThumbnailUrl?: string;
+  autoPosterNeedsSave?: boolean;
+  autoPlaybackNeedsSave?: boolean;
+  publicationBlockers?: string[];
   isLive?: boolean;
   resolution: StreamQuality;
   durationSec: number;
@@ -237,6 +242,46 @@ function collectMetadataValues(root: Record<string, unknown>): Record<string, un
   };
   visit(root, 0);
   return found;
+}
+
+export function resolveAdminPosterCandidates(
+  source: Record<string, unknown>,
+  metadata: Record<string, unknown> = {},
+): string[] {
+  const metadataRecords = collectMetadataValues(metadata);
+  const records = [source, ...metadataRecords.slice(1).reverse(), ...metadataRecords.slice(0, 1)];
+  const keys = [
+    'thumbnail_url', 'thumbnailUrl', 'poster_url', 'posterUrl', 'cover_url', 'coverUrl',
+    'image_url', 'imageUrl', 'poster', 'cover', 'thumbnail', 'image', 'artwork_url',
+    'artworkUrl', 'preview_image_url', 'previewImageUrl', 'still_url', 'stillUrl',
+  ];
+  const urls: string[] = [];
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && /^https:\/\//i.test(value.trim()) && !urls.includes(value.trim())) {
+      urls.push(value.trim());
+    }
+  };
+  for (const record of records) {
+    const role = String(record.type ?? record.role ?? record.kind ?? '').toLowerCase();
+    if (/(poster|cover|thumbnail|image|artwork|still)/.test(role)) {
+      add(record.url ?? record.src ?? record.secure_url ?? record.href);
+    }
+    for (const key of keys) {
+      const value = record[key];
+      add(value);
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const nested = value as Record<string, unknown>;
+        add(nested.url ?? nested.src ?? nested.secure_url ?? nested.href);
+      }
+    }
+  }
+  const rawUid = metadata.stream_uid ?? metadata.streamUid ?? metadata.cloudflare_stream_uid ?? metadata.uid ??
+    source.stream_uid ?? source.streamUid;
+  const uid = typeof rawUid === 'string' ? rawUid.trim() : '';
+  if (/^[a-zA-Z0-9_-]{8,128}$/.test(uid)) {
+    add('https://videodelivery.net/' + encodeURIComponent(uid) + '/thumbnails/thumbnail.jpg?time=1s');
+  }
+  return urls;
 }
 
 export function resolveAdminPosterUrl(

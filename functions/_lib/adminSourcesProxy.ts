@@ -139,6 +139,71 @@ async function validateImportPayload(bodyText: string): Promise<Response | null>
   }, 422);
 }
 
+
+function isSafePublicPosterTarget(raw: string): URL | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null;
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+        host.endsWith('.internal') || host === 'metadata.google.internal' || host.includes(':')) return null;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return null;
+    if (!host.includes('.') || host.length > 253) return null;
+    url.hash = '';
+    return url;
+  } catch { return null; }
+}
+
+export async function proxyAdminPoster(context: PagesContext): Promise<Response> {
+  const {request} = context;
+  if (request.method !== 'GET') return json({error: 'method_not_allowed'}, 405);
+  const denied = await requireSession(context);
+  if (denied) return denied;
+  const raw = new URL(request.url).searchParams.get('url') || '';
+  if (!raw || raw.length > 2048) return json({error: 'invalid_poster_url'}, 400);
+  let target = isSafePublicPosterTarget(raw);
+  if (!target) return json({error: 'unsafe_poster_url'}, 400);
+  try {
+    let upstream: Response | null = null;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      upstream = await fetch(target.toString(), {
+        method: 'GET', redirect: 'manual',
+        headers: {accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*;q=0.9,*/*;q=0.1'},
+      });
+      if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
+      const location = upstream.headers.get('location');
+      if (!location || hop === 3) return json({error: 'poster_redirect_rejected'}, 502);
+      const next = isSafePublicPosterTarget(new URL(location, target).toString());
+      if (!next) return json({error: 'unsafe_poster_redirect'}, 502);
+      target = next;
+    }
+    if (!upstream || !upstream.ok) return json({error: 'poster_upstream_unavailable'}, 502);
+    const contentType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!contentType.startsWith('image/')) return json({error: 'poster_response_not_image'}, 415);
+    const maxBytes = 8 * 1024 * 1024;
+    if (Number(upstream.headers.get('content-length') || 0) > maxBytes) return json({error: 'poster_too_large'}, 413);
+    if (!upstream.body) return json({error: 'poster_empty'}, 502);
+    const reader = upstream.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) { await reader.cancel(); return json({error: 'poster_too_large'}, 413); }
+      chunks.push(part.value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return new Response(bytes, {status: 200, headers: {
+      'content-type': contentType, 'content-length': String(total),
+      'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+    }});
+  } catch { return json({error: 'poster_fetch_failed'}, 502); }
+}
+
 export async function validateAdminSourceUrl(context: PagesContext): Promise<Response> {
   const {request} = context;
   if (request.method !== 'POST') return json({error: 'method_not_allowed'}, 405);
@@ -260,6 +325,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           return json({
             error: 'manual_attestation_required',
             message: 'Cần xác nhận đã kiểm tra quyền phân phối, độ tuổi người trưởng thành, sự đồng ý và an toàn nội dung cho chính video này.',
+            message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.',
           }, 400);
         }
         const reviewerId = 'kinostream-admin';
@@ -284,6 +350,8 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           consent_verified: true,
           safety_status: 'ADMIN_REVIEWED_SAFE',
           safety_classification: 'ADMIN_REVIEWED_SAFE',
+          rights_status: 'verified',
+          publication_status: 'published',
           verification_method: 'manual_admin_attestation',
           verification_attestation_id: auditId,
           attested_by: reviewerId,
@@ -297,6 +365,9 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
             verification_method: 'manual_admin_attestation',
             verification_attestation_id: auditId,
             safety_status: 'ADMIN_REVIEWED_SAFE',
+            safety_classification: 'ADMIN_REVIEWED_SAFE',
+            rights_status: 'verified',
+            publication_status: 'published',
           },
         });
         if (recordAction && recordAction[2] === 'review') item.action = 'approve';
