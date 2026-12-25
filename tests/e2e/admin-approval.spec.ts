@@ -59,3 +59,44 @@ test('admin approval uses a tappable in-app dialog and confirms one VOD record',
   expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-vod-1/rights');
   expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-vod-1/review');
 });
+
+
+test('admin approval dialog opens even when a VOD source is missing a playback URL', async ({page}) => {
+  const writes: string[] = [];
+  await page.route('**/api/session', route => route.fulfill({json: {authenticated: false, configured: true}}));
+  await page.route('**/api/session/login', route => route.fulfill({json: {authenticated: true}}));
+  await page.route('**/api/admin/video-sources/audit', route => route.fulfill({json: {items: []}}));
+  await page.route('**/api/admin/poster**', route => route.fulfill({status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0l8AAAAASUVORK5CYII=', 'base64')}));
+  await page.route('**/api/admin/video-sources?**', route => route.fulfill({
+    json: {
+      total: 1,
+      items: [{
+        id: 'approval-ui-missing-stream',
+        title: 'Preview VOD missing stream test',
+        provider: 'kinostream',
+        status: 'pending_review',
+        stream_url: '',
+        thumbnail_url: 'https://images.example.test/poster.jpg',
+        metadata: {},
+      }],
+    },
+  }));
+  await page.route('**/api/admin/video-sources/approval-ui-missing-stream**', async route => {
+    writes.push(route.request().method() + ' ' + new URL(route.request().url()).pathname);
+    return route.fulfill({status: 400, json: {error: 'unexpected_write'}});
+  });
+
+  await page.goto('/admin.html');
+  await page.locator('#hgxxx-admin-password').fill('preview-test-password');
+  await page.getByRole('button', {name: 'Đăng nhập'}).click();
+  await expect(page.getByText('Preview VOD missing stream test')).toBeVisible();
+
+  await page.getByRole('button', {name: /Mở xác nhận phê duyệt Preview VOD missing stream test/}).click();
+  const dialog = page.getByRole('dialog', {name: 'Xác nhận phê duyệt video'});
+  await expect(dialog).toBeVisible();
+  const confirm = dialog.getByRole('button', {name: 'XÁC NHẬN PHÊ DUYỆT VIDEO'});
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toContainText('chưa có nguồn VOD HTTPS hợp lệ');
+  expect(writes).toHaveLength(0);
+});
