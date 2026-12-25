@@ -1,4 +1,5 @@
 import {Compass} from 'lucide-react';
+import {CATEGORY_OPTIONS, type MediaCategory} from '../utils/mediaCatalog';
 
 type CategoryEntry = {label: string; query: string; number?: string};
 
@@ -52,7 +53,7 @@ const collections: CategoryEntry[] = [
   {label:'Nữ diễn viên nổi bật',query:'Nữ diễn viên nổi bật'},
 ];
 
-export function DiscoveryCategoryHub({onSelect}: {onSelect: (term: string) => void}) {
+export function DiscoveryCategoryHub({onSelect, selectedCategory = 'all', onSelectCategory}: {onSelect: (term: string) => void; selectedCategory?: MediaCategory; onSelectCategory: (category: MediaCategory) => void}) {
   return (
     <section aria-label="Khám phá danh mục" className="space-y-5 border-y border-white/10 py-4">
       <div className="flex items-center justify-between gap-3">
@@ -61,6 +62,13 @@ export function DiscoveryCategoryHub({onSelect}: {onSelect: (term: string) => vo
           <h2 className="mt-1 font-display text-xl font-bold tracking-wide text-white">TẤT CẢ</h2>
         </div>
         <button type="button" onClick={() => onSelect('')} className="min-h-[36px] border border-white/20 px-3 text-[11px] font-semibold text-white">XEM TẤT CẢ</button>
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="font-mono text-[10px] font-semibold tracking-[0.18em] text-zinc-400">CHỦ ĐỀ DISCOVER</h3>
+        <div className="grid grid-cols-3 gap-2">
+          {CATEGORY_OPTIONS.map((entry) => <button key={entry.id} type="button" aria-pressed={selectedCategory === entry.id} onClick={() => onSelectCategory(entry.id)} className={`min-h-[42px] border px-2 text-[10px] font-semibold tracking-wide transition-colors ${selectedCategory === entry.id ? 'border-white bg-white text-black' : 'border-white/15 text-zinc-300 hover:border-white/45'}`}>{entry.id === 'all' ? 'TẤT CẢ' : entry.label.toUpperCase()}</button>)}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">

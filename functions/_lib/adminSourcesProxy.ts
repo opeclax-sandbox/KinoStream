@@ -5,6 +5,16 @@ const MAX_IMPORT_BODY_BYTES = 512 * 1024;
 const MAX_PROBED_RECORDS = 20;
 const PROBE_CONCURRENCY = 4;
 
+function isSafeHttps(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 const MINOR_SIGNAL = /\b(minor|underage|child|children|teen|teenager|adolescent)\b|trẻ\s*em|thiếu\s*niên|vị\s*thành\s*niên|chưa\s*đủ\s*tuổi/i;
 const SEXUAL_SIGNAL = /\b(sexual|sex|nude|nudity|porn|erotic|explicit|exploitation|abuse)\b|khiêu\s*dâm|tình\s*dục|khỏa\s*thân|gợi\s*dục|xâm\s*hại|bóc\s*lột/i;
 
@@ -28,71 +38,6 @@ type ImportRecord = {
   source_url?: unknown;
   manifest_url?: unknown;
 };
-
-type EvidenceReferences = {
-  distribution_evidence_ref: string;
-  age_evidence_ref: string;
-  consent_evidence_ref: string;
-};
-
-type EvidenceAttestation = {
-  attestation_id: string;
-  expires_at: string;
-};
-
-async function verifyEvidence(
-  env: PagesContext['env'],
-  sourceId: string,
-  references: EvidenceReferences,
-): Promise<{attestation?: EvidenceAttestation; response?: Response}> {
-  const verifierUrl = env.EVIDENCE_VERIFIER_URL;
-  const verifierToken = env.EVIDENCE_VERIFIER_TOKEN;
-  let parsedVerifierUrl: URL | null = null;
-  try { if (verifierUrl) parsedVerifierUrl = new URL(verifierUrl); } catch { /* invalid verifier URL */ }
-  if (!parsedVerifierUrl || parsedVerifierUrl.protocol !== 'https:' || !verifierToken) {
-    return {response: json({
-      error: 'evidence_verifier_not_configured',
-      message: 'Chưa cấu hình dịch vụ xác minh bằng chứng phía máy chủ. Bản ghi tiếp tục ở trạng thái chờ duyệt.',
-    }, 503)};
-  }
-  try {
-    const upstream = await fetch(parsedVerifierUrl, {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
-      headers: {
-        authorization: 'Bearer ' + verifierToken,
-        'content-type': 'application/json',
-        accept: 'application/json',
-      },
-      body: JSON.stringify({source_id: sourceId, evidence: references}),
-    });
-    if (!upstream.ok) {
-      return {response: json({error: 'evidence_verification_failed', message: 'Dịch vụ xác minh chưa chấp thuận bằng chứng.'}, 422)};
-    }
-    const result: unknown = await upstream.json();
-    if (!result || typeof result !== 'object' || Array.isArray(result)) {
-      return {response: json({error: 'invalid_evidence_verifier_response'}, 502)};
-    }
-    const value = result as Record<string, unknown>;
-    const checks = value.checks && typeof value.checks === 'object' && !Array.isArray(value.checks)
-      ? value.checks as Record<string, unknown> : {};
-    const expiresAt = typeof value.expires_at === 'string' ? Date.parse(value.expires_at) : NaN;
-    if (
-      value.verified !== true ||
-      typeof value.attestation_id !== 'string' || !value.attestation_id.trim() ||
-      !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
-      checks.distribution_rights !== 'verified' ||
-      checks.age !== 'verified' ||
-      checks.consent !== 'verified'
-    ) {
-      return {response: json({error: 'evidence_not_verified', message: 'Bằng chứng chưa vượt qua đầy đủ các bước xác minh quyền phân phối, độ tuổi và đồng ý.'}, 422)};
-    }
-    return {attestation: {attestation_id: value.attestation_id, expires_at: new Date(expiresAt).toISOString()}};
-  } catch {
-    return {response: json({error: 'evidence_verifier_unavailable'}, 503)};
-  }
-}
 
 type InvalidRecordDetail = {
   index: number;
@@ -162,8 +107,8 @@ async function validateImportPayload(bodyText: string): Promise<Response | null>
     });
     if (attemptsToPublish) {
       return json({
-        error: 'evidence_verification_required',
-        message: 'Upload đã xử lý xong nhưng vẫn phải chờ kiểm duyệt quyền phân phối, độ tuổi và sự đồng ý. Không thể tự động xuất bản chỉ dựa trên trạng thái Cloudflare Stream.',
+        error: 'manual_review_required',
+        message: 'Upload đã xử lý xong nhưng vẫn phải chờ Admin kiểm tra quyền phân phối, độ tuổi, sự đồng ý và an toàn nội dung. Không thể tự động xuất bản chỉ dựa trên trạng thái Cloudflare Stream.',
       }, 409);
     }
     return null;
@@ -192,6 +137,71 @@ async function validateImportPayload(bodyText: string): Promise<Response | null>
     message: `${label} bị từ chối: ${first.message} Không có nguồn nào được nhập; hãy sửa hoặc thay URL.`,
     details,
   }, 422);
+}
+
+
+function isSafePublicPosterTarget(raw: string): URL | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null;
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+        host.endsWith('.internal') || host === 'metadata.google.internal' || host.includes(':')) return null;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return null;
+    if (!host.includes('.') || host.length > 253) return null;
+    url.hash = '';
+    return url;
+  } catch { return null; }
+}
+
+export async function proxyAdminPoster(context: PagesContext): Promise<Response> {
+  const {request} = context;
+  if (request.method !== 'GET') return json({error: 'method_not_allowed'}, 405);
+  const denied = await requireSession(context);
+  if (denied) return denied;
+  const raw = new URL(request.url).searchParams.get('url') || '';
+  if (!raw || raw.length > 2048) return json({error: 'invalid_poster_url'}, 400);
+  let target = isSafePublicPosterTarget(raw);
+  if (!target) return json({error: 'unsafe_poster_url'}, 400);
+  try {
+    let upstream: Response | null = null;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      upstream = await fetch(target.toString(), {
+        method: 'GET', redirect: 'manual',
+        headers: {accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*;q=0.9,*/*;q=0.1'},
+      });
+      if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
+      const location = upstream.headers.get('location');
+      if (!location || hop === 3) return json({error: 'poster_redirect_rejected'}, 502);
+      const next = isSafePublicPosterTarget(new URL(location, target).toString());
+      if (!next) return json({error: 'unsafe_poster_redirect'}, 502);
+      target = next;
+    }
+    if (!upstream || !upstream.ok) return json({error: 'poster_upstream_unavailable'}, 502);
+    const contentType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!contentType.startsWith('image/')) return json({error: 'poster_response_not_image'}, 415);
+    const maxBytes = 8 * 1024 * 1024;
+    if (Number(upstream.headers.get('content-length') || 0) > maxBytes) return json({error: 'poster_too_large'}, 413);
+    if (!upstream.body) return json({error: 'poster_empty'}, 502);
+    const reader = upstream.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) { await reader.cancel(); return json({error: 'poster_too_large'}, 413); }
+      chunks.push(part.value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return new Response(bytes, {status: 200, headers: {
+      'content-type': contentType, 'content-length': String(total),
+      'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+    }});
+  } catch { return json({error: 'poster_fetch_failed'}, 502); }
 }
 
 export async function validateAdminSourceUrl(context: PagesContext): Promise<Response> {
@@ -232,23 +242,30 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   const {request, env} = context;
   const path = new URL(request.url).pathname;
   const base = '/api/admin/video-sources';
+  const auditPath = path === base + '/audit';
   const recordAction = path.match(/^\/api\/admin\/video-sources\/([^/]+)\/(rights|review)$/);
+  const bulkReview = path === base + '/review-bulk';
+  const sourceUpdate = request.method === 'PATCH' && path !== base + '/import' && !auditPath
+    ? path.match(/^\/api\/admin\/video-sources\/([^/]+)$/) : null;
   let upstreamPath: string;
   let method: string;
-  if (path === base) {
-    upstreamPath = base;
+  if (auditPath) {
+    upstreamPath = '';
     method = 'GET';
-  } else if (path === base + '/import') {
+  } else if (path === base) {
+    upstreamPath = base + new URL(request.url).search;
+    method = 'GET';
+  } else if (path === base + '/import' || bulkReview) {
     upstreamPath = path;
     method = 'POST';
-  } else if (recordAction) {
+  } else if (recordAction || sourceUpdate) {
     let id: string;
-    try { id = decodeURIComponent(recordAction[1]); }
+    try { id = decodeURIComponent((recordAction || sourceUpdate)![1]); }
     catch { return json({error: 'invalid_id'}, 400); }
-    if (!id || id.length > 256 || /[/\\]/.test(id) || id === '.' || id === '..') {
+    if (!id || id.length > 256 || /[/\\\\]/.test(id) || id === '.' || id === '..') {
       return json({error: 'invalid_id'}, 400);
     }
-    upstreamPath = base + '/' + encodeURIComponent(id) + '/' + recordAction[2];
+    upstreamPath = base + '/' + encodeURIComponent(id) + (recordAction ? '/' + recordAction[2] : '');
     method = 'PATCH';
   } else {
     return json({error: 'not_found'}, 404);
@@ -257,9 +274,24 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   const denied = await requireSession(context);
   if (denied) return denied;
   if (method !== 'GET' && !sameOrigin(request)) return json({error: 'forbidden_origin'}, 403);
+
+  if (auditPath) {
+    if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
+    try {
+      const result = await env.DB.prepare(
+        'SELECT id, source_id, action, reviewer_id, reason, attestation_json, outcome, upstream_status, created_at, completed_at FROM admin_review_audit ORDER BY created_at DESC LIMIT 100',
+      ).all<Record<string, unknown>>();
+      return json({items: result.results});
+    } catch {
+      return json({error: 'admin_audit_unavailable'}, 503);
+    }
+  }
+
   if (!validConfig(env)) return json({error: 'admin_proxy_not_configured'}, 503);
 
   let bodyText: string | undefined;
+  let auditId: string | null = null;
+  const auditIds: string[] = [];
   if (method !== 'GET') {
     bodyText = await request.text();
     if (bodyText.length > MAX_IMPORT_BODY_BYTES) return json({error: 'payload_too_large'}, 413);
@@ -267,43 +299,148 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       const rejection = await validateImportPayload(bodyText);
       if (rejection) return rejection;
     }
-    if (recordAction && (recordAction[2] === 'rights' || recordAction[2] === 'review')) {
+    if (bulkReview) {
       let payload: unknown;
       try { payload = JSON.parse(bodyText); } catch { return json({error: 'invalid_json'}, 400); }
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
       const item = payload as Record<string, unknown>;
-      if (recordAction[2] === 'review' && item.action !== 'approve') {
-        // Reject/restrict actions do not require evidence approval.
-      } else {
-        const references: EvidenceReferences = {
-          distribution_evidence_ref: typeof item.distribution_evidence_ref === 'string' ? item.distribution_evidence_ref.trim() : '',
-          age_evidence_ref: typeof item.age_evidence_ref === 'string' ? item.age_evidence_ref.trim() : '',
-          consent_evidence_ref: typeof item.consent_evidence_ref === 'string' ? item.consent_evidence_ref.trim() : '',
-        };
-        if (Object.values(references).some((value) => !value || value.length > 2048)) {
-          return json({error: 'evidence_references_required'}, 400);
+      const action = item.action === 'approve' || item.action === 'reject' ? item.action : '';
+      const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
+      const ids = Array.isArray(item.source_ids) ? [...new Set(item.source_ids.filter((value): value is string => typeof value === 'string' && value.length > 0))] : [];
+      const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
+        ? item.manual_attestation as Record<string, unknown> : {};
+      const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
+      if (!action || !reason || reason.length > 2000 || !ids.length || ids.length > 50 ||
+          (action === 'approve' && requiredChecks.some((key) => supplied[key] !== true))) {
+        return json({error: 'bulk_review_requires_action_reason_ids_and_complete_attestation'}, 400);
+      }
+      if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
+      const auditDb = env.DB;
+      try {
+        for (const sourceId of ids) {
+          const id = crypto.randomUUID();
+          auditIds.push(id);
+          const inserted = await auditDb.prepare(
+            'INSERT INTO admin_review_audit (id, source_id, action, reviewer_id, reason, attestation_json, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          ).bind(id, sourceId, action, 'kinostream-admin', reason, JSON.stringify(action === 'approve' ? supplied : {}), 'pending').run();
+          if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
         }
-        let sourceId: string;
-        try { sourceId = decodeURIComponent(recordAction[1]); } catch { return json({error: 'invalid_id'}, 400); }
-        const verified = await verifyEvidence(env, sourceId, references);
-        if (verified.response) return verified.response;
-        const attestation = verified.attestation!;
-        const normalized = {
-          ...item,
-          ...references,
+      } catch {
+        return json({error: 'admin_audit_write_failed'}, 503);
+      }
+    }
+    if (recordAction || sourceUpdate) {
+      let payload: unknown;
+      try { payload = JSON.parse(bodyText); } catch { return json({error: 'invalid_json'}, 400); }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
+      const item = payload as Record<string, unknown>;
+      const action = sourceUpdate ? 'poster_update' : recordAction![2] === 'rights' ? 'rights' : String(item.action || 'review');
+      const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
+      if (!reason || reason.length > 2000) return json({error: 'invalid_review_reason'}, 400);
+
+      if (sourceUpdate) {
+        const hasPoster = item.thumbnail_url !== undefined;
+        const hasPlayback = item.stream_url !== undefined;
+        if (!hasPoster && !hasPlayback) return json({error: 'media_url_required'}, 400);
+        if (hasPoster && !isSafeHttps(item.thumbnail_url)) return json({error: 'valid_https_thumbnail_required'}, 400);
+        if (hasPlayback && !isSafeHttps(item.stream_url)) {
+          return json({error: 'valid_https_stream_url_required'}, 400);
+        }
+        if (typeof item.stream_url === 'string' && /\/live-bvc\/|\/live\//i.test(item.stream_url)) {
+          return json({error: 'vod_stream_url_required'}, 400);
+        }
+      } else if ((recordAction![2] === 'review' && item.action === 'approve') || recordAction![2] === 'rights') {
+        const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
+          ? item.manual_attestation as Record<string, unknown> : {};
+        const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
+        if (requiredChecks.some((key) => supplied[key] !== true)) {
+          return json({
+            error: 'manual_attestation_required',
+            message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.',
+            message: 'Cần xác nhận đã kiểm tra quyền phân phối, độ tuổi người trưởng thành, sự đồng ý và an toàn nội dung cho chính video này.',
+          }, 400);
+        }
+        const reviewerId = 'kinostream-admin';
+        const reviewedAt = new Date().toISOString();
+        auditId = crypto.randomUUID();
+        const attestation = {
+          distribution_rights: true,
+          adult_age: true,
+          informed_consent: true,
+          content_safety: true,
+          method: 'manual_admin_attestation',
+          reviewer_id: reviewerId,
+          reviewed_at: reviewedAt,
+          audit_id: auditId,
+        };
+        const metadata = item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
+          ? item.metadata as Record<string, unknown> : {};
+        Object.assign(item, {
+          manual_attestation: attestation,
           distribution_rights_verified: true,
           age_verified: true,
           consent_verified: true,
-          valid_until: attestation.expires_at,
-          verification_attestation_id: attestation.attestation_id,
-          verification_method: 'server_evidence_verifier',
-        };
-        bodyText = JSON.stringify(recordAction[2] === 'rights'
-          ? normalized
-          : {...normalized, action: 'approve'});
+          safety_status: 'ADMIN_REVIEWED_SAFE',
+          safety_classification: 'ADMIN_REVIEWED_SAFE',
+          rights_status: 'verified',
+          publication_status: 'published',
+          verification_method: 'manual_admin_attestation',
+          verification_attestation_id: auditId,
+          attested_by: reviewerId,
+          attested_at: reviewedAt,
+          metadata: {
+            ...metadata,
+            manual_attestation: attestation,
+            distribution_rights_verified: true,
+            age_verified: true,
+            consent_verified: true,
+            verification_method: 'manual_admin_attestation',
+            verification_attestation_id: auditId,
+            safety_status: 'ADMIN_REVIEWED_SAFE',
+            safety_classification: 'ADMIN_REVIEWED_SAFE',
+            rights_status: 'verified',
+            publication_status: 'published',
+          },
+        });
+        if (recordAction && recordAction[2] === 'review') item.action = 'approve';
+        bodyText = JSON.stringify(item);
+      }
+
+      if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
+      if (!auditId) auditId = crypto.randomUUID();
+      try {
+        const inserted = await env.DB.prepare(
+          'INSERT INTO admin_review_audit (id, source_id, action, reviewer_id, reason, attestation_json, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        ).bind(
+          auditId,
+          decodeURIComponent((recordAction || sourceUpdate)![1]),
+          action,
+          'kinostream-admin',
+          reason,
+          JSON.stringify(sourceUpdate ? {changed_fields: [...(typeof item.thumbnail_url === 'string' ? ['thumbnail_url'] : []), ...(typeof item.stream_url === 'string' ? ['stream_url'] : [])], ...(typeof item.thumbnail_url === 'string' ? {thumbnail_url: item.thumbnail_url} : {}), ...(typeof item.stream_url === 'string' ? {stream_url: item.stream_url} : {})} : item.manual_attestation && typeof item.manual_attestation === 'object' ? item.manual_attestation : {}),
+          'pending',
+        ).run();
+        if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
+        auditIds.push(auditId);
+      } catch {
+        return json({error: 'admin_audit_write_failed'}, 503);
       }
     }
   }
+
+  const finishAudit = async (outcome: 'succeeded' | 'failed', status: number) => {
+    const ids = auditIds.length ? auditIds : auditId ? [auditId] : [];
+    if (!ids.length || !env.DB) return;
+    try {
+      for (const id of ids) {
+        await env.DB.prepare(
+          'UPDATE admin_review_audit SET outcome = ?, upstream_status = ?, completed_at = strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\') WHERE id = ?',
+        ).bind(outcome, status, id).run();
+      }
+    } catch {
+      // Pending audit rows remain visible if completion recording fails.
+    }
+  };
 
   try {
     const upstream = await fetch(new URL(upstreamPath, env.AI_BOT_API_BASE), {
@@ -316,13 +453,14 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       },
       body: bodyText,
     });
-    // Keep authentication failure at the upstream distinct from a missing local session.
+    await finishAudit(upstream.ok ? 'succeeded' : 'failed', upstream.status);
     if (upstream.status === 401) return json({error: 'admin_upstream_unauthorized'}, 502);
     return new Response(upstream.body, {
       status: upstream.status,
       headers: {'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff'},
     });
   } catch {
+    await finishAudit('failed', 502);
     return json({error: 'admin_upstream_unavailable'}, 502);
   }
 }

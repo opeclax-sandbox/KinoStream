@@ -46,7 +46,13 @@ function qualityLabel(height: number): string {
   return `${height}p`;
 }
 
-type PlaybackStatus = 'connecting' | 'playing' | 'error';
+function playbackErrorName(error: unknown): string {
+  return error && typeof error === 'object' && 'name' in error
+    ? String((error as {name?: unknown}).name || '')
+    : '';
+}
+
+type PlaybackStatus = 'connecting' | 'playing' | 'ready' | 'error';
 
 export function VideoPlayerModal({
   item,
@@ -165,6 +171,23 @@ export function VideoPlayerModal({
       }
     };
 
+    const handlePlayRejected = (error: unknown) => {
+      if (cancelled) return;
+      const name = playbackErrorName(error);
+      setIsPlaying(false);
+      if (name === 'AbortError') return;
+      if (name === 'NotAllowedError') {
+        if (connectTimeout !== null) {
+          window.clearTimeout(connectTimeout);
+          connectTimeout = null;
+        }
+        setPlaybackStatus('ready');
+        setPlaybackErrorMessage('Safari trên iPhone có thể chặn tự động phát. Chạm nút PHÁT VIDEO để bắt đầu.');
+        return;
+      }
+      advanceSource();
+    };
+
     // Only the actual "playing" event confirms that this source is working.
     videoEl.addEventListener('playing', handlePlaying);
     videoEl.addEventListener('error', handleVideoError);
@@ -192,19 +215,11 @@ export function VideoPlayerModal({
       setCurrentQuality('Nguồn gốc');
       videoEl.src = streamUrl;
       videoEl.muted = isMuted;
-      videoEl.play().catch(() => {
-        if (!cancelled) {
-          setIsPlaying(false);
-        }
-      });
+      videoEl.play().catch(handlePlayRejected);
     } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
       // Prefer native HLS where available (notably Safari) without loading hls.js.
       videoEl.src = streamUrl;
-      videoEl.play().catch(() => {
-        if (!cancelled) {
-          setIsPlaying(false);
-        }
-      });
+      videoEl.play().catch(handlePlayRejected);
     } else {
       // hls.js is large; load it only after a user opens an HLS stream.
       const startHlsPlayback = async () => {
@@ -246,9 +261,7 @@ export function VideoPlayerModal({
             videoEl.muted = isMuted;
             const playPromise = videoEl.play();
             if (playPromise && typeof playPromise.catch === 'function') {
-              playPromise.catch(() => {
-                if (!cancelled) setIsPlaying(false);
-              });
+              playPromise.catch(handlePlayRejected);
             }
           });
 
@@ -446,8 +459,21 @@ export function VideoPlayerModal({
       if (videoRef.current.paused) {
         videoRef.current
           .play()
-          .then(() => setIsPlaying(true))
-          .catch(() => setIsPlaying(false));
+          .then(() => {
+            setIsPlaying(true);
+            setPlaybackStatus('playing');
+            setPlaybackErrorMessage('');
+          })
+          .catch((error: unknown) => {
+            setIsPlaying(false);
+            if (playbackErrorName(error) === 'NotAllowedError') {
+              setPlaybackStatus('ready');
+              setPlaybackErrorMessage('Trình duyệt đã chặn tự động phát. Chạm PHÁT VIDEO để thử lại.');
+            } else {
+              setPlaybackStatus('error');
+              setPlaybackErrorMessage('Trình duyệt không thể bắt đầu phát nguồn video này.');
+            }
+          });
       } else {
         videoRef.current.pause();
         setIsPlaying(false);
@@ -563,11 +589,25 @@ export function VideoPlayerModal({
                     onEnded={() => setIsPlaying(false)}
                   />
 
+                  {playbackStatus === 'ready' && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/85 px-4 text-center">
+                      <p className="max-w-xs text-xs leading-relaxed text-zinc-300">{playbackErrorMessage}</p>
+                      <button
+                        type="button"
+                        onClick={handleTogglePlay}
+                        className="inline-flex min-h-[48px] items-center gap-2 border border-white bg-white px-5 text-xs font-bold tracking-wider text-black"
+                      >
+                        <Play className="h-4 w-4" />
+                        PHÁT VIDEO
+                      </button>
+                    </div>
+                  )}
+
                   {playbackStatus === 'connecting' && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/90 px-4 text-center">
                       <RefreshCw className="h-6 w-6 animate-spin text-white" aria-hidden="true" />
                       <p className="font-mono text-xs text-zinc-300">
-                        Đang kết nối luồng {item.hlsTag}...
+                        Đang kết nối {activeSource?.label || item.hlsTag}...
                       </p>
                     </div>
                   )}
