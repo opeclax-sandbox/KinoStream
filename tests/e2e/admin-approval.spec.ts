@@ -99,6 +99,6 @@ test('manual approval keeps a record without a VOD URL pending and explains the 
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(reviewPanel).toBeVisible();
-  await expect(reviewPanel.getByRole('alert')).toContainText('Nguồn phải là video VOD HTTPS hợp lệ');
+  await expect(page.getByRole('status')).toContainText('Nguồn phải là video VOD HTTPS hợp lệ');
   expect(writes).toEqual([]);
 });
