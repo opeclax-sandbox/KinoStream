@@ -612,7 +612,11 @@ export default function AdminApp() {
   };
 
   const handleConfirmApproval = async (record: AdminSourceRecord) => {
-    if (approvalInFlightRef.current.has(record.id) || approvalBusyId) return;
+    if (approvalInFlightRef.current.has(record.id)) return;
+    if (approvalBusyId) {
+      setApprovalFeedback((current) => ({...current, [record.id]: 'Một video khác đang được xử lý. Chờ thao tác đó kết thúc rồi thử lại.'}));
+      return;
+    }
     const attestation = approvalAttestations[record.id] || {
       distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
     };
@@ -1414,12 +1418,14 @@ export default function AdminApp() {
                           <button type="button"
                             data-testid="confirm-video-approval"
                             aria-label={'Phê duyệt video ' + src.title}
-                            onPointerUp={(event) => {
-                              if (event.pointerType === 'touch') void handleConfirmApproval(src);
+                            aria-busy={approvalBusyId === src.id}
+                            onTouchEnd={(event) => {
+                              if (event.cancelable) event.preventDefault();
+                              void handleConfirmApproval(src);
                             }}
                             onClick={() => void handleConfirmApproval(src)}
                             disabled={approvalBusyId === src.id}
-                            className="relative z-10 flex min-h-[64px] w-full touch-manipulation select-none items-center justify-center border-2 border-emerald-300 bg-emerald-500 px-3 text-base font-bold text-black active:bg-emerald-400 disabled:cursor-wait disabled:opacity-60">
+                            className="relative z-20 flex min-h-[64px] w-full touch-manipulation select-none items-center justify-center border-2 border-emerald-300 bg-emerald-500 px-3 text-base font-bold text-black active:bg-emerald-400 disabled:cursor-wait disabled:opacity-60">
                             {approvalBusyId === src.id ? 'ĐANG GHI NHẬN…' : 'PHÊ DUYỆT VIDEO'}
                           </button>
                         </section>
