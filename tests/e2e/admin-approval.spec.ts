@@ -52,12 +52,20 @@ test('admin approval uses the inline manual panel and persists rights before rev
   await confirm.tap();
   await expect(reviewPanel.getByRole('alert')).toContainText('Hãy tích đủ bốn xác nhận kiểm duyệt');
   for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
+  await confirm.scrollIntoViewIfNeeded();
   const hitTarget = await confirm.evaluate((button) => {
     const rect = button.getBoundingClientRect();
-    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    return Boolean(hit && button.contains(hit));
+    const x = Math.max(0, Math.min(window.innerWidth - 1, rect.left + rect.width / 2));
+    const y = Math.max(0, Math.min(window.innerHeight - 1, rect.top + rect.height / 2));
+    const stack = document.elementsFromPoint(x, y).slice(0, 6).map((node) => {
+      const element = node as HTMLElement;
+      return element.tagName.toLowerCase() + (element.id ? '#' + element.id : '') +
+        (typeof element.className === 'string' && element.className ? '.' + element.className.trim().replace(/\\s+/g, '.') : '');
+    });
+    return {insideViewport: rect.bottom > 0 && rect.top < window.innerHeight, receivesTap: Boolean(stack.length && button.contains(document.elementFromPoint(x, y))), stack};
   });
-  expect(hitTarget).toBe(true);
+  expect(hitTarget.insideViewport, JSON.stringify(hitTarget)).toBe(true);
+  expect(hitTarget.receivesTap, JSON.stringify(hitTarget)).toBe(true);
   await confirm.tap();
 
   await expect(reviewPanel).toHaveCount(0);
