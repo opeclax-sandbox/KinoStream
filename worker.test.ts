@@ -432,6 +432,49 @@ const verifiedCatalogEvidence = {
   valid_until: '2099-12-31T23:59:59.000Z',
 };
 
+test('HXX catalog adapter exposes only playable MP4/HLS cards and converts approved player descriptors', async (t) => {
+  const env = {...fixtures(t), HXX_VIDEO_API_BASE: 'https://hxx-api.example.test'};
+  const upstream = t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, options: RequestInit) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, env.HXX_VIDEO_API_BASE);
+    assert.equal(options.method, 'GET');
+    assert.equal(options.redirect, 'error');
+    assert.equal(new Headers(options.headers).get('authorization'), null);
+    if (url.pathname === '/api/videos') {
+      assert.equal(url.searchParams.get('page'), '1');
+      assert.equal(url.searchParams.get('limit'), '100');
+      return Response.json({items: [
+        {id: 'hxx-hls-1', title: 'Licensed HLS', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'hls', poster_url: 'https://img.example.test/hls.jpg'},
+        {id: 'hxx-mp4-1', title: 'Licensed MP4', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'mp4', poster_url: 'https://img.example.test/mp4.jpg'},
+        {id: 'hxx-iframe-1', title: 'Iframe not supported in native player', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'iframe'},
+        {id: 'hxx-blocked-1', title: 'Blocked source', playback_available: false, playback_type: 'hls'},
+      ], has_more: false});
+    }
+    assert.equal(url.pathname, '/api/videos/hxx-hls-1/playback');
+    return Response.json({video_id: 'hxx-hls-1', player: {
+      kind: 'hls', url: 'https://media.example.test/licensed/master.m3u8',
+      mime_type: 'application/vnd.apple.mpegurl', provider_host: 'media.example.test',
+    }});
+  });
+  const request = (path: string) => worker.fetch(new Request(origin + path), env);
+
+  const catalog = await request('/api/video-catalog?limit=100&offset=0');
+  assert.equal(catalog.status, 200);
+  const payload = await catalog.json() as {items: Array<{id: string; thumbnail_url: string | null}>; has_more: boolean};
+  assert.deepEqual(payload.items.map(item => item.id), ['hxx-hls-1', 'hxx-mp4-1']);
+  assert.equal(payload.items[0].thumbnail_url, 'https://img.example.test/hls.jpg');
+  assert.equal(payload.has_more, false);
+
+  const playback = await request('/api/video-sources/hxx-hls-1/playback');
+  assert.equal(playback.status, 200);
+  assert.deepEqual(await playback.json(), {
+    video_id: 'hxx-hls-1',
+    stream_url: 'https://media.example.test/licensed/master.m3u8',
+    sources: [{url: 'https://media.example.test/licensed/master.m3u8', type: 'application/vnd.apple.mpegurl', label: 'HLS'}],
+  });
+  assert.equal(upstream.mock.callCount(), 2);
+});
+
 test('public catalog exposes only approved cards with a verified playable source', async (t) => {
   const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, options: RequestInit) => {
