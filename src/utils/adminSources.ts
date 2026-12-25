@@ -436,7 +436,7 @@ export function adminSourceToMediaItem(src: AdminSourceRecord): MediaItem {
     resolution: src.resolution,
     hlsTag: tag,
     director: src.origin,
-    thumbnail: null,
+    thumbnail: src.thumbnailUrl || null,
     accentGradient: 'from-rose-950/60 via-[#1e1e22] to-[#161618]',
     streamUrl: src.streamUrl,
   };
