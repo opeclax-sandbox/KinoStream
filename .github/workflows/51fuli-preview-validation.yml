@@ -1,0 +1,43 @@
+name: 51fuli Preview Import Guard Validation
+
+on:
+  push:
+    branches:
+      - feat/51fuli-source-audit-preview
+    paths:
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/51fuli-preview-validation.yml"
+  pull_request:
+    branches:
+      - feat/free-live-video-preview
+    paths:
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/51fuli-preview-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Preview branch
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: TypeScript check
+        run: npm run lint
+      - name: Admin source import guard tests
+        run: npm run test:admin-sources
+      - name: Build Preview application
+        run: npm run build
