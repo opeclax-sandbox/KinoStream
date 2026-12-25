@@ -6,6 +6,7 @@ import {DragShareFloat} from './components/DragShareFloat';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {DiscoveryCategoryHub} from './components/DiscoveryCategoryHub';
+import {resolveAppUrl} from './utils/assetUrl';
 import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, isLiveMediaRecord, normalizePlaybackSources, toggleSavedId} from './utils/mediaCatalog';
 
 type NavTab = 'home' | 'videos' | 'discover' | 'saved' | 'profile' | 'player';
@@ -72,6 +73,7 @@ export default function App() {
   const [catalog, setCatalog] = useState<MediaItem[]>([]);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [catalogError, setCatalogError] = useState('');
+  const [heroItemId, setHeroItemId] = useState<string | null>(null);
   const [savedIds, setSavedIds] = useState<string[]>(() => readIds(SAVED_STORAGE_KEY));
   const [recentIds, setRecentIds] = useState<string[]>(() => readIds(RECENT_STORAGE_KEY));
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
@@ -166,6 +168,24 @@ export default function App() {
     category, query, sort, onlySavedIds: activeTab === 'saved' ? savedIds : undefined,
   }), [catalog, category, query, sort, activeTab, savedIds]);
   const recentItems = useMemo(() => recentIds.map((id) => catalog.find((item) => item.id === id)).filter((item): item is MediaItem => Boolean(item)).slice(0, 6), [recentIds, catalog]);
+  const heroItems = useMemo(() => catalog.filter((item) => item.approvalStatus === 'approved' && Boolean(item.thumbnail)), [catalog]);
+  const heroItem = heroItems.find((item) => item.id === heroItemId) ?? null;
+
+  useEffect(() => {
+    if (heroItems.length === 0) { setHeroItemId(null); return; }
+    setHeroItemId((current) => heroItems.some((item) => item.id === current) ? current : heroItems[Math.floor(Math.random() * heroItems.length)]!.id);
+  }, [heroItems]);
+
+  useEffect(() => {
+    if (activeTab !== 'home' || heroItems.length < 2) return;
+    const rotate = window.setInterval(() => {
+      setHeroItemId((current) => {
+        const choices = heroItems.filter((item) => item.id !== current);
+        return choices[Math.floor(Math.random() * choices.length)]?.id ?? current;
+      });
+    }, 5000);
+    return () => window.clearInterval(rotate);
+  }, [activeTab, heroItems]);
   const upNext = useMemo(() => activeVideo ? catalog.filter((item) => item.id !== activeVideo.id).slice(0, 5) : [], [catalog, activeVideo]);
 
   const handleHiddenAdminTap = (event: MouseEvent<HTMLDivElement>) => {
@@ -304,16 +324,15 @@ export default function App() {
               </section>
             ) : activeTab === 'discover' ? (
               <section className="space-y-4">
+                <div className="grid grid-cols-2 border border-white/15" aria-label="Chuyển nội dung"><button type="button" onClick={() => selectTab('discover')} className="min-h-11 bg-white text-xs font-bold tracking-[0.16em] text-black">DISCOVER</button><button type="button" onClick={() => selectTab('videos')} className="min-h-11 text-xs font-bold tracking-[0.16em] text-zinc-300">TẤT CẢ</button></div>
                 <div><p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">DISCOVER</p><h1 className="font-display text-2xl font-bold text-white">Khám phá video</h1></div>
-                <DiscoveryCategoryHub onSelect={(term) => { setCategory('all'); setQuery(term); selectTab('videos'); }} />
+                <DiscoveryCategoryHub selectedCategory={category} onSelectCategory={(value) => { setCategory(value); setQuery(''); }} onSelect={(term) => { setCategory('all'); setQuery(term); setActiveTab('videos'); setMenuOpen(false); }} />
               </section>
             ) : (
               <>
-                <section aria-label="Trang chủ video" className="space-y-2">
-                  <p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">VITAMIN.LIVE</p>
-                  <h1 className="font-display text-2xl font-bold tracking-tight text-white">{activeTab === 'saved' ? 'Video đã lưu' : activeTab === 'videos' ? 'Tất cả video' : 'Trang chủ'}</h1>
-                  <p className="text-sm text-zinc-400">Chỉ video đã duyệt, đủ bằng chứng quyền phân phối và xác minh an toàn mới xuất hiện.</p>
-                </section>
+                {activeTab !== 'saved' && <div className="grid grid-cols-2 border border-white/15" aria-label="Chuyển nội dung"><button type="button" onClick={() => selectTab('discover')} className="min-h-11 text-xs font-bold tracking-[0.16em] text-zinc-300">DISCOVER</button><button type="button" onClick={() => selectTab('videos')} className={`min-h-11 text-xs font-bold tracking-[0.16em] ${activeTab === 'videos' ? 'bg-white text-black' : 'text-zinc-300'}`}>TẤT CẢ</button></div>}
+                {activeTab === 'home' && heroItem && <section aria-label="Video nổi bật tự động" className="relative isolate min-h-[330px] overflow-hidden border border-white/15 bg-zinc-950" data-testid="random-video-banner"><img src={resolveAppUrl(heroItem.thumbnail!)} alt={`Ảnh bìa: ${heroItem.title}`} className="absolute inset-0 h-full w-full object-cover" loading="eager" decoding="async" /><div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-black/10" /><div className="absolute inset-x-0 bottom-0 space-y-3 p-4"><p className="font-mono text-[10px] tracking-[0.2em] text-zinc-300">VIDEO ĐÃ PHÊ DUYỆT · TỰ ĐỘNG ĐỔI MỖI 5 GIÂY</p><h1 className="line-clamp-2 font-display text-2xl font-bold text-white">{heroItem.title}</h1><p className="line-clamp-2 text-xs text-zinc-300">{heroItem.description || heroItem.categoryLabel}</p><button type="button" onClick={() => { void openVideo(heroItem); }} className="min-h-11 border border-white bg-white px-5 text-xs font-bold tracking-wider text-black">PHÁT VIDEO</button></div></section>}
+                {activeTab !== 'home' && <section aria-label="Tiêu đề danh sách video"><h1 className="font-display text-2xl font-bold tracking-tight text-white">{activeTab === 'saved' ? 'Video đã lưu' : 'Tất cả video'}</h1></section>}
                 {recentItems.length > 0 && activeTab !== 'saved' && (
                   <section aria-label="Đã xem gần đây" className="space-y-2">
                     <div className="flex items-center justify-between"><h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-300">Đã xem gần đây</h2><button type="button" onClick={() => setRecentIds([])} className="text-xs text-zinc-400">Xóa</button></div>
@@ -322,7 +341,7 @@ export default function App() {
                 )}
                 <section aria-label="Tìm kiếm và lọc video" className="space-y-3">
                   <div className="relative"><label htmlFor="video-search" className="sr-only">Tìm video</label><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" /><input id="video-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm phim, tài liệu…" className="min-h-[44px] w-full border border-white/15 bg-[#080808] pl-10 pr-3 text-base text-white placeholder:text-zinc-500" /></div>
-                  <div className="grid grid-cols-2 gap-2"><select aria-label="Danh mục" value={category} onChange={(event) => setCategory(event.target.value as MediaCategory)} className="min-h-[42px] border border-white/15 bg-black px-2 text-xs text-white"><option value="all">Tất cả danh mục</option><option value="cinema">Điện ảnh</option><option value="documentary">Tài liệu</option><option value="music">Âm nhạc</option><option value="sports">Thể thao</option><option value="culture">Văn hóa</option></select><select aria-label="Sắp xếp" value={sort} onChange={(event) => setSort(event.target.value as SortMode)} className="min-h-[42px] border border-white/15 bg-black px-2 text-xs text-white"><option value="featured">Nổi bật</option><option value="views">Lượt xem</option><option value="duration">Thời lượng</option></select></div>
+                  <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => selectTab('discover')} className="min-h-[42px] border border-white/15 bg-black px-2 text-xs font-semibold tracking-wider text-white">DISCOVER · CHỦ ĐỀ</button><select aria-label="Sắp xếp" value={sort} onChange={(event) => setSort(event.target.value as SortMode)} className="min-h-[42px] border border-white/15 bg-black px-2 text-xs text-white"><option value="featured">Nổi bật</option><option value="views">Lượt xem</option><option value="duration">Thời lượng</option></select></div>
                 </section>
                 {catalogError && <p role="alert" className="border border-amber-500/40 p-3 text-xs text-amber-200">{catalogError}</p>}
                 {playbackError && <div role="alert" className="flex items-center gap-2 border border-amber-500/40 p-3 text-xs text-amber-200"><span className="flex-1">{playbackError}</span><button type="button" onClick={() => setPlaybackError('')} aria-label="Đóng thông báo"><X className="h-4 w-4" /></button></div>}
