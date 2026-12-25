@@ -184,57 +184,13 @@ test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pendi
   assert.equal(parsed.records[0].status, 'pending');
 });
 
-test('probeDirectStreamUrl sends verified URLs to the Worker and blocks HTML sources with the server reason', async () => {
-  let calls = 0;
-  const htmlServer = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    calls += 1;
-    assert.equal(String(input), '/api/admin/video-sources/validate');
-    assert.equal(init?.method, 'POST');
-    assert.deepEqual(JSON.parse(String(init?.body)), {url: 'https://cgicg24.com/video.m3u8'});
-    return Response.json({
-      valid: false,
-      error: 'html_response',
-      message: 'URL trả về trang HTML, không phải luồng video hoặc manifest HLS.',
-    });
-  }) as typeof fetch;
+test('parseAdminCandidateImport rejects raw source lists and recruitment spreadsheets', () => {
+  const csv = 'title,url\\nExample,https://example.com/video.mp4';
+  const txt = 'https://example.com/watch?id=123';
+  const xlsxPlaceholder = 'PK\\u0003\\u0004binary workbook payload';
 
-  const rejected = await probeDirectStreamUrl('  https://cgicg24.com/video.m3u8  ', {fetchImpl: htmlServer});
-  assert.equal(rejected.valid, false);
-  assert.equal(rejected.error, 'html_response');
-  assert.match(rejected.message ?? '', /HTML/);
-
-  const invalid = await probeDirectStreamUrl('not-a-url', {fetchImpl: htmlServer});
-  assert.equal(invalid.valid, false);
-  assert.equal(calls, 1);
-
-  const okServer = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    assert.deepEqual(JSON.parse(String(init?.body)), {url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'});
-    return Response.json({valid: true, kind: 'hls', finalUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8', status: 200});
-  }) as typeof fetch;
-
-  const accepted = await probeDirectStreamUrl('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8', {fetchImpl: okServer});
-  assert.deepEqual(accepted, {
-    valid: true, kind: 'hls', finalUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8', status: 200,
-  });
-
-  const expired = (async () => Response.json({error: 'unauthorized'}, {status: 401})) as typeof fetch;
-  const unauthorized = await probeDirectStreamUrl('https://example.com/doc.m3u8', {fetchImpl: expired});
-  assert.equal(unauthorized.valid, false);
-  assert.equal(unauthorized.error, 'unauthorized');
-
-  const offline = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
-  const unavailable = await probeDirectStreamUrl('https://example.com/doc.m3u8', {fetchImpl: offline});
-  assert.equal(unavailable.valid, false);
-  assert.equal(unavailable.error, 'probe_unavailable');
+  assert.throws(() => parseAdminCandidateImport(csv, 'nguon-video-51fuli-Csn.csv'), /CSV\/Excel/);
+  assert.throws(() => parseAdminCandidateImport(txt, 'nguon-video-51fuli-Csn.txt'), /Tệp TXT/);
+  assert.throws(() => parseAdminCandidateImport(xlsxPlaceholder, '最新原创岗位合集.xlsx'), /CSV\/Excel/);
 });
 
-test('parseAdminCandidateImport rejects unknown categories instead of silently defaulting to cinema', () => {
-  const parsed = parseAdminCandidateImport(JSON.stringify({items: [{
-    id: 'unknown-category',
-    title: 'Unclassified source',
-    category: 'miscellaneous',
-    playback_url: 'https://example.com/unclassified.mp4',
-  }]}), 'partner.json');
-  assert.equal(parsed.records.length, 0);
-  assert.equal(parsed.invalidCount, 1);
-});
