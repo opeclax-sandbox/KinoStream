@@ -249,6 +249,9 @@ export default function AdminApp() {
   });
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
+  const [approvalTarget, setApprovalTarget] = useState<AdminSourceRecord | null>(null);
+  const [approvalAttestation, setApprovalAttestation] = useState<ManualAttestation>({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
+  const [approvalBusy, setApprovalBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -576,34 +579,52 @@ export default function AdminApp() {
     }
   };
 
-  const handleApprove = async (record: AdminSourceRecord) => {
+  const handleApprove = (record: AdminSourceRecord) => {
     const posterUrl = posterFor(record).trim();
+    const streamUrl = (record.streamUrl || '').trim();
     if (posterImageErrors[record.id] || !/^https:\/\//i.test(posterUrl)) {
       setNotice({type: 'error', message: 'Ảnh bìa chưa tải được hoặc chưa có URL HTTPS hợp lệ. Hãy nhập và lưu một ảnh bìa thật khác trước khi duyệt.'});
       return;
     }
-    const confirmed = window.confirm(
-      'Bạn xác nhận đã trực tiếp kiểm tra video "' + record.title + '": ảnh bìa thật, quyền phân phối hợp lệ, người xuất hiện đều là người trưởng thành, có sự đồng ý phù hợp và nội dung an toàn. Hệ thống sẽ ghi người duyệt, thời gian và quyết định vào nhật ký quản trị. Tiếp tục?'
-    );
-    if (!confirmed) return;
+    if (!/^https:\/\//i.test(streamUrl) || /\/live-bvc\/|\/live\//i.test(streamUrl) || /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
+      setNotice({type: 'error', message: 'Video chưa có nguồn VOD HTTPS hợp lệ. Không thể phê duyệt nguồn thiếu hoặc thuộc Live.'});
+      return;
+    }
+    setApprovalAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
+    setApprovalTarget(record);
+    setNotice(null);
+  };
+
+  const handleConfirmApproval = async () => {
+    const record = approvalTarget;
+    if (!record || approvalBusy) return;
+    if (!Object.values(approvalAttestation).every(Boolean)) {
+      setNotice({type: 'error', message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.'});
+      return;
+    }
+    const posterUrl = posterFor(record).trim();
+    setApprovalBusy(true);
     try {
       if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
           method: 'PATCH',
           body: JSON.stringify({
             thumbnail_url: posterUrl,
-            ...(record.streamUrl ? {stream_url: record.streamUrl} : {}),
-            reason: 'Admin saved automatically resolved VOD playback and poster URLs before approval.',
+            stream_url: record.streamUrl,
+            reason: 'Admin saved validated VOD playback and poster URLs before approval.',
           }),
         });
       }
+      const manualAttestation = {
+        ...approvalAttestation,
+        reviewer_id: 'kinostream-admin',
+        reviewed_at: new Date().toISOString(),
+      };
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
         method: 'PATCH',
         body: JSON.stringify({
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: {
-            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-          },
+          manual_attestation: manualAttestation,
         }),
       });
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
@@ -611,17 +632,18 @@ export default function AdminApp() {
         body: JSON.stringify({
           action: 'approve',
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: {
-            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-          },
+          manual_attestation: manualAttestation,
         }),
       });
       await reloadSources();
       if (signal.aborted) return;
-      setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt thủ công và nhật ký cho ' + record.title + '.'});
+      setApprovalTarget(null);
+      setNotice({type: 'success', message: 'HGXXX đã xác nhận duyệt video ' + record.title + ' và cập nhật hàng chờ.'});
     } catch (error) {
       if (signal.aborted) return;
-      setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX từ chối duyệt.'});
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX từ chối duyệt video. Video vẫn được giữ trong hàng chờ.'});
+    } finally {
+      setApprovalBusy(false);
     }
   };
 
@@ -1376,6 +1398,42 @@ export default function AdminApp() {
         </main>
       </div>
 
+      {approvalTarget && (
+        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/85 p-3 sm:items-center" onClick={(event) => {
+          if (event.target === event.currentTarget && !approvalBusy) setApprovalTarget(null);
+        }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="approval-dialog-title" className="vercel-gloss w-full max-w-lg space-y-4 border border-white/25 bg-[#090909] p-4 text-white shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="approval-dialog-title" className="text-base font-bold">Xác nhận phê duyệt video</h2>
+                <p className="mt-1 text-xs text-zinc-400">{approvalTarget.title}</p>
+              </div>
+              <button type="button" disabled={approvalBusy} onClick={() => setApprovalTarget(null)} aria-label="Đóng xác nhận" className="min-h-[44px] min-w-[44px] border border-white/20 text-white disabled:opacity-40"><X className="mx-auto h-5 w-5" /></button>
+            </div>
+            <p className="text-xs leading-5 text-zinc-300">Chỉ đánh dấu khi đã trực tiếp kiểm tra và có căn cứ cho chính video này. Không xác nhận thay cho video chưa kiểm tra.</p>
+            {([
+              ['distribution_rights', 'Tôi đã xác minh quyền phân phối hợp lệ'],
+              ['adult_age', 'Tôi đã xác minh tất cả người xuất hiện đều là người trưởng thành'],
+              ['informed_consent', 'Tôi đã xác minh sự đồng ý phù hợp'],
+              ['content_safety', 'Tôi đã xem và xác nhận nội dung an toàn'],
+            ] as const).map(([key, label]) => (
+              <label key={key} className="flex min-h-[48px] items-center gap-3 border border-white/10 px-3 py-2 text-xs text-zinc-200">
+                <input type="checkbox" checked={approvalAttestation[key]} disabled={approvalBusy}
+                  onChange={(event) => setApprovalAttestation((current) => ({...current, [key]: event.target.checked}))}
+                  className="h-5 w-5 shrink-0 accent-white" />
+                <span>{label}</span>
+              </label>
+            ))}
+            <button type="button" onClick={() => void handleConfirmApproval()}
+              disabled={approvalBusy || !Object.values(approvalAttestation).every(Boolean)}
+              className="inline-flex min-h-[56px] w-full touch-manipulation items-center justify-center gap-2 border border-emerald-300 bg-emerald-500 px-3 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">
+              <Check className="h-5 w-5" />
+              {approvalBusy ? 'ĐANG GHI NHẬN DUYỆT…' : 'XÁC NHẬN PHÊ DUYỆT VIDEO'}
+            </button>
+            <button type="button" disabled={approvalBusy} onClick={() => setApprovalTarget(null)} className="min-h-[44px] w-full border border-white/20 text-xs text-zinc-300 disabled:opacity-40">Hủy</button>
+          </section>
+        </div>
+      )}
       {activeVideo && (
         <VideoPlayerModal
           item={activeVideo}
