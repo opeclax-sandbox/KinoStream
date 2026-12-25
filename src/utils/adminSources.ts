@@ -394,7 +394,7 @@ type ParsedM3uEntry = {
 export function parseM3uPlaylist(rawText: string): ParsedM3uEntry[] {
   const entries: ParsedM3uEntry[] = [];
   let pending: {id: string; name: string; group: string} | null = null;
-  const lines = rawText.split(/\\r?\\n/);
+  const lines = rawText.split(/\r?\n/);
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) continue;
@@ -403,7 +403,7 @@ export function parseM3uPlaylist(rawText: string): ParsedM3uEntry[] {
       const attributes = comma >= 0 ? line.slice(0, comma) : line;
       const displayName = comma >= 0 ? line.slice(comma + 1).trim() : '';
       const attribute = (name: string) => {
-        const match = new RegExp('(?:^|\\\\s)' + name + '="([^"]*)"', 'i').exec(attributes);
+        const match = new RegExp('(?:^|\\s)' + name + '="([^"]*)"', 'i').exec(attributes);
         return match?.[1]?.trim() || '';
       };
       const group = attribute('group-title') || 'M3U';
@@ -414,7 +414,7 @@ export function parseM3uPlaylist(rawText: string): ParsedM3uEntry[] {
     }
     if (line.startsWith('#')) continue;
     if (!pending) continue;
-    if (!/^https?:\\/\\//i.test(line)) {
+    if (!/^https?:\/\//i.test(line)) {
       pending = null;
       continue;
     }
