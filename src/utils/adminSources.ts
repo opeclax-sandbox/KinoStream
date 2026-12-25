@@ -232,6 +232,12 @@ export function parseAdminCandidateImport(
   invalidCount: number;
 } {
   const lowerName = fileName.toLowerCase();
+  if (/\\.(csv|xlsx?|xlsm)$/i.test(lowerName)) {
+    throw new Error('Tệp CSV/Excel không phải danh mục VOD đã chuẩn hóa. Không tự chuyển URL trong bảng thành nguồn phát; hãy rà soát quyền phân phối, độ tuổi, sự đồng ý và URL media trực tiếp trước khi tạo tệp JSON/M3U.');
+  }
+  if (lowerName.endsWith('.txt') && !rawText.trim().startsWith('#EXTM3U')) {
+    throw new Error('Tệp TXT dạng danh sách liên kết không được nhập trực tiếp. Liên kết trang trung gian, chuyển hướng hoặc trang tải ứng dụng không phải URL phát video.');
+  }
   if (lowerName.endsWith('.m3u') || lowerName.endsWith('.m3u8') || rawText.trim().startsWith('#EXTM3U')) {
     const channels = parseM3uPlaylist(rawText);
     const records: AdminSourceRecord[] = [];
