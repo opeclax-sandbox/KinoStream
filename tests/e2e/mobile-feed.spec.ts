@@ -17,10 +17,7 @@ async function openFeed(page: import('@playwright/test').Page, items = catalog) 
     contentType: 'application/json',
     body: JSON.stringify({items}),
   }));
-  await page.route('**/api/public/creators', route => route.fulfill({json: {items: []}}));
-  await page.route('**/api/public/live-rooms', route => route.fulfill({json: {items: []}}));
   await page.route('**/api/public/telegram/media', route => route.fulfill({json: {items: []}}));
-  await page.route('**/api/public/telegram/live', route => route.fulfill({json: {items: []}}));
   await page.goto('/');
   const ageGate = page.getByRole('dialog', {name: 'Chỉ dành cho người trưởng thành'});
   await ageGate.getByRole('checkbox').check();
