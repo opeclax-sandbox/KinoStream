@@ -283,7 +283,6 @@ export default function AdminApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
-  const [bulkEvidence, setBulkEvidence] = useState<Record<string, ManualAttestation>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
   const [bulkAttestation, setBulkAttestation] = useState<ManualAttestation>({
@@ -707,14 +706,12 @@ export default function AdminApp() {
     const targets = selectedPendingSources;
     if (!targets.length || bulkBusy) return;
     const ready = targets.filter((record) => {
-      const attestation = bulkEvidence[record.id];
       const posterUrl = posterFor(record).trim();
       const streamUrl = (record.streamUrl || '').trim();
       const isVOD = /^https:\/\//i.test(streamUrl) &&
         !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
         !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
-      return Boolean(attestation?.distribution_rights && attestation?.adult_age &&
-        attestation?.informed_consent && attestation?.content_safety &&
+      return Boolean(Object.values(bulkAttestation).every(Boolean) &&
         isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
     });
     const skipped = targets.filter((record) => !ready.some((item) => item.id === record.id));
