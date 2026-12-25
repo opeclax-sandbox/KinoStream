@@ -29,9 +29,6 @@ test('admin approval uses the inline manual panel and persists rights before rev
     if (method === 'PATCH' && url.pathname.endsWith('/rights')) {
       return route.fulfill({json: {ok: true, rights_status: 'verified'}});
     }
-    if (method === 'PATCH' && url.pathname.endsWith('/rights')) {
-      return route.fulfill({json: {ok: true}});
-    }
     if (method === 'PATCH' && url.pathname.endsWith('/review')) {
       status = 'approved';
       return route.fulfill({json: {ok: true, status: 'approved'}});
@@ -66,7 +63,7 @@ test('admin approval uses the inline manual panel and persists rights before rev
 });
 
 
-test('admin approval remains actionable without media metadata; public publication stays gated', async ({page}) => {
+test('manual approval keeps a metadata-incomplete record pending and shows the backend reason', async ({page}) => {
   let status = 'pending_review';
   const writes: string[] = [];
   await page.route('**/api/session', route => route.fulfill({json: {authenticated: false, configured: true}}));
@@ -83,10 +80,8 @@ test('admin approval remains actionable without media metadata; public publicati
     const method = route.request().method();
     writes.push(method + ' ' + url.pathname);
     if (method === 'PATCH' && url.pathname.endsWith('/rights')) return route.fulfill({json: {ok: true}});
-    if (method === 'PATCH' && url.pathname.endsWith('/rights')) return route.fulfill({json: {ok: true}});
     if (method === 'PATCH' && url.pathname.endsWith('/review')) {
-      status = 'approved';
-      return route.fulfill({json: {ok: true, status: 'approved'}});
+      return route.fulfill({status: 423, json: {error: 'rights_or_safety_evidence_incomplete', message: 'Thiếu nguồn VOD hoặc ảnh bìa hợp lệ.'}});
     }
     return route.fulfill({status: 400, json: {error: 'unexpected_write'}});
   });
@@ -103,7 +98,8 @@ test('admin approval remains actionable without media metadata; public publicati
   const confirm = reviewPanel.getByRole('button', {name: 'XÁC NHẬN DUYỆT VIDEO'});
   await expect(confirm).toBeEnabled();
   await confirm.click();
-  await expect(reviewPanel).toHaveCount(0);
+  await expect(reviewPanel).toBeVisible();
+  await expect(reviewPanel.getByRole('alert')).toContainText('Thiếu nguồn VOD hoặc ảnh bìa hợp lệ.');
   expect(writes).toEqual([
     'PATCH /api/admin/video-sources/approval-ui-missing-stream/rights',
     'PATCH /api/admin/video-sources/approval-ui-missing-stream/review',
