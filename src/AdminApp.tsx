@@ -5,8 +5,8 @@ import {SpeedInsights} from '@vercel/speed-insights/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
-  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterUrl,
-  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
+  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl,
+  normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
@@ -76,7 +76,6 @@ export default function AdminApp() {
     const mappedSources = sourceItems.map((item: any): AdminSourceRecord => {
       const safeMetadata = normalizeAdminMetadata(item.metadata, item.metadata_json);
       const streamUrl = resolveAdminPlaybackUrl(item, safeMetadata);
-      const thumbnailUrl = resolveAdminPosterUrl(item, safeMetadata);
       const posterCandidates = resolveAdminPosterCandidates(item, safeMetadata);
       const thumbnailUrl = posterCandidates[0] || resolveAdminPosterUrl(item, safeMetadata);
       const value = (key: string) => item[key] ?? safeMetadata?.[key];
@@ -777,112 +776,66 @@ export default function AdminApp() {
   const handleApproveAll = async () => {
     const targets = selectedPendingSources;
     if (!targets.length || bulkBusy) return;
-    const checks = bulkEvidence;
     const ready = targets.filter((record) => {
-      const attestation = checks[record.id];
-      const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
-      const streamUrl = (record.streamUrl || '').trim();
-      const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
-        !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
-      return Boolean(attestation?.distribution_rights && attestation?.adult_age &&
-        attestation?.informed_consent && attestation?.content_safety && isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
-    });
-    const missing = targets.length - ready.length;
-    if (!ready.length) {
-      setNotice({type: 'error', message: 'Chưa có video nào đủ bốn xác nhận và có ảnh bìa HTTPS thật. Các video còn thiếu vẫn giữ nguyên trạng thái chờ duyệt.'});
-      return;
-    }
-    const confirmed = window.confirm(
-      'Ghi nhận xác nhận thủ công cho ' + ready.length + ' video đã đủ bốn điều kiện và ảnh bìa thật. ' +
-      (missing ? missing + ' video chưa đủ xác nhận sẽ tiếp tục ở hàng chờ. ' : '') +
-      'Mỗi quyết định sẽ được lưu vào nhật ký quản trị. Tiếp tục?'
-    );
-    if (!confirmed) return;
-
-    if (!Object.values(bulkAttestation).every(Boolean)) {
-      setNotice({type: 'error', message: 'Hãy xác nhận đủ bốn điều kiện kiểm duyệt cho toàn bộ video đã chọn.'});
-      return;
-    }
-    const ready = targets.filter((record) => {
+      const attestation = bulkEvidence[record.id];
       const posterUrl = posterFor(record).trim();
       const streamUrl = (record.streamUrl || '').trim();
-      const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
+      const isVOD = /^https:\/\//i.test(streamUrl) &&
+        !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
         !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
-      return Boolean(isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
+      return Boolean(attestation?.distribution_rights && attestation?.adult_age &&
+        attestation?.informed_consent && attestation?.content_safety &&
+        isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
     });
-    const missing = targets.length - ready.length;
+    const skipped = targets.filter((record) => !ready.some((item) => item.id === record.id));
     if (!ready.length) {
-      setNotice({type: 'error', message: 'Không có video nào trong danh sách có đủ nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ. Hãy sửa các video bị thiếu trước khi duyệt.'});
+      setNotice({type: 'error', message: 'Không có video nào đủ xác nhận kiểm duyệt, nguồn VOD và ảnh bìa HTTPS. Không có bản ghi nào được thay đổi.'});
       return;
     }
-    // The four explicit attestations above are the confirmation. Execute on the first tap.
+    if (!window.confirm('Gửi ' + ready.length + ' video đủ điều kiện đến backend theo từng lô tối đa 50. Backend sẽ kiểm tra bằng chứng quyền và chỉ ghi nhận các lô hợp lệ. Tiếp tục?')) return;
+
     setBulkBusy(true);
     setBulkProgress({done: 0, total: ready.length});
     let approved = 0;
-    let completed = 0;
-    const failedIds: string[] = [];
+    const failedIds: string[] = skipped.map((record) => record.id);
     const failureMessages: string[] = [];
-    const concurrency = 5;
-    for (let offset = 0; offset < ready.length; offset += concurrency) {
-      const batch = ready.slice(offset, offset + concurrency);
-      await Promise.all(batch.map(async (record) => {
+    try {
+      for (let offset = 0; offset < ready.length; offset += 50) {
+        const batch = ready.slice(offset, offset + 50);
         try {
-          const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
-          const posterUrl = posterFor(record).trim();
-          if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
-            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-              method: 'PATCH',
-              body: JSON.stringify({
-                thumbnail_url: posterUrl,
-                ...(record.streamUrl ? {stream_url: record.streamUrl} : {}),
-                reason: 'Admin saved automatically resolved VOD playback and poster URLs before bulk approval.',
-              }),
-            });
-          }
-          const manualAttestation = {
-            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-          };
-          await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
-            method: 'PATCH',
-            body: JSON.stringify({
-              reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-              manual_attestation: manualAttestation,
-            }),
-          });
-          await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
-            method: 'PATCH',
+          const result = await apiRequest('/api/admin/video-sources/review-bulk', {
+            method: 'POST',
             body: JSON.stringify({
               action: 'approve',
-              reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-              manual_attestation: manualAttestation,
+              reason: 'Bulk approval requested by authenticated KinoStream admin; backend rights evidence precheck required.',
+              source_ids: batch.map((record) => record.id),
             }),
           });
-          approved += 1;
+          const applied = Number(result.applied || 0);
+          approved += applied;
+          if (applied !== batch.length) {
+            const accepted = new Set<string>(Array.isArray(result.source_ids) ? result.source_ids : []);
+            for (const record of batch) if (!accepted.has(record.id)) failedIds.push(record.id);
+          }
         } catch (error) {
-          failedIds.push(record.id);
-          failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
-        } finally {
-          completed += 1;
+          failedIds.push(...batch.map((record) => record.id));
+          failureMessages.push(error instanceof Error ? error.message : 'bulk_review_failed');
         }
-      }));
-      setBulkProgress({done: completed, total: ready.length});
+        setBulkProgress({done: Math.min(offset + batch.length, ready.length), total: ready.length});
+      }
+      await reloadSources();
+      if (signal.aborted) return;
+      setSelectedSourceIds(failedIds);
+      setNotice({
+        type: approved > 0 ? 'success' : 'error',
+        message: 'Backend xác nhận đã duyệt ' + approved + '/' + ready.length + ' video. ' +
+          (failedIds.length ? failedIds.length + ' video vẫn được giữ lại để xử lý; ' : '') +
+          (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
+      });
+    } finally {
+      setBulkBusy(false);
+      setBulkProgress({done: 0, total: 0});
     }
-
-    await reloadSources().catch(() => undefined);
-    if (signal.aborted) return;
-    const missingIds = targets.filter((record) => !ready.some((candidate) => candidate.id === record.id)).map((record) => record.id);
-    setSelectedSourceIds([...missingIds, ...failedIds]);
-    setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
-    setBulkBusy(false);
-    setBulkProgress({done: 0, total: 0});
-    setNotice({
-      type: approved > 0 ? 'success' : 'error',
-      message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
-        (missing ? missing + ' video thiếu nguồn VOD HTTPS, xác nhận hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
-        (missing ? missing + ' video thiếu nguồn VOD HTTPS hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
-        (failedIds.length ? failedIds.length + ' video chưa hoàn tất thao tác duyệt, vẫn được giữ lại. ' : '') +
-        (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
-    });
   };
 
   const posterCandidatesFor = (record: AdminSourceRecord) => Array.from(new Set([
