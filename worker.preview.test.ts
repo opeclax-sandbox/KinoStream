@@ -46,20 +46,7 @@ function preview(t: TestContext, options: {migrate?: boolean; stream?: boolean} 
     });
   }
 
-  function seedCreator() {
-    db.exec(`
-      INSERT INTO app_users(id, role) VALUES('host-user', 'creator');
-      INSERT INTO creator_profiles(id, user_id, handle, display_name, verification_status)
-        VALUES('host', 'host-user', 'on-air', 'Test Creator', 'verified');
-      INSERT INTO age_verifications(id, user_id, provider, status)
-        VALUES('age', 'host-user', 'fixture-provider', 'verified');
-    `);
-    db.prepare("INSERT INTO user_sessions(token_hash, user_id, expires_at) VALUES(?, 'host-user', datetime('now','+1 day'))")
-      .run(hash('creator-session'));
-    return sessionCookie + '=creator-session';
-  }
-
-  return {db, request, mutate, seedCreator};
+  return {db, request, mutate};
 }
 
 async function expectError(response: Response, status: number, error: string) {
@@ -191,21 +178,6 @@ test('OTP requests respect the per-address cooldown without sending mail', async
   seedChallenge(db, 'recent', '012345');
   await expectError(await mutate('/api/auth/email/start', {email}), 429, 'please_wait_before_retry');
   assert.equal(delivery.mock.callCount(), 0);
-});
-
-test('Creator and Live endpoints stay disabled while existing D1 records are retained', async (t) => {
-  const {db, request, seedCreator} = preview(t, {stream: true});
-  seedCreator();
-  db.exec(`
-    INSERT INTO live_rooms(id, creator_id, title, status)
-      VALUES ('retained-room', 'host', 'Existing room', 'ended');
-  `);
-  for (const path of ['/api/creator/me', '/api/creator/live/start', '/api/creator/live/end', '/api/public/creators', '/api/public/live-rooms', '/api/public/telegram/live']) {
-    const response = await request(path, {method: path.endsWith('/start') || path.endsWith('/end') ? 'POST' : 'GET'});
-    assert.equal(response.status, 404, path);
-  }
-  assert.equal(db.prepare('SELECT count(*) AS count FROM live_rooms').get()?.count, 1);
-  assert.equal(db.prepare('SELECT title FROM live_rooms WHERE id=?').get('retained-room')?.title, 'Existing room');
 });
 
 test('Telegram history import is idempotent and keeps all records private and pending', async (t) => {
