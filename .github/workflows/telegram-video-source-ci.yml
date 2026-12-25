@@ -53,7 +53,7 @@ jobs:
           db = sqlite3.connect(':memory:')
           for path in sorted(pathlib.Path('migrations').glob('000[1-3]_*.sql')):
               db.executescript(path.read_text())
-          expected = {'telegram_sources', 'telegram_media_items', 'telegram_live_sessions', 'telegram_outputs', 'telegram_ingest_events'}
+          expected = {'telegram_sources', 'telegram_media_items', 'telegram_outputs', 'telegram_ingest_events', 'telegram_history_assets'}
           actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           missing = expected - actual
           assert not missing, f"Missing Telegram tables: {sorted(missing)}"
