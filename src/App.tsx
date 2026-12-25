@@ -324,7 +324,6 @@ export default function App() {
               </section>
             ) : activeTab === 'discover' ? (
               <section className="space-y-4">
-                <div className="grid grid-cols-2 border border-white/15" aria-label="Chuyển nội dung"><button type="button" onClick={() => selectTab('discover')} className="min-h-11 bg-white text-xs font-bold tracking-[0.16em] text-black">DISCOVER</button><button type="button" onClick={() => selectTab('videos')} className="min-h-11 text-xs font-bold tracking-[0.16em] text-zinc-300">TẤT CẢ</button></div>
                 <div><p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">DISCOVER</p><h1 className="font-display text-2xl font-bold text-white">Khám phá video</h1></div>
                 <DiscoveryCategoryHub selectedCategory={category} onSelectCategory={(value) => { setCategory(value); setQuery(''); }} onSelect={(term) => { setCategory('all'); setQuery(term); setActiveTab('videos'); setMenuOpen(false); }} />
                 <section aria-label="Video theo chủ đề DISCOVER" className="space-y-3">
@@ -334,7 +333,6 @@ export default function App() {
               </section>
             ) : (
               <>
-                {activeTab !== 'saved' && <div className="grid grid-cols-2 border border-white/15" aria-label="Chuyển nội dung"><button type="button" onClick={() => selectTab('discover')} className="min-h-11 text-xs font-bold tracking-[0.16em] text-zinc-300">DISCOVER</button><button type="button" onClick={() => selectTab('videos')} className={`min-h-11 text-xs font-bold tracking-[0.16em] ${activeTab === 'videos' ? 'bg-white text-black' : 'text-zinc-300'}`}>TẤT CẢ</button></div>}
                 {activeTab === 'home' && heroItem && <section aria-label="Video nổi bật tự động" className="relative isolate min-h-[330px] overflow-hidden border border-white/15 bg-zinc-950" data-testid="random-video-banner"><img src={resolveAppUrl(heroItem.thumbnail!)} alt={`Ảnh bìa: ${heroItem.title}`} className="absolute inset-0 h-full w-full object-cover" loading="eager" decoding="async" /><div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-black/10" /><div className="absolute inset-x-0 bottom-0 space-y-3 p-4"><p className="font-mono text-[10px] tracking-[0.2em] text-zinc-300">VIDEO ĐÃ PHÊ DUYỆT · TỰ ĐỘNG ĐỔI MỖI 5 GIÂY</p><h1 className="line-clamp-2 font-display text-2xl font-bold text-white">{heroItem.title}</h1><p className="line-clamp-2 text-xs text-zinc-300">{heroItem.description || heroItem.categoryLabel}</p><button type="button" onClick={() => { void openVideo(heroItem); }} className="min-h-11 border border-white bg-white px-5 text-xs font-bold tracking-wider text-black">PHÁT VIDEO</button></div></section>}
                 {activeTab !== 'home' && <section aria-label="Tiêu đề danh sách video"><h1 className="font-display text-2xl font-bold tracking-tight text-white">{activeTab === 'saved' ? 'Video đã lưu' : 'Tất cả video'}</h1></section>}
                 {recentItems.length > 0 && activeTab !== 'saved' && (
