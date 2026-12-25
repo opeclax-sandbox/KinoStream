@@ -6,6 +6,7 @@ import {DragShareFloat} from './components/DragShareFloat';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {DiscoveryCategoryHub} from './components/DiscoveryCategoryHub';
+import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, getMediaThumbnail, isLiveMediaRecord, toggleSavedId} from './utils/mediaCatalog';
 import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, isLiveMediaRecord, normalizePlaybackSources, toggleSavedId} from './utils/mediaCatalog';
 
 type NavTab = 'home' | 'videos' | 'discover' | 'saved' | 'profile' | 'player';
@@ -25,8 +26,7 @@ function toMediaItem(item: CatalogRecord): MediaItem | null {
   if (!id || !title || isLiveMediaRecord(item)) return null;
   const category = ['cinema', 'documentary', 'music', 'sports', 'culture'].includes(String(item.category))
     ? item.category as Exclude<MediaCategory, 'all'> : 'cinema';
-  const poster = [item.thumbnail_url, item.thumbnail, item.poster_url, item.poster, item.cover_url, item.cover, item.image_url, item.image, item.artwork_url]
-    .find((value): value is string => typeof value === 'string' && isHttpsUrl(value));
+  const poster = getMediaThumbnail(item);
   return {
     id, title,
     subtitle: String(item.subtitle || item.category || item.provider || ''),

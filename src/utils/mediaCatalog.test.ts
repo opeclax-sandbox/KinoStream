@@ -7,6 +7,7 @@ import {
   formatCompactViews,
   formatDuration,
   formatSharePayload,
+  getMediaThumbnail,
   toggleSavedId,
   nextPlaybackSourceIndex,
   normalizePlaybackSources,
@@ -110,6 +111,12 @@ test('live records are also excluded when live markers are nested in provider me
   assert.equal(isLiveMediaRecord({metadata: {media_type: 'video', stream_type: 'hls'}}), false);
 });
 
+test('getMediaThumbnail normalizes common provider cover fields without inventing image URLs', () => {
+  assert.equal(getMediaThumbnail({thumbnail_url: 'https://cdn.example.test/a.jpg'}), 'https://cdn.example.test/a.jpg');
+  assert.equal(getMediaThumbnail({coverImageUrl: 'https://cdn.example.test/b.webp'}), 'https://cdn.example.test/b.webp');
+  assert.equal(getMediaThumbnail({metadata: {poster_image_url: 'https://cdn.example.test/c.jpg'}}), 'https://cdn.example.test/c.jpg');
+  assert.equal(getMediaThumbnail({metadata_json: JSON.stringify({artworkUrl: 'https://cdn.example.test/d.png'})}), 'https://cdn.example.test/d.png');
+  assert.equal(getMediaThumbnail({thumbnail_url: '/relative/poster.jpg', poster_url: 'http://insecure.test/poster.jpg'}), null);
 
 test('nextPlaybackSourceIndex advances through backups and stops at the end', () => {
   assert.equal(nextPlaybackSourceIndex(0, 3), 1);

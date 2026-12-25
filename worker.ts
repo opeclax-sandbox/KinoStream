@@ -413,6 +413,9 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       if(!hasSafePublicPlayback(item,metadata)||!hasSafePublicPoster(item,metadata))return [];
       const provider=typeof item.provider==="string"?item.provider:"video";
       const streamUrl=typeof item.stream_url==="string"?item.stream_url:"";
+      const imageFields=["thumbnail_url","thumbnailUrl","thumbnail","poster_url","posterUrl","poster_image_url","posterImageUrl","poster","cover_url","coverUrl","cover_image_url","coverImageUrl","cover","image_url","imageUrl","artwork_url","artworkUrl","artwork","image"];
+      const imageValues=imageFields.flatMap((field)=>[item[field],metadata[field]]);
+      const directThumbnail=imageValues.find((value)=>typeof value==="string"&&/^https:\/\//i.test(value.trim()));
       const imageValues=[
         item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,item.artwork_url,
         item.thumbnailUrl,item.posterUrl,item.coverUrl,item.imageUrl,item.artworkUrl,
