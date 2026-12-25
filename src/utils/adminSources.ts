@@ -468,6 +468,39 @@ export function parseAdminCandidateImport(
   blockedCount: number;
   invalidCount: number;
 } {
+  const lowerName = fileName.toLowerCase();
+  if (/\.(csv|xlsx?|xlsm)$/i.test(lowerName)) {
+    throw new Error('Tệp CSV/Excel không phải danh mục VOD đã chuẩn hóa. Không tự chuyển URL trong bảng thành nguồn phát; hãy rà soát quyền phân phối, độ tuổi, sự đồng ý và URL media trực tiếp trước khi tạo tệp JSON/M3U.');
+  }
+  if (lowerName.endsWith('.txt') && !rawText.trim().startsWith('#EXTM3U')) {
+    throw new Error('Tệp TXT dạng danh sách liên kết không được nhập trực tiếp. Liên kết trang trung gian, chuyển hướng hoặc trang tải ứng dụng không phải URL phát video.');
+  }
+  if (lowerName.endsWith('.m3u') || lowerName.endsWith('.m3u8') || rawText.trim().startsWith('#EXTM3U')) {
+    const channels = parseM3uPlaylist(rawText);
+    const records: AdminSourceRecord[] = [];
+    let blockedCount = 0;
+    for (const ch of channels) {
+      if (BLOCKED_TERMS_PATTERN.test(`${ch.name} ${ch.group} ${ch.streamUrl}`)) {
+        blockedCount += 1;
+        continue;
+      }
+      records.push({
+        id: `admin-m3u-${ch.id}`,
+        title: ch.name,
+        subtitle: `${ch.groupLabel} · ${ch.protocol}`,
+        description: `Nguồn nhập từ danh sách M3U (${fileName}) chờ phê duyệt.`,
+        category: 'sports',
+        categoryLabel: ch.groupLabel,
+        streamUrl: ch.streamUrl,
+        resolution: '1080p',
+        durationSec: 600,
+        origin: fileName,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      });
+    }
+    return {records, blockedCount, invalidCount: 0};
+  }
 
   let parsed: unknown;
   try {
