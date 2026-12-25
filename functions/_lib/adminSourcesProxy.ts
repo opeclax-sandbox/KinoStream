@@ -315,16 +315,16 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
         return json({error: 'bulk_review_requires_action_reason_ids_and_complete_attestation'}, 400);
       }
       if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
-      const auditStatements = ids.map((sourceId) => {
-        const id = crypto.randomUUID();
-        auditIds.push(id);
-        return env.DB.prepare(
-          'INSERT INTO admin_review_audit (id, source_id, action, reviewer_id, reason, attestation_json, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        ).bind(id, sourceId, action, 'kinostream-admin', reason, JSON.stringify(action === 'approve' ? supplied : {}), 'pending');
-      });
+      const auditDb = env.DB;
       try {
-        const inserted = await env.DB.batch(auditStatements);
-        if (inserted.some((result) => !result.success)) return json({error: 'admin_audit_write_failed'}, 503);
+        for (const sourceId of ids) {
+          const id = crypto.randomUUID();
+          auditIds.push(id);
+          const inserted = await auditDb.prepare(
+            'INSERT INTO admin_review_audit (id, source_id, action, reviewer_id, reason, attestation_json, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          ).bind(id, sourceId, action, 'kinostream-admin', reason, JSON.stringify(action === 'approve' ? supplied : {}), 'pending').run();
+          if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
+        }
       } catch {
         return json({error: 'admin_audit_write_failed'}, 503);
       }
