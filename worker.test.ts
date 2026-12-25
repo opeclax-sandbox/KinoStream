@@ -1091,6 +1091,9 @@ test('manual admin attestations require all four checks and are written to the P
 
   const manualAttestation = {
     distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+    distribution_evidence_ref: 'https://evidence.example.test/rights/source-1',
+    age_evidence_ref: 'https://evidence.example.test/age/source-1',
+    consent_evidence_ref: 'https://evidence.example.test/consent/source-1',
   };
   const rights = await request(adminPath + '/source-1/rights', 'PATCH', {
     reason: 'Admin checked rights, age, consent and safety.',
