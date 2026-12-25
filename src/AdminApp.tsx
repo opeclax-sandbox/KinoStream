@@ -646,7 +646,7 @@ export default function AdminApp() {
         method: 'PATCH',
         body: JSON.stringify({
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: manualAttestation,
+          manual_attestation: approvalAttestation,
         }),
       });
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
@@ -654,7 +654,7 @@ export default function AdminApp() {
         body: JSON.stringify({
           action: 'approve',
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: manualAttestation,
+          manual_attestation: approvalAttestation,
         }),
       });
       await reloadSources();
@@ -1187,7 +1187,7 @@ export default function AdminApp() {
                   Bỏ chọn
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Với từng video, Admin phải tự xác nhận đủ bốn mục; video thiếu xác nhận vẫn nằm trong hàng chờ.</p>
+              <p className="text-[11px] text-zinc-400">Mỗi video cần đủ bốn xác nhận riêng. Video thiếu URL VOD HTTPS hoặc ảnh bìa HTTPS sẽ được giữ lại trong hàng chờ.</p>
               {selectedPendingSources.length > 0 && (
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
                   {selectedPendingSources.map((record) => (
@@ -1195,11 +1195,11 @@ export default function AdminApp() {
                       <p className="text-xs font-semibold text-white">{record.title}</p>
                       {([
                         ['distribution_rights', 'Đã kiểm tra quyền phân phối'],
-                        ['adult_age', 'Đã xác nhận tất cả người xuất hiện là người trưởng thành'],
+                        ['adult_age', 'Đã xác nhận người xuất hiện đều là người trưởng thành'],
                         ['informed_consent', 'Đã kiểm tra sự đồng ý phù hợp'],
-                        ['content_safety', 'Đã xem nội dung và xác nhận an toàn'],
+                        ['content_safety', 'Đã xem và xác nhận nội dung an toàn'],
                       ] as const).map(([key, label]) => (
-                        <label key={key} className="flex min-h-[34px] items-center gap-2 text-[11px] text-zinc-300">
+                        <label key={key} className="flex min-h-[36px] items-center gap-2 text-[11px] text-zinc-300">
                           <input
                             type="checkbox"
                             checked={Boolean(bulkEvidence[record.id]?.[key])}
@@ -1220,46 +1220,12 @@ export default function AdminApp() {
                       ))}
                     </div>
                   ))}
-                  <button
-                    type="button"
-                    onClick={() => void handleApproveAll()}
+                  <button type="button" onClick={() => void handleApproveAll()}
                     disabled={bulkBusy || !selectedPendingSources.length}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40"
-                  >
-                    <Check className="h-4 w-4" />
-                    {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Duyệt thủ công hàng loạt'}
+                    className="inline-flex min-h-[52px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-sm font-bold text-black disabled:opacity-40">
+                    <Check className="h-5 w-5" />
+                    {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'PHÊ DUYỆT CÁC VIDEO ĐỦ ĐIỀU KIỆN'}
                   </button>
-                </div>
-              )}
-              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Xác nhận một lần cho toàn bộ danh sách đã chọn; video thiếu nguồn VOD HTTPS hoặc ảnh bìa hợp lệ sẽ không được duyệt.</p>
-              {selectedPendingSources.length > 0 && (
-                <div className="space-y-3 border-t border-white/[0.1] pt-3">
-                  <div className="space-y-2 border border-white/[0.1] p-2.5">
-                    <p className="text-xs font-semibold text-white">Xác nhận kiểm duyệt cho {selectedPendingSources.length} video đã chọn</p>
-                    {([
-                      ['distribution_rights', 'Tôi đã kiểm tra và xác nhận quyền phân phối hợp lệ'],
-                      ['adult_age', 'Tôi đã xác nhận người xuất hiện đều là người trưởng thành'],
-                      ['informed_consent', 'Tôi đã kiểm tra sự đồng ý phù hợp'],
-                      ['content_safety', 'Tôi đã xem và xác nhận nội dung an toàn'],
-                    ] as const).map(([key, label]) => (
-                      <label key={key} className="flex min-h-[38px] items-center gap-2 text-[11px] text-zinc-300">
-                        <input type="checkbox" checked={bulkAttestation[key]}
-                          onChange={(event) => setBulkAttestation((current) => ({...current, [key]: event.target.checked}))}
-                          className="h-4 w-4 accent-white" />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
-                  <div className="space-y-2 border border-amber-400/50 bg-amber-400/[0.06] p-3">
-                    <p className="text-xs font-semibold text-amber-100">Đã xác nhận 4 điều kiện kiểm duyệt cho {selectedPendingSources.length} video</p>
-                    <p className="text-[11px] text-zinc-300">Nhấn một lần để gửi duyệt các video có nguồn VOD HTTPS hợp lệ. Video thiếu ảnh bìa sẽ hiển thị khung mặc định; nguồn không an toàn hoặc thiếu URL phát sẽ được giữ lại.</p>
-                    <button type="button" onClick={() => void handleApproveAll()}
-                      disabled={bulkBusy || !selectedPendingSources.length || !Object.values(bulkAttestation).every(Boolean)}
-                      className="inline-flex min-h-[60px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-base font-bold text-black disabled:opacity-40" style={{WebkitTapHighlightColor: "transparent", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none"}}>
-                      <Check className="h-5 w-5" />
-                      {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'PHÊ DUYỆT VIDEO ĐÃ CHỌN'}
-                    </button>
-                  </div>
                 </div>
               )}
             </section>
