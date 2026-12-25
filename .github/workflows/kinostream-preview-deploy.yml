@@ -247,7 +247,7 @@ jobs:
 
       - name: Verify authenticated admin poster proxy with a real upstream image
         env:
-          ADMIN_PASSWORD: \${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+          ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
         run: |
           set -euo pipefail
           if [[ ! -s /tmp/admin-source-catalog-all.json ]]; then echo "Admin catalog artifact missing."; exit 1; fi
