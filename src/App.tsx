@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {Bookmark, CheckCircle2, Clapperboard, Compass, House, Search, ShieldCheck, X} from 'lucide-react';
+import {Bookmark, CheckCircle2, Clapperboard, Compass, House, Menu, Search, ShieldCheck, X} from 'lucide-react';
 import {Analytics} from '@vercel/analytics/react';
 import {SpeedInsights} from '@vercel/speed-insights/react';
 import {DragShareFloat} from './components/DragShareFloat';
@@ -55,6 +55,7 @@ function readIds(key: string): string[] {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [menuOpen, setMenuOpen] = useState(false);
   const [ageAllowed, setAgeAllowed] = useState(() => {
     try { return window.localStorage.getItem('vitamin_age_gate_v1') === 'accepted'; } catch { return false; }
   });
@@ -166,6 +167,7 @@ export default function App() {
     playbackController.current = null;
     setPlaybackError('');
     setActiveTab(tab);
+    setMenuOpen(false);
     if (tab === 'home' || tab === 'videos' || tab === 'discover') {
       setCategory('all');
       setQuery('');
@@ -210,15 +212,30 @@ export default function App() {
   return (
     <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
       <div inert={!ageAllowed} className="contents">
-        <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-20">
-          <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
+        <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-6">
+          <header className="vercel-bar sticky top-0 z-40 border-b border-white/[0.12]">
             <div className="flex h-12 items-center justify-between gap-3 px-4">
               <button type="button" onClick={() => selectTab('home')} className="inline-flex items-center gap-2 font-display text-base font-bold tracking-tight text-white">
                 <svg viewBox="0 0 16 14" className="h-3.5 w-3.5 fill-white" aria-hidden="true"><polygon points="8,0 16,14 0,14" /></svg>
                 VITAMIN.LIVE
               </button>
-              <a href="/admin.html" className="inline-flex min-h-[34px] items-center gap-1.5 border border-white/[0.16] px-2.5 py-1 text-xs font-medium text-zinc-200"> <ShieldCheck className="h-3.5 w-3.5" /> Quản trị</a>
+              <button type="button" aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'} aria-expanded={menuOpen} aria-controls="mobile-navigation-menu" onClick={() => setMenuOpen((open) => !open)} className="inline-flex h-9 w-9 items-center justify-center border border-white/[0.18] bg-white/[0.04] text-white transition-colors hover:bg-white/[0.09]">
+                {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              </button>
             </div>
+            {menuOpen && (
+              <>
+                <button type="button" aria-label="Đóng menu điều hướng" onClick={() => setMenuOpen(false)} className="fixed inset-0 top-12 z-40 bg-black/55" />
+                <nav id="mobile-navigation-menu" aria-label="Điều hướng chính" className="absolute right-3 top-[calc(100%+8px)] z-50 w-[min(280px,calc(100vw-24px))] border border-white/[0.18] bg-[#090909] p-2 shadow-2xl shadow-black/70">
+                  {([['home', House, 'Trang chủ'], ['videos', Clapperboard, 'Tất cả video'], ['discover', Compass, 'Khám phá'], ['saved', Bookmark, 'Đã lưu'], ['profile', ShieldCheck, 'Hồ sơ']] as const).map(([tab, Icon, label]) => (
+                    <button key={tab} type="button" onClick={() => selectTab(tab)} aria-current={activeTab === tab ? 'page' : undefined} className={`flex min-h-12 w-full items-center gap-3 border-b border-white/[0.08] px-3 text-left text-sm transition-colors hover:bg-white/[0.06] ${activeTab === tab ? 'bg-white/[0.07] text-white' : 'text-zinc-400'}`}>
+                      <Icon className="h-4 w-4" /><span className="flex-1">{label}</span>{activeTab === tab && <span className="h-1.5 w-1.5 bg-white" />}
+                    </button>
+                  ))}
+                  <a href="/admin.html" className="mt-2 flex min-h-12 items-center gap-3 border border-white/[0.12] px-3 text-sm text-zinc-200 transition-colors hover:bg-white/[0.06]"><ShieldCheck className="h-4 w-4" />Quản trị</a>
+                </nav>
+              </>
+            )}
           </header>
 
           <main className="space-y-5 px-4 pt-4">
@@ -270,9 +287,7 @@ export default function App() {
             )}
           </main>
 
-          <nav aria-label="Điều hướng chính" className="vercel-bar fixed bottom-0 left-1/2 z-30 grid h-14 w-full max-w-[420px] -translate-x-1/2 grid-cols-5 border-x border-t border-white/[0.12]">
-            {([['home', House, 'Trang chủ'], ['videos', Clapperboard, 'Video'], ['discover', Compass, 'Khám phá'], ['saved', Bookmark, 'Đã lưu'], ['profile', ShieldCheck, 'Hồ sơ']] as const).map(([tab, Icon, label]) => <button key={tab} type="button" onClick={() => selectTab(tab)} aria-current={activeTab === tab ? 'page' : undefined} className={`flex flex-col items-center justify-center gap-1 text-[10px] ${activeTab === tab ? 'text-white' : 'text-zinc-500'}`}><Icon className="h-4 w-4" /><span>{label}</span></button>)}
-          </nav>
+
         </div>
         <DragShareFloat activeVideoId={activeVideo?.id} isOpen={shareOpen} expandSignal={shareSignal} onDismiss={() => setShareOpen(false)} />
       </div>
