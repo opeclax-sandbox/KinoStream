@@ -647,10 +647,13 @@ export default function AdminApp() {
       await reloadSources();
       if (signal.aborted) return;
       setApprovalTarget(null);
-      setNotice({type: 'success', message: 'HGXXX đã xác nhận duyệt video ' + record.title + ' và cập nhật hàng chờ.'});
+      setApprovalFeedback((current) => ({...current, [record.id]: ''}));
+      setNotice({type: 'success', message: 'Đã duyệt thủ công video ' + record.title + ' và tải lại hàng chờ.'});
     } catch (error) {
       if (signal.aborted) return;
-      setNotice({type: 'error', message: error instanceof Error ? error.message : 'HGXXX từ chối duyệt video. Video vẫn được giữ trong hàng chờ.'});
+      const message = error instanceof Error ? error.message : 'Không thể ghi nhận duyệt video.';
+      setApprovalFeedback((current) => ({...current, [record.id]: message}));
+      setNotice({type: 'error', message: message + ' · Video vẫn được giữ trong hàng chờ.'});
     } finally {
       setApprovalBusy(false);
     }
