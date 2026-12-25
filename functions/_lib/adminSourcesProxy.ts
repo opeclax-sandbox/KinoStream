@@ -349,6 +349,8 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           consent_verified: true,
           safety_status: 'ADMIN_REVIEWED_SAFE',
           safety_classification: 'ADMIN_REVIEWED_SAFE',
+          rights_status: 'verified',
+          publication_status: 'published',
           verification_method: 'manual_admin_attestation',
           verification_attestation_id: auditId,
           attested_by: reviewerId,
@@ -362,6 +364,9 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
             verification_method: 'manual_admin_attestation',
             verification_attestation_id: auditId,
             safety_status: 'ADMIN_REVIEWED_SAFE',
+            safety_classification: 'ADMIN_REVIEWED_SAFE',
+            rights_status: 'verified',
+            publication_status: 'published',
           },
         });
         if (recordAction && recordAction[2] === 'review') item.action = 'approve';
