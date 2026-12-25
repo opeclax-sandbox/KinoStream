@@ -238,7 +238,7 @@ export default function AdminApp() {
     }
   };
 
-  const [adminPage, setAdminPage] = useState<AdminPage>('overview');
+  const [adminPage, setAdminPage] = useState<AdminPage>('review');
   const [posterCandidateIndex, setPosterCandidateIndex] = useState<Record<string, number>>({});
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1200,8 +1200,41 @@ export default function AdminApp() {
                   return (
                     <article
                       key={src.id}
-                      className="vercel-card flex flex-col justify-between gap-3 rounded-none border border-white/[0.14] p-4"
+                      className="vercel-card flex flex-col justify-between gap-3 rounded-none border border-white/[0.14] p-3"
                     >
+                      <button
+                        type="button"
+                        onClick={() => handlePlaySource(src)}
+                        disabled={!src.streamUrl}
+                        aria-label={'Phát thử ' + src.title}
+                        className="group relative block aspect-video w-full overflow-hidden border border-white/[0.14] bg-[#080808] text-left disabled:cursor-not-allowed"
+                      >
+                        {posterFor(src) && !posterImageErrors[src.id] ? (
+                          <img
+                            src={posterFor(src)}
+                            alt={'Ảnh bìa ' + src.title}
+                            loading="lazy"
+                            onError={() => {
+                              const candidates = src.posterCandidates || [];
+                              const index = posterCandidateIndex[src.id] ?? 0;
+                              if (!posterUrls[src.id] && index + 1 < candidates.length) setPosterCandidateIndex((current) => ({...current, [src.id]: index + 1}));
+                              else setPosterImageErrors((current) => ({...current, [src.id]: true}));
+                            }}
+                            onLoad={() => setPosterImageErrors((current) => ({...current, [src.id]: false}))}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                          />
+                        ) : (
+                          <span className="flex h-full w-full items-center justify-center px-3 text-center text-xs text-zinc-500">
+                            {posterImageErrors[src.id] ? 'Ảnh bìa lỗi · chọn URL ảnh khác bên dưới' : 'Chưa có ảnh bìa thật'}
+                          </span>
+                        )}
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/10 transition-colors group-hover:bg-black/45">
+                          <span className="flex h-12 w-12 items-center justify-center border border-white/80 bg-black/80 text-white">
+                            <Play className="h-5 w-5 fill-current" />
+                          </span>
+                        </span>
+                        {!src.streamUrl && <span className="absolute bottom-2 left-2 border border-white/20 bg-black/85 px-2 py-1 text-[10px] text-zinc-300">Chưa có nguồn phát</span>}
+                      </button>
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className={`border px-2 py-0.5 font-mono text-[11px] font-medium ${badge.className}`}>
@@ -1225,18 +1258,6 @@ export default function AdminApp() {
                       </div>
 
                       <div className="space-y-2 border-t border-white/[0.1] pt-3">
-                        {posterFor(src) && !posterImageErrors[src.id] ? (
-                          <img src={posterFor(src)} alt={'Ảnh bìa ' + src.title} loading="lazy" onError={() => {
-                            const candidates = src.posterCandidates || [];
-                            const index = posterCandidateIndex[src.id] ?? 0;
-                            if (!posterUrls[src.id] && index + 1 < candidates.length) setPosterCandidateIndex((current) => ({...current, [src.id]: index + 1}));
-                            else setPosterImageErrors((current) => ({...current, [src.id]: true}));
-                          }} onLoad={() => setPosterImageErrors((current) => ({...current, [src.id]: false}))} className="aspect-video w-full max-h-44 border border-white/[0.12] object-cover" />
-                        ) : (
-                          <div className="flex aspect-video w-full max-h-44 items-center justify-center border border-dashed border-white/[0.18] text-xs text-zinc-500">
-                            {posterImageErrors[src.id] ? 'Ảnh bìa không tải được · cần thay ảnh' : 'Chưa có ảnh bìa thật'}
-                          </div>
-                        )}
                         <label className="block text-[11px] text-zinc-400" htmlFor={'poster-url-' + src.id}>URL ảnh bìa thật (HTTPS)</label>
                         <input
                           id={'poster-url-' + src.id}
