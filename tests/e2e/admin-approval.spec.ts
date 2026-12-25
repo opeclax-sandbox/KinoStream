@@ -50,7 +50,7 @@ test('admin approval uses the inline manual panel and persists rights before rev
   const confirm = reviewPanel.getByRole('button', {name: 'PHÊ DUYỆT VIDEO'});
   await expect(confirm).toBeEnabled();
   await confirm.click();
-  await expect(reviewPanel.getByRole('alert')).toContainText('Tích đủ bốn xác nhận');
+  await expect(reviewPanel.getByRole('alert')).toContainText('Hãy tích đủ bốn xác nhận kiểm duyệt');
   for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
   await confirm.click();
 
