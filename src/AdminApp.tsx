@@ -1094,6 +1094,36 @@ export default function AdminApp() {
               />
             </div>
 
+            <div className="grid grid-cols-1 gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,.m3u,.m3u8,.csv,.txt,.xlsx,.xls,.xlsm,application/json,text/plain,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                onChange={handleImportCandidateFile}
+                className="sr-only"
+                aria-label="Nạp tệp nguồn tích hợp JSON hoặc M3U"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none border border-white/[0.16] px-4 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
+              >
+                <Upload className="h-4 w-4" />
+                <span>Nạp tệp nguồn (JSON / M3U)</span>
+              </button>
+
+              {counts.pending > 0 && (
+                <button
+                  type="button"
+                  onClick={handleApproveAll}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 whitespace-nowrap"
+                >
+                  <Check className="h-4 w-4" />
+                  <span>Phê duyệt tất cả ({counts.pending})</span>
+                </button>
+              )}
+            </div>
+
             <div role="tablist" aria-label="Lọc trạng thái phê duyệt" className="flex items-center gap-1.5 overflow-x-auto pb-1">
               {(
                 [
