@@ -113,7 +113,6 @@ export default function AdminApp() {
         categoryLabel: item.category || 'Chờ phân loại',
         streamUrl,
         thumbnailUrl,
-        autoPosterNeedsSave: !item.thumbnail_url && Boolean(thumbnailUrl),
         posterCandidates,
         publicationBlockers: blockers,
         storedThumbnailUrl: typeof item.thumbnail_url === 'string' ? item.thumbnail_url : '',
@@ -289,8 +288,6 @@ export default function AdminApp() {
   const [bulkAttestation, setBulkAttestation] = useState<ManualAttestation>({
     distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
   });
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
   const [approvalTarget, setApprovalTarget] = useState<AdminSourceRecord | null>(null);
   const [approvalAttestation, setApprovalAttestation] = useState<ManualAttestation>({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
   const [approvalBusy, setApprovalBusy] = useState(false);
