@@ -656,6 +656,7 @@ export default function AdminApp() {
         body: JSON.stringify({
           action: 'approve',
           reason: 'Authenticated admin completed the four-point manual attestation.',
+          manual_attestation: approvalAttestation,
         }),
       });
       await reloadSources();
