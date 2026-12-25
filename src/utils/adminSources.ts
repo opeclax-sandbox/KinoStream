@@ -563,9 +563,10 @@ export function parseAdminCandidateImport(
     const durationRaw = readText(obj, ['duration_seconds', 'durationSec', 'duration', 'vod_duration', 'time_length']);
     const durationNumber = Number(durationRaw);
     const provider = readText(obj, ['provider', 'source', 'origin', 'source_name']) || fileName;
-    const liveText = [title, subtitle, provider, rawCategory].join(' ');
-    const isLive = /\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(liveText) ||
-      /\\/live-bvc\\/|\\/live\\//i.test(streamUrl);
+    const liveText = [title, subtitle, rawCategory].join(' ');
+    const isLive = obj.is_live === true || obj.isLive === true ||
+      /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(liveText) ||
+      /\/live-bvc\/|\/live\//i.test(streamUrl);
 
     records.push({
       id: `admin-${idRaw}`,
