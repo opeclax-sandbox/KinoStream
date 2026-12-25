@@ -25,3 +25,15 @@ Nhánh trung tâm: integration/kinostream-media-central
 Nhánh Git lưu metadata, URL nguồn và chỉ mục ảnh đã xác minh, không lưu các tệp video/ảnh nhị phân dung lượng lớn. Video và ảnh gốc vẫn nằm ở kho lưu trữ/host nguồn. Các tham chiếu ảnh Telegram không đồng nghĩa với tệp ảnh đã tải về. Nếu muốn chuyển cả bytes của media, cần một bước riêng đưa tệp vào Cloudflare R2 hoặc kho media được cấp quyền, sau đó ghi URL mới vào manifest.
 
 Workflow chỉ đọc upstream API và Preview D1, chỉ ghi vào nhánh trung tâm. Không deploy Worker, không thay đổi main, không thay đổi Production, không thay đổi public catalog.
+
+
+## Xuất ảnh bìa an toàn
+
+- `central/media/poster-index.json` giữ toàn bộ URL gốc cùng kết quả kiểm tra, kể cả URL lỗi để phục vụ điều tra.
+- `central/media/verified-posters.json` chỉ chứa URL trả HTTP thành công và MIME `image/*`.
+- `central/catalog/video-sources-display.json` là bản dành cho giao diện; chỉ trường ảnh bị lỗi mới bị đặt `null`. Không thay ảnh lỗi bằng ảnh của video khác.
+- `central/catalog/video-sources.json` vẫn giữ dữ liệu nguồn nguyên bản để không mất thông tin và có thể khôi phục khi nhà cung cấp sửa URL.
+
+## Đối soát mốc 560
+
+API quản trị hiện báo `total=558`, trả 558 dòng thô, 558 ID duy nhất, không ID trùng và không thiếu ID. Vì vậy không có hai bản ghi bị rơi trong quá trình phân trang của lần đồng bộ này. Chênh lệch 2 là giữa mốc tham chiếu 560 trước đây và tổng thực tế của API hiện tại. Chỉ có thể xác định hai bản ghi cụ thể khi có danh sách ID 560 gốc hoặc nguồn dữ liệu lịch sử có thẩm quyền; workflow không tự tạo hai bản ghi thay thế.
