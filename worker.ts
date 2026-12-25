@@ -243,6 +243,8 @@ function normalizeWorkerPlaybackSources(value:unknown):Array<Record<string,strin
 }
 function isApprovedPublicVod(item:Record<string,unknown>):boolean{
   if(String(item.status||item.moderation_status||"").toLowerCase()!=="approved")return false;
+  // Never publish a catalog card unless the upstream has a verified, playable HTTPS source.
+  if(item.playback_available!==true)return false;
   let metadata:Record<string,unknown>={};
   if(typeof item.metadata_json==="string"&&item.metadata_json.trim()){
     try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;else return false;}catch{return false;}
