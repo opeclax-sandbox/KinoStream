@@ -1,4 +1,4 @@
-# VITAMIN.LIVE
+# KinoStream
 
 Mobile-first, video-only discovery and playback application.
 
@@ -40,6 +40,14 @@ See [Telegram VOD source architecture](docs/telegram-video-source.md).
 CI uses Node.js 22. Install locked dependencies with `npm ci --legacy-peer-deps`, then run `npm run dev`. Run `npm run lint` for TypeScript checks, `npm run test:ui` for storefront/player tests, `npm run test:worker` for Worker tests, or `npm run build` to generate `dist/`.
 
 A static build does not exercise deployed Worker routes or upstream APIs.
+
+## HXX VOD API integration
+
+- Set the Cloudflare Worker variable `HXX_VIDEO_API_BASE` to the public HTTPS base URL of the deployed HXX Video Catalog API.
+- When configured, the Worker reads `GET /api/videos?page=...&limit=...` and `GET /api/videos/:id/playback` from HXX. It converts only approved MP4/HLS player descriptors into the existing same-origin player contract.
+- The current native player does not support iframe embeds, so iframe-only records are omitted from the KinoStream catalog rather than shown as broken cards.
+- HXX must have its server-side `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` configured before its catalog can return records. Keep those credentials only in Vercel server-side environment variables; never copy them into KinoStream or browser code.
+- The HXX import job remains paused until source authorization, performer age and consent are reviewed. Sitemap URLs are not playback sources.
 
 ## Deployment
 

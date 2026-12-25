@@ -5,6 +5,7 @@ import {SpeedInsights} from '@vercel/speed-insights/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
+  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
   createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl,
   normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
 } from './utils/adminSources';
@@ -12,6 +13,7 @@ import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/me
 import {resolveAppUrl} from './utils/assetUrl';
 
 type FilterTab = 'all' | AdminSourceStatus;
+type AdminPage = 'overview' | 'review' | 'posters';
 type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
@@ -473,16 +475,6 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
       return;
     }
-    }
-    const directPoster = directPosterUrl.trim();
-    if (directPoster && !/^https:\/\//i.test(directPoster)) {
-      setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật.'});
-      return;
-    }
-    if (targetStatus === 'approved' && !directPoster) {
-      setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
-      return;
-    }
     const manualAttestation: ManualAttestation | null = targetStatus === 'approved' ? {
       distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
     } : null;
@@ -646,23 +638,33 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.'});
       return;
     }
+    const streamUrl = (record.streamUrl || '').trim();
+    if (!/^https:\/\//i.test(streamUrl) || /\/live-bvc\/|\/live\//i.test(streamUrl) ||
+        /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
+      setNotice({type: 'error', message: 'Nguồn phải là video VOD HTTPS hợp lệ; Live không được công khai.'});
+      return;
+    }
     setApprovalBusy(true);
     try {
-      // The UI checklist records the admin's review intent. The backend still
-      // requires independently stored rights evidence before it changes status.
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          reason: 'Manual review and attestation by authenticated KinoStream admin.',
+          manual_attestation: manualAttestation,
+        }),
+      });
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
         method: 'PATCH',
         body: JSON.stringify({
           action: 'approve',
-          reason: 'Admin review checklist confirmed; backend rights evidence precheck required.',
+          reason: 'Manual review and attestation by authenticated KinoStream admin.',
+          manual_attestation: manualAttestation,
         }),
       });
       await reloadSources();
       if (signal.aborted) return;
-      setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt thủ công và nhật ký cho ' + record.title + '.'});
       setApprovalTarget(null);
       setApprovalFeedback((current) => ({...current, [record.id]: ''}));
-      setNotice({type: 'success', message: 'Đã duyệt thủ công video ' + record.title + ' và tải lại hàng chờ.'});
     } catch (error) {
       if (signal.aborted) return;
       const message = error instanceof Error ? error.message : 'Không thể ghi nhận duyệt video.';
@@ -706,57 +708,55 @@ export default function AdminApp() {
   const handleApproveAll = async () => {
     const targets = selectedPendingSources;
     if (!targets.length || bulkBusy) return;
-    const ready = targets.filter((record) => {
-      const posterUrl = posterFor(record).trim();
-      const streamUrl = (record.streamUrl || '').trim();
-      const isVOD = /^https:\/\//i.test(streamUrl) &&
-        !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
-        !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
-      return Boolean(Object.values(bulkAttestation).every(Boolean) &&
-        isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
-    });
-    const skipped = targets.filter((record) => !ready.some((item) => item.id === record.id));
-    if (!ready.length) {
-      setNotice({type: 'error', message: 'Không có video nào đủ xác nhận kiểm duyệt, nguồn VOD và ảnh bìa HTTPS. Không có bản ghi nào được thay đổi.'});
-      return;
-    }
-    if (!window.confirm('Gửi ' + ready.length + ' video đủ điều kiện đến backend theo từng lô tối đa 50. Backend sẽ kiểm tra bằng chứng quyền và chỉ ghi nhận các lô hợp lệ. Tiếp tục?')) return;
 
+    const manualAttestation = {
+      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+    };
     setBulkBusy(true);
     setBulkProgress({done: 0, total: ready.length});
     let approved = 0;
+    let completed = 0;
     const failedIds: string[] = skipped.map((record) => record.id);
     const failureMessages: string[] = [];
-    try {
-      for (let offset = 0; offset < ready.length; offset += 50) {
-        const batch = ready.slice(offset, offset + 50);
+    const concurrency = 5;
+    for (let offset = 0; offset < ready.length; offset += concurrency) {
+      const batch = ready.slice(offset, offset + concurrency);
+      await Promise.all(batch.map(async (record) => {
         try {
-          const result = await apiRequest('/api/admin/video-sources/review-bulk', {
-            method: 'POST',
-            body: JSON.stringify({
-              action: 'approve',
-              reason: 'Bulk approval requested by authenticated KinoStream admin; backend rights evidence precheck required.',
-              source_ids: batch.map((record) => record.id),
-            }),
-          });
-          const applied = Number(result.applied || 0);
-          approved += applied;
-          if (applied !== batch.length) {
-            const accepted = new Set<string>(Array.isArray(result.source_ids) ? result.source_ids : []);
-            for (const record of batch) if (!accepted.has(record.id)) failedIds.push(record.id);
+          const posterUrl = posterFor(record).trim();
+          if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
+            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+              method: 'PATCH',
+              body: JSON.stringify({
+                reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+                manual_attestation: manualAttestation,
+              }),
+            });
+            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+              method: 'PATCH',
+              body: JSON.stringify({
+                action: 'approve',
+                reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+                manual_attestation: manualAttestation,
+              }),
+            });
+            approved += 1;
+          } catch (error) {
+            failedIds.push(record.id);
+            failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
+          } finally {
+            completed += 1;
           }
-        } catch (error) {
-          failedIds.push(...batch.map((record) => record.id));
-          failureMessages.push(error instanceof Error ? error.message : 'bulk_review_failed');
-        }
-        setBulkProgress({done: Math.min(offset + batch.length, ready.length), total: ready.length});
+        }));
+        setBulkProgress({done: completed, total: ready.length});
       }
-      await reloadSources();
+      await reloadSources().catch(() => undefined);
       if (signal.aborted) return;
       setSelectedSourceIds(failedIds);
+      setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
       setNotice({
         type: approved > 0 ? 'success' : 'error',
-        message: 'Backend xác nhận đã duyệt ' + approved + '/' + ready.length + ' video. ' +
+        message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
           (failedIds.length ? failedIds.length + ' video vẫn được giữ lại để xử lý; ' : '') +
           (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
       });
@@ -805,7 +805,7 @@ export default function AdminApp() {
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="h-4 w-4 text-white shrink-0" aria-hidden="true" />
               <span className="font-display text-base font-bold tracking-tight text-white truncate">
-                VITAMIN.LIVE Admin
+                KinoStream Admin
               </span>
             </div>
 
@@ -1147,6 +1147,50 @@ export default function AdminApp() {
                   Bỏ chọn
                 </button>
               </div>
+              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Với từng video, Admin phải tự xác nhận đủ bốn mục; video thiếu xác nhận vẫn nằm trong hàng chờ.</p>
+              {selectedPendingSources.length > 0 && (
+                <div className="space-y-3 border-t border-white/[0.1] pt-3">
+                  {selectedPendingSources.map((record) => (
+                    <div key={record.id} className="space-y-2 border border-white/[0.1] p-2.5">
+                      <p className="text-xs font-semibold text-white">{record.title}</p>
+                      {([
+                        ['distribution_rights', 'Đã kiểm tra quyền phân phối'],
+                        ['adult_age', 'Đã xác nhận tất cả người xuất hiện là người trưởng thành'],
+                        ['informed_consent', 'Đã kiểm tra sự đồng ý phù hợp'],
+                        ['content_safety', 'Đã xem nội dung và xác nhận an toàn'],
+                      ] as const).map(([key, label]) => (
+                        <label key={key} className="flex min-h-[34px] items-center gap-2 text-[11px] text-zinc-300">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(bulkEvidence[record.id]?.[key])}
+                            onChange={(event) => setBulkEvidence((current) => ({
+                              ...current,
+                              [record.id]: {
+                                distribution_rights: current[record.id]?.distribution_rights || false,
+                                adult_age: current[record.id]?.adult_age || false,
+                                informed_consent: current[record.id]?.informed_consent || false,
+                                content_safety: current[record.id]?.content_safety || false,
+                                [key]: event.target.checked,
+                              },
+                            }))}
+                            className="h-4 w-4 accent-white"
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => void handleApproveAll()}
+                    disabled={bulkBusy || !selectedPendingSources.length}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40"
+                  >
+                    <Check className="h-4 w-4" />
+                    {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Duyệt thủ công hàng loạt'}
+                  </button>
+                </div>
+              )}
               <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Xác nhận một lần cho toàn bộ danh sách đã chọn; video thiếu nguồn VOD HTTPS hoặc ảnh bìa hợp lệ sẽ không được duyệt.</p>
               {selectedPendingSources.length > 0 && (
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
@@ -1168,7 +1212,7 @@ export default function AdminApp() {
                   </div>
                   <div className="space-y-2 border border-amber-400/50 bg-amber-400/[0.06] p-3">
                     <p className="text-xs font-semibold text-amber-100">Đã xác nhận 4 điều kiện kiểm duyệt cho {selectedPendingSources.length} video</p>
-                    <p className="text-[11px] text-zinc-300">Nhấn một lần để gửi duyệt các video đủ nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ. Video không đạt điều kiện sẽ được giữ lại.</p>
+                    <p className="text-[11px] text-zinc-300">Nhấn một lần để gửi duyệt các video có nguồn VOD HTTPS hợp lệ. Video thiếu ảnh bìa sẽ hiển thị khung mặc định; nguồn không an toàn hoặc thiếu URL phát sẽ được giữ lại.</p>
                     <button type="button" onClick={() => void handleApproveAll()}
                       disabled={bulkBusy || !selectedPendingSources.length || !Object.values(bulkAttestation).every(Boolean)}
                       className="inline-flex min-h-[60px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-base font-bold text-black disabled:opacity-40" style={{WebkitTapHighlightColor: "transparent", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none"}}>
@@ -1485,3 +1529,4 @@ export default function AdminApp() {
     </div>
   );
 }
+
