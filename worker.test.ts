@@ -432,7 +432,7 @@ const verifiedCatalogEvidence = {
   valid_until: '2099-12-31T23:59:59.000Z',
 };
 
-test('public catalog exposes all approved cards even when poster or playback is missing; playback stays separately gated', async (t) => {
+test('public catalog exposes only approved cards with a verified playable source', async (t) => {
   const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, options: RequestInit) => {
     const url = new URL(String(input));
@@ -445,7 +445,7 @@ test('public catalog exposes all approved cards even when poster or playback is 
       assert.equal(url.searchParams.get('limit'), '200');
       assert.equal(url.searchParams.get('offset'), '0');
       return Response.json({items: [
-        {id: 'approved-1', title: 'Approved video', status: 'approved', thumbnail_url: 'https://img.example.test/approved.jpg'},
+        {id: 'approved-1', title: 'Approved video', status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/approved.jpg'},
         {id: 'pending-1', title: 'Pending video', status: 'pending_review', thumbnail_url: 'https://img.example.test/pending.jpg'},
         {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
         {id: 'live-title-1', title: 'Live stream test', status: 'approved', thumbnail_url: 'https://img.example.test/live.jpg'},
@@ -465,9 +465,9 @@ test('public catalog exposes all approved cards even when poster or playback is 
   assert.equal(catalog.status, 200);
   assert.equal(catalog.headers.get('cache-control'), 'no-store');
   const payload = await catalog.json() as {items: Array<{id: string; thumbnail_url: string | null}>; total: number; has_more: boolean};
-  assert.equal(payload.total, 6);
+  assert.equal(payload.total, 1);
   assert.equal(payload.has_more, false);
-  assert.deepEqual(payload.items.map(({id}) => id), ['approved-1', 'missing-playback-1', 'missing-poster-1', 'invalid-poster-1']);
+  assert.deepEqual(payload.items.map(({id}) => id), ['approved-1']);
   assert.equal(payload.items.find(item => item.id === 'missing-poster-1')?.thumbnail_url, null);
   assert.equal(payload.items.find(item => item.id === 'invalid-poster-1')?.thumbnail_url, null);
 
@@ -509,6 +509,7 @@ test('public VOD catalog accepts a persisted manual admin attestation with audit
       reviewed_at: reviewedAt, audit_id: 'audit-manual-1',
     },
     stream_url: 'https://videodelivery.net/abcdef0123456789abcdef0123456789/manifest/video.m3u8',
+    playback_available: true,
     thumbnail_url: 'https://img.example.test/manual-approved.jpg',
   }]}));
   const response = await worker.fetch(new Request(origin + '/api/video-catalog'), env);
@@ -523,7 +524,7 @@ test('public catalog filters Live records while playback authorization is enforc
   const env = fixtures(t);
   const liveSource = {
     id: 'manual-live-1', title: 'Live stream test', description: 'not a VOD',
-    provider: 'kinostream', status: 'approved', stream_type: 'live_stream',
+    provider: 'kinostream', status: 'approved', playback_available: true, stream_type: 'live_stream',
     stream_url: 'https://media.example.test/live-bvc/stream.m3u8',
     thumbnail_url: 'https://img.example.test/live-poster.jpg',
   };
@@ -626,7 +627,7 @@ test('playback forwards the backend authorization rejection for a pending source
 test('public catalog forwards bounded page offsets without duplicating videos', async (t) => {
   const env = fixtures(t);
   const pages = [
-    Array.from({length: 200}, (_, index) => ({id: 'video-' + index, title: 'Video ' + index, status: 'approved', thumbnail_url: 'https://img.example.test/video-' + index + '.jpg'})),
+    Array.from({length: 200}, (_, index) => ({id: 'video-' + index, title: 'Video ' + index, status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/video-' + index + '.jpg'})),
     Array.from({length: 200}, (_, index) => ({id: 'video-' + (200 + index), title: 'Video ' + (200 + index), status: 'approved', thumbnail_url: 'https://img.example.test/video-' + (200 + index) + '.jpg'})),
     Array.from({length: 160}, (_, index) => ({id: 'video-' + (400 + index), title: 'Video ' + (400 + index), status: 'approved', thumbnail_url: 'https://img.example.test/video-' + (400 + index) + '.jpg'})),
   ];
