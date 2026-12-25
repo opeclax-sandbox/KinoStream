@@ -82,16 +82,26 @@ export default function App() {
       if (cancelled || inFlight) return;
       inFlight = true;
       try {
-        const response = await fetch('/api/video-catalog', {
-          headers: {accept: 'application/json'},
-          cache: 'no-store',
-        });
-        if (!response.ok) throw new Error('catalog_unavailable');
-        const payload = await response.json() as {items?: CatalogRecord[]};
+        const pageSize = 200;
+        const allRecords: CatalogRecord[] = [];
+        let offset = 0;
+        let total = Number.POSITIVE_INFINITY;
+        while (offset < total) {
+          const response = await fetch('/api/video-catalog?limit=' + pageSize + '&offset=' + offset, {
+            headers: {accept: 'application/json'},
+            cache: 'no-store',
+          });
+          if (!response.ok) throw new Error('catalog_unavailable');
+          const payload = await response.json() as {items?: CatalogRecord[]; total?: number; has_more?: boolean};
+          if (cancelled) return;
+          const page = Array.isArray(payload.items) ? payload.items : [];
+          allRecords.push(...page);
+          total = Number.isFinite(Number(payload.total)) ? Number(payload.total) : allRecords.length;
+          if (page.length === 0 || payload.has_more === false) break;
+          offset += page.length;
+        }
         if (cancelled) return;
-        const items = Array.isArray(payload.items)
-          ? payload.items.map(toMediaItem).filter((item): item is MediaItem => Boolean(item))
-          : [];
+        const items = allRecords.map(toMediaItem).filter((item): item is MediaItem => Boolean(item));
         setCatalog(items);
         setCatalogLoaded(true);
         setCatalogError('');
