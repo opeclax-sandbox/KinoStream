@@ -731,8 +731,8 @@ export default function AdminApp() {
     }
     const ready = targets.filter((record) =>
       record.isLive !== true &&
-      !/\\/live-bvc\\/|\\/live\\//i.test(record.streamUrl || '') &&
-      !/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title)
+      !/\/live-bvc\/|\/live\//i.test(record.streamUrl || '') &&
+      !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)
     );
     if (!ready.length) {
       setNotice({type: 'error', message: 'Các video đã chọn đều là nguồn Live; danh mục này chỉ duyệt VOD.'});
