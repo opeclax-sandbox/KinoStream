@@ -416,16 +416,6 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       const imageFields=["thumbnail_url","thumbnailUrl","thumbnail","poster_url","posterUrl","poster_image_url","posterImageUrl","poster","cover_url","coverUrl","cover_image_url","coverImageUrl","cover","image_url","imageUrl","artwork_url","artworkUrl","artwork","image"];
       const imageValues=imageFields.flatMap((field)=>[item[field],metadata[field]]);
       const directThumbnail=imageValues.find((value)=>typeof value==="string"&&/^https:\/\//i.test(value.trim()));
-      const imageValues=[
-        item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,item.artwork_url,
-        item.thumbnailUrl,item.posterUrl,item.coverUrl,item.imageUrl,item.artworkUrl,
-        metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image,metadata.artwork_url,
-        metadata.thumbnailUrl,metadata.posterUrl,metadata.coverUrl,metadata.imageUrl,metadata.artworkUrl,
-      ];
-      const directThumbnail=imageValues.find((value)=>{
-        if(typeof value!=="string"||!value.trim())return false;
-        return isSafePlaybackUrl(value);
-      });
       const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
       const streamMatch=/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl);
       const cloudflareUid=/^[a-zA-Z0-9_-]{8,128}$/.test(streamUid)?streamUid:streamMatch?.[1]||"";
