@@ -117,19 +117,19 @@ export default function AdminApp() {
         posterCandidates,
         publicationBlockers: blockers,
         storedThumbnailUrl: typeof item.thumbnail_url === 'string' ? item.thumbnail_url : '',
-        autoPosterNeedsSave: item.status !== 'approved' && posterCandidates.length > 0,
-        autoPlaybackNeedsSave: item.status !== 'approved' && !item.stream_url && Boolean(streamUrl),
+        autoPosterNeedsSave: posterCandidates.length > 0,
+        autoPlaybackNeedsSave: !item.stream_url && Boolean(streamUrl),
         isLive: [safeMetadata?.is_live, safeMetadata?.isLive, safeMetadata?.live, safeMetadata?.is_live_stream, safeMetadata?.isLiveStream, safeMetadata?.live_enabled].some((value) => value === true || value === 1 || value === 'true' || value === '1'),
         resolution: safeMetadata?.resolution === '720p' || safeMetadata?.resolution === '480p' ? safeMetadata.resolution : '1080p',
         durationSec: 0, origin: item.provider,
-        status: item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : item.status === 'approved' && blockers.length === 0 ? 'approved' : 'pending',
+        status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
         createdAt: item.created_at,
       };
     });
     setSources(mappedSources);
     const autoCandidates = mappedSources.filter((record) =>
       record.status === 'pending' && !record.isLive &&
-      !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
+      !/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
       (record.autoPosterNeedsSave || record.autoPlaybackNeedsSave)
     );
     void (async () => {
@@ -287,9 +287,6 @@ export default function AdminApp() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
   const [bulkEvidence, setBulkEvidence] = useState<Record<string, ManualAttestation>>({});
-  const [bulkAttestation, setBulkAttestation] = useState<ManualAttestation>({
-    distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
-  });
   const [approvalTarget, setApprovalTarget] = useState<AdminSourceRecord | null>(null);
   const [approvalAttestation, setApprovalAttestation] = useState<ManualAttestation>({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
   const [approvalBusy, setApprovalBusy] = useState(false);
@@ -510,7 +507,7 @@ export default function AdminApp() {
           method: 'PATCH',
           body: JSON.stringify({
             reason: 'Manual review and attestation by authenticated KinoStream admin.',
-            manual_attestation: manualAttestation,
+            manual_attestation: approvalAttestation,
           }),
         });
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/review', {
@@ -649,7 +646,7 @@ export default function AdminApp() {
         method: 'PATCH',
         body: JSON.stringify({
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: approvalAttestation,
+          manual_attestation: manualAttestation,
         }),
       });
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
@@ -657,7 +654,7 @@ export default function AdminApp() {
         body: JSON.stringify({
           action: 'approve',
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: approvalAttestation,
+          manual_attestation: manualAttestation,
         }),
       });
       await reloadSources();
@@ -707,27 +704,24 @@ export default function AdminApp() {
   const handleApproveAll = async () => {
     const targets = selectedPendingSources;
     if (!targets.length || bulkBusy) return;
-    const hasAllChecks = (record: AdminSourceRecord) => {
-      const evidence = bulkEvidence[record.id];
-      return Boolean(evidence && evidence.distribution_rights && evidence.adult_age &&
-        evidence.informed_consent && evidence.content_safety);
-    };
-    const ready = targets.filter((record) => {
-      const streamUrl = (record.streamUrl || '').trim();
-      const posterUrl = posterFor(record).trim();
-      return hasAllChecks(record) &&
-        /^https:\/\//i.test(streamUrl) &&
-        !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
-        !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
-        /^https:\/\//i.test(posterUrl);
-    });
-    const readyIds = new Set(ready.map((record) => record.id));
-    const skipped = targets.filter((record) => !readyIds.has(record.id));
+
+    const checksComplete = (record: AdminSourceRecord) =>
+      ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety']
+        .every((key) => bulkEvidence[record.id]?.[key as keyof ManualAttestation] === true);
+    const ready = targets.filter((record) =>
+      checksComplete(record) &&
+      /^https:\/\//i.test((record.streamUrl || '').trim()) &&
+      !isLiveSourceRecord(record) &&
+      /^https:\/\//i.test(posterFor(record).trim())
+    );
+    const skipped = targets.filter((record) => !ready.some((item) => item.id === record.id));
     if (!ready.length) {
-      setNotice({type: 'error', message: 'Chưa có video nào đủ điều kiện: mỗi video cần đủ bốn xác nhận, ảnh bìa HTTPS thật và nguồn VOD HTTPS hợp lệ. Video vẫn ở hàng chờ.'});
+      setNotice({type: 'error', message: 'Chưa có video nào đủ bốn xác nhận, URL phát VOD và ảnh bìa HTTPS hợp lệ.'});
       return;
     }
-
+    const manualAttestation: ManualAttestation = {
+      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+    };
     setBulkBusy(true);
     setBulkProgress({done: 0, total: ready.length});
     let approved = 0;
@@ -741,30 +735,20 @@ export default function AdminApp() {
         await Promise.all(batch.map(async (record) => {
           try {
             const posterUrl = posterFor(record).trim();
-            const evidence = bulkEvidence[record.id];
-            if (record.storedThumbnailUrl !== posterUrl) {
+            const reason = 'Manual batch review and attestation by authenticated KinoStream admin.';
+            if (posterUrl !== (record.thumbnailUrl || '')) {
               await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
                 method: 'PATCH',
-                body: JSON.stringify({
-                  thumbnail_url: posterUrl,
-                  reason: 'Admin attached a real video poster before manual bulk review.',
-                }),
+                body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin saved a verified HTTPS poster before approval.'}),
               });
             }
             await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
               method: 'PATCH',
-              body: JSON.stringify({
-                reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-                manual_attestation: evidence,
-              }),
+              body: JSON.stringify({reason, manual_attestation: manualAttestation}),
             });
             await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
               method: 'PATCH',
-              body: JSON.stringify({
-                action: 'approve',
-                reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-                manual_attestation: evidence,
-              }),
+              body: JSON.stringify({action: 'approve', reason, manual_attestation: manualAttestation}),
             });
             approved += 1;
           } catch (error) {
@@ -780,10 +764,9 @@ export default function AdminApp() {
       if (signal.aborted) return;
       setSelectedSourceIds(failedIds);
       setBulkEvidence({});
-      setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
       setNotice({
         type: approved > 0 ? 'success' : 'error',
-        message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + targets.length + ' video được chọn. ' +
+        message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
           (failedIds.length ? failedIds.length + ' video vẫn được giữ lại để xử lý; ' : '') +
           (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
       });
@@ -836,22 +819,13 @@ export default function AdminApp() {
               </span>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
-              <a
-                href="/telegram.html"
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap"
-              >
-                <Link2 className="h-3.5 w-3.5" />
-                <span>Telegram queue</span>
-              </a>
-              <a
-                href={resolveAppUrl('/')}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Trang chủ</span>
-              </a>
-            </div>
+            <a
+              href={resolveAppUrl('/')}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Trang chủ</span>
+            </a>
           </div>
         </header>
 

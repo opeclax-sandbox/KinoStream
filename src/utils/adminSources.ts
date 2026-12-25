@@ -381,56 +381,6 @@ export function inferStreamTag(streamUrl: string): string {
   return 'Direct Stream';
 }
 
-
-type ParsedM3uEntry = {
-  id: string;
-  name: string;
-  group: string;
-  groupLabel: string;
-  protocol: string;
-  streamUrl: string;
-};
-
-export function parseM3uPlaylist(rawText: string): ParsedM3uEntry[] {
-  const entries: ParsedM3uEntry[] = [];
-  let pending: {id: string; name: string; group: string} | null = null;
-  const lines = rawText.split(/\r?\n/);
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (/^#EXTINF:/i.test(line)) {
-      const comma = line.indexOf(',');
-      const attributes = comma >= 0 ? line.slice(0, comma) : line;
-      const displayName = comma >= 0 ? line.slice(comma + 1).trim() : '';
-      const attribute = (name: string) => {
-        const match = new RegExp('(?:^|\\s)' + name + '="([^"]*)"', 'i').exec(attributes);
-        return match?.[1]?.trim() || '';
-      };
-      const group = attribute('group-title') || 'M3U';
-      const id = attribute('tvg-id') || attribute('tvg-name') || 'm3u-' + (entries.length + 1);
-      const name = displayName || attribute('tvg-name') || 'Nguồn M3U ' + (entries.length + 1);
-      pending = {id, name, group};
-      continue;
-    }
-    if (line.startsWith('#')) continue;
-    if (!pending) continue;
-    if (!/^https?:\/\//i.test(line)) {
-      pending = null;
-      continue;
-    }
-    entries.push({
-      id: pending.id,
-      name: pending.name,
-      group: pending.group,
-      groupLabel: pending.group,
-      protocol: inferStreamTag(line),
-      streamUrl: line,
-    });
-    pending = null;
-  }
-  return entries;
-}
-
 export function createDirectStreamSource(input: {
   title: string;
   streamUrl: string;
@@ -510,6 +460,42 @@ export function approveAllPendingSources(sources: AdminSourceRecord[]): AdminSou
 
 export function getApprovedMediaItems(sources: AdminSourceRecord[]): MediaItem[] {
   return sources.filter((item) => item.status === 'approved').map(adminSourceToMediaItem);
+}
+
+type M3uChannel = {id: string; name: string; group: string; groupLabel: string; protocol: string; streamUrl: string};
+
+function parseM3uPlaylist(rawText: string): M3uChannel[] {
+  const lines = rawText.replace(/^\\uFEFF/, '').split(/\\r?\\n/).map((line) => line.trim());
+  const channels: M3uChannel[] = [];
+  let info = '';
+  for (const line of lines) {
+    if (!line) continue;
+    if (line.startsWith('#EXTINF:')) {
+      info = line;
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    if (!info) continue;
+    const comma = info.indexOf(',');
+    const attributes = comma >= 0 ? info.slice(0, comma) : info;
+    const name = (comma >= 0 ? info.slice(comma + 1).trim() : '').slice(0, 180) || 'Video chưa đặt tên';
+    const group = attributes.match(/group-title="([^"]*)"/i)?.[1]?.trim() || '';
+    const tvgId = attributes.match(/tvg-id="([^"]*)"/i)?.[1]?.trim() || '';
+    const checked = validateDirectStreamUrl(line);
+    if (checked.valid && checked.normalizedUrl) {
+      const id = (tvgId || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || String(channels.length + 1);
+      channels.push({
+        id: id + '-' + String(channels.length + 1),
+        name,
+        group,
+        groupLabel: group || 'Danh sách phát',
+        protocol: /\\.m3u8?(?:$|[?#])/i.test(checked.normalizedUrl) ? 'HLS' : 'VOD',
+        streamUrl: checked.normalizedUrl,
+      });
+    }
+    info = '';
+  }
+  return channels;
 }
 
 export function parseAdminCandidateImport(
