@@ -286,7 +286,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
   try{
     if(isCatalog){
       const params=new URL(request.url).searchParams;
-      const requestedLimit=Number(params.get("limit")||100);
+      const requestedLimit=Number(params.get("limit")||(useHxx?100:200));
       const limit=Number.isFinite(requestedLimit)?Math.min(useHxx?100:200,Math.max(1,Math.floor(requestedLimit))):(useHxx?100:200);
       const requestedOffset=Number(params.get("offset")||0);
       const offset=Number.isFinite(requestedOffset)?Math.max(0,Math.floor(requestedOffset)):0;
