@@ -8,6 +8,7 @@ on:
       - fix/same-origin-api-routes
       - feature/public-catalog-560-admin-approval
       - feat/top-hamburger-video-navigation
+      - feat/telegram-history-import-preview-v2
   workflow_dispatch:
 
 permissions:
@@ -20,7 +21,7 @@ concurrency:
 jobs:
   deploy-preview:
     name: Build, deploy and verify isolated Preview Worker
-    if: github.event_name == 'workflow_dispatch' || contains(fromJSON('["feat/free-live-video-preview","feat/vitamin-live-stream-provider","fix/same-origin-api-routes","feature/public-catalog-560-admin-approval","feat/top-hamburger-video-navigation"]'), github.ref_name)
+    if: github.event_name == 'workflow_dispatch' || contains(fromJSON('["feat/free-live-video-preview","feat/vitamin-live-stream-provider","fix/same-origin-api-routes","feature/public-catalog-560-admin-approval","feat/top-hamburger-video-navigation","feat/telegram-history-import-preview-v2"]'), github.ref_name)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
