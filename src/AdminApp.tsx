@@ -129,7 +129,7 @@ export default function AdminApp() {
     setSources(mappedSources);
     const autoCandidates = mappedSources.filter((record) =>
       record.status === 'pending' && !record.isLive &&
-      !/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
+      !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
       (record.autoPosterNeedsSave || record.autoPlaybackNeedsSave)
     );
     void (async () => {
@@ -716,10 +716,10 @@ export default function AdminApp() {
       const streamUrl = (record.streamUrl || '').trim();
       const posterUrl = posterFor(record).trim();
       return hasAllChecks(record) &&
-        /^https:\\/\\//i.test(streamUrl) &&
-        !/\\/live-bvc\\/|\\/live\\//i.test(streamUrl) &&
-        !/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
-        /^https:\\/\\//i.test(posterUrl);
+        /^https:\/\//i.test(streamUrl) &&
+        !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
+        !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
+        /^https:\/\//i.test(posterUrl);
     });
     const readyIds = new Set(ready.map((record) => record.id));
     const skipped = targets.filter((record) => !readyIds.has(record.id));
