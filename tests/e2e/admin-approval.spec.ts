@@ -42,16 +42,16 @@ test('admin approval uses the inline manual panel and persists rights before rev
   await page.getByRole('button', {name: 'Đăng nhập'}).click();
   await expect(page.getByText('Preview VOD approval test')).toBeVisible();
 
-  await page.getByRole('button', {name: /Mở duyệt thủ công Preview VOD approval test/}).click();
   const reviewPanel = page.getByRole('region', {name: 'Duyệt thủ công Preview VOD approval test'});
   await expect(reviewPanel).toBeVisible();
 
   const checks = reviewPanel.getByRole('checkbox');
   await expect(checks).toHaveCount(4);
-  const confirm = reviewPanel.getByRole('button', {name: 'XÁC NHẬN DUYỆT VIDEO'});
-  await expect(confirm).toBeDisabled();
-  for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
+  const confirm = reviewPanel.getByRole('button', {name: 'PHÊ DUYỆT VIDEO'});
   await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(reviewPanel.getByRole('alert')).toContainText('Tích đủ bốn xác nhận');
+  for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
   await confirm.click();
 
   await expect(reviewPanel).toHaveCount(0);
@@ -90,12 +90,11 @@ test('manual approval keeps a metadata-incomplete record pending and shows the b
   await page.locator('#hgxxx-admin-password').fill('preview-test-password');
   await page.getByRole('button', {name: 'Đăng nhập'}).click();
   await expect(page.getByText('Preview VOD missing stream test')).toBeVisible();
-  await page.getByRole('button', {name: /Mở duyệt thủ công Preview VOD missing stream test/}).click();
   const reviewPanel = page.getByRole('region', {name: 'Duyệt thủ công Preview VOD missing stream test'});
   await expect(reviewPanel).toBeVisible();
   const checks = reviewPanel.getByRole('checkbox');
   for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
-  const confirm = reviewPanel.getByRole('button', {name: 'XÁC NHẬN DUYỆT VIDEO'});
+  const confirm = reviewPanel.getByRole('button', {name: 'PHÊ DUYỆT VIDEO'});
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(reviewPanel).toBeVisible();
