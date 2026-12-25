@@ -105,6 +105,9 @@ export default function AdminApp() {
         typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
         Number.isFinite(validUntil) && validUntil > Date.now();
       if (!manualAttested && !serverAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
+      const evidenceLinks = [value('distribution_evidence_ref'), value('age_evidence_ref'), value('consent_evidence_ref')];
+      const validEvidenceLinks = evidenceLinks.filter((ref) => typeof ref === 'string' && /^https:\/\//i.test(ref));
+      if (validEvidenceLinks.length !== 3 || new Set(validEvidenceLinks).size !== 3) blockers.push('Thiếu 3 liên kết bằng chứng HTTPS riêng biệt');
       const safety = String(value('safety_status') || value('safety_classification') || '').toUpperCase();
       if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety) && !(manualAttested && safety === 'ADMIN_REVIEWED_SAFE')) blockers.push('Chưa xác nhận an toàn nội dung');
       if (!streamUrl || !/^https:\/\//i.test(streamUrl)) blockers.push('Thiếu nguồn phát VOD HTTPS hợp lệ');
@@ -742,7 +745,9 @@ export default function AdminApp() {
       const streamUrl = (record.streamUrl || '').trim();
       const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
         !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
-      return Boolean(isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
+      const refs = [record.evidenceRefs?.distribution, record.evidenceRefs?.age, record.evidenceRefs?.consent].map((value) => (value || '').trim());
+      const evidenceReady = refs.every((value) => validEvidenceRef(value)) && new Set(refs).size === 3;
+      return Boolean(isVOD && evidenceReady && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
     });
     const missing = targets.length - ready.length;
     if (!ready.length) {
@@ -774,6 +779,9 @@ export default function AdminApp() {
           }
           const manualAttestation = {
             distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+            distribution_evidence_ref: record.evidenceRefs!.distribution,
+            age_evidence_ref: record.evidenceRefs!.age,
+            consent_evidence_ref: record.evidenceRefs!.consent,
           };
           await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
             method: 'PATCH',
