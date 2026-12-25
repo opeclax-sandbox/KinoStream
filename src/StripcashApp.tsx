@@ -1,11 +1,13 @@
 import {ArrowLeft, BarChart3, ExternalLink, Globe2, KeyRound, Link2, PlayCircle, Radio, ShieldCheck, Sparkles} from 'lucide-react';
+import {Analytics} from '@vercel/analytics/react';
+import {SpeedInsights} from '@vercel/speed-insights/react';
 
 const modules = [
   {icon: Radio, title: 'Stripcash Live', description: 'Khu vực danh sách model trực tuyến và bộ lọc. Dữ liệu thật sẽ chỉ xuất hiện sau khi được cấp Models API.', status: 'Chờ Models API'},
   {icon: PlayCircle, title: 'Official Player', description: 'Điểm tích hợp trình phát chính thức của Stripcash. Không sử dụng luồng HLS cũ hoặc URL tự suy đoán.', status: 'Chờ quyền Player'},
   {icon: BarChart3, title: 'Affiliate Analytics', description: 'Tổng hợp click, đăng ký, chuyển đổi và doanh thu từ Statistics API khi có khóa truy cập.', status: 'Chờ Statistics API'},
   {icon: Link2, title: 'Campaigns & Creatives', description: 'Không gian quản lý chiến dịch, tracking link, sub-ID và creative theo tài liệu được cấp.', status: 'Chờ tài liệu API'},
-  {icon: Globe2, title: 'KinoStream White-label', description: 'Cấu hình thương hiệu và tên miền riêng. Chỉ bật sau khi Stripcash xác nhận đủ điều kiện.', status: 'Chờ phê duyệt'},
+  {icon: Globe2, title: 'VITAMIN.LIVE White-label', description: 'Cấu hình thương hiệu và tên miền riêng. Chỉ bật sau khi Stripcash xác nhận đủ điều kiện.', status: 'Chờ phê duyệt'},
 ];
 
 function ModuleCard({item}: {item: (typeof modules)[number]}) {
@@ -30,7 +32,7 @@ export default function StripcashApp() {
       </header>
       <main className="space-y-4 px-4 pt-4">
         <section className="space-y-2">
-          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">KinoStream / Integrations</p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">VITAMIN.LIVE / Integrations</p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-white">Stripcash Control Center</h1>
           <p className="text-sm leading-relaxed text-zinc-400">Bảng điều khiển tích hợp. Các module đã được dựng khung; kết nối dữ liệu thật đang tắt vì tài khoản chưa có API key và quyền truy cập.</p>
         </section>
@@ -54,7 +56,7 @@ export default function StripcashApp() {
             <li>Không nhúng API token vào mã frontend hoặc localStorage.</li>
             <li>Tôn trọng cờ riêng tư, trạng thái xóa và điều kiện hiển thị từ Stripcash.</li>
             <li>Chỉ tích hợp Official Player theo hướng dẫn aggregator được cấp.</li>
-            <li>Không tự động xuất bản dữ liệu model vào danh mục KinoStream hiện tại.</li>
+            <li>Không tự động xuất bản dữ liệu model vào danh mục VITAMIN.LIVE hiện tại.</li>
             <li>Giữ nguyên VOD, M3U và hàng đợi kiểm duyệt hiện có.</li>
           </ul>
         </section>
@@ -62,5 +64,7 @@ export default function StripcashApp() {
         <p className="text-center font-mono text-[10px] text-zinc-600">UI SCAFFOLD ONLY · NO LIVE API CONNECTION</p>
       </main>
     </div>
+    <Analytics />
+    <SpeedInsights />
   </div>;
 }

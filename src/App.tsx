@@ -1,1005 +1,384 @@
-import {ChangeEvent, useEffect, useMemo, useRef, useState} from 'react';
-import {
-  Bookmark,
-  Play,
-  CheckCircle2,
-  ClipboardPaste,
-  Clock,
-  Compass,
-  Download,
-  FolderOpen,
-  QrCode,
-  Radio,
-  RotateCcw,
-  Search,
-  ShieldCheck,
-  SlidersHorizontal,
-  Upload,
-  X,
-} from 'lucide-react';
+import {useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent} from 'react';
+import {Bookmark, CheckCircle2, Clapperboard, Compass, House, Menu, Search, ShieldCheck, X} from 'lucide-react';
 import {Analytics} from '@vercel/analytics/react';
+import {SpeedInsights} from '@vercel/speed-insights/react';
 import {DragShareFloat} from './components/DragShareFloat';
-import {HeroCarousel} from './components/HeroCarousel';
-import {LiveChannelCard} from './components/LiveChannelCard';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
-import {
-  CATEGORY_OPTIONS,
-  MEDIA_CATALOG,
-  MediaCategory,
-  MediaItem,
-  SortMode,
-  filterAndSortMedia,
-  toggleSavedId,
-} from './utils/mediaCatalog';
-import {
-  M3uChannel,
-  extractM3uGroups,
-  filterM3uChannels,
-  parseM3uPlaylist,
-} from './utils/m3uParser';
+import {DiscoveryCategoryHub} from './components/DiscoveryCategoryHub';
 import {resolveAppUrl} from './utils/assetUrl';
-import {SAMPLE_COMPLIANT_JSON_CATALOG} from './utils/jsonCatalogParser';
+import {CATEGORY_OPTIONS, MediaCategory, MediaItem, SortMode, filterAndSortMedia, isLiveMediaRecord, normalizePlaybackSources, toggleSavedId} from './utils/mediaCatalog';
 
-type NavTab = 'discover' | 'live' | 'player' | 'categories' | 'saved';
+type NavTab = 'home' | 'videos' | 'discover' | 'saved' | 'profile' | 'player';
+type Member = {email: string; displayName?: string | null};
+type CatalogRecord = Record<string, unknown> & {id?: string; title?: string};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const RECENT_STORAGE_KEY = 'kinostream_recent_ids_v1';
-const PLAYLIST_ASSET_URL = resolveAppUrl('/assets/aistudio/playlist_cd52d4d2.m3u');
+const isHttpsUrl = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false;
+  try { const url = new URL(value); return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password; } catch { return false; }
+};
 
-function channelToMediaItem(ch: M3uChannel): MediaItem {
+function toMediaItem(item: CatalogRecord): MediaItem | null {
+  const id = typeof item.id === 'string' ? item.id.trim() : '';
+  const title = typeof item.title === 'string' ? item.title.trim() : '';
+  if (!id || !title || isLiveMediaRecord(item)) return null;
+  const category = ['cinema', 'documentary', 'music', 'sports', 'culture'].includes(String(item.category))
+    ? item.category as Exclude<MediaCategory, 'all'> : 'cinema';
+  const poster = [item.thumbnail_url, item.thumbnail, item.poster_url, item.poster, item.cover_url, item.cover, item.image_url, item.image, item.artwork_url]
+    .find((value): value is string => typeof value === 'string' && isHttpsUrl(value));
   return {
-    id: ch.id,
-    title: ch.name,
-    subtitle: `${ch.groupLabel} · ${ch.protocol}`,
-    description: `Kênh phát trực tiếp từ danh sách M3U (${ch.groupLabel} / ${ch.group}).`,
-    category: 'sports',
-    categoryLabel: ch.groupLabel,
-    durationSec: 0,
-    views: 0,
-    year: 2026,
-    resolution: '1080p',
-    hlsTag: `${ch.protocol} ${ch.isHttps ? 'HTTPS' : 'HTTP'}`,
-    director: ch.group,
-    thumbnail: ch.logoUrl,
-    accentGradient: 'from-white/[0.06] via-[#09090b] to-black',
-    isLive: true,
-    streamUrl: ch.streamUrl,
-    groupTitle: ch.groupLabel,
+    id, title,
+    subtitle: String(item.subtitle || item.category || item.provider || ''),
+    description: String(item.description || ''),
+    category,
+    categoryLabel: String(item.category_label || item.category || item.provider || 'Video'),
+    durationSec: Number.isFinite(Number(item.duration_seconds)) ? Number(item.duration_seconds) : 0,
+    views: Number.isFinite(Number(item.views)) ? Number(item.views) : 0,
+    year: Number.isFinite(Number(item.year)) ? Number(item.year) : new Date().getFullYear(),
+    resolution: item.resolution === '480p' || item.resolution === '720p' ? item.resolution : '1080p',
+    hlsTag: String(item.stream_type || item.playback_type || 'Protected VOD'),
+    director: String(item.provider || item.director || ''),
+    thumbnail: poster || null,
+    accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]',
+    approvalStatus: item.status === 'approved' ? 'approved' : 'pending',
   };
 }
 
+function readIds(key: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : [];
+  } catch { return []; }
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('discover');
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [adminMenuUnlocked, setAdminMenuUnlocked] = useState(false);
+  const [adminPasswordOpen, setAdminPasswordOpen] = useState(false);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminLoginError, setAdminLoginError] = useState('');
+  const [adminLoginLoading, setAdminLoginLoading] = useState(false);
+  const hiddenTapRef = useRef<{count: number; lastAt: number}>({count: 0, lastAt: 0});
+  const [ageAllowed, setAgeAllowed] = useState(() => {
+    try { return window.localStorage.getItem('vitamin_age_gate_v1') === 'accepted'; } catch { return false; }
+  });
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [category, setCategory] = useState<MediaCategory>('all');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortMode>('featured');
-
-  const [customVodItems, setCustomVodItems] = useState<MediaItem[]>([]);
-  const apiBase = (import.meta.env.VITE_HGXXX_API_BASE || 'https://ai-bot-preview.opeclax-ai.workers.dev').replace(/\/$/, '');
-  const [jsonNotice, setJsonNotice] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
-  const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const [liveChannels, setLiveChannels] = useState<M3uChannel[]>([]);
-  const [liveLoading, setLiveLoading] = useState(true);
-  const [liveError, setLiveError] = useState<string | null>(null);
-  const [liveGroup, setLiveGroup] = useState<string>('all');
-  const [liveQuery, setLiveQuery] = useState('');
-  const [liveHttpsOnly, setLiveHttpsOnly] = useState(false);
-  const [playlistSourceLabel, setPlaylistSourceLabel] = useState('playlist.m3u');
-  const [pasteM3uOpen, setPasteM3uOpen] = useState(false);
-  const [pasteM3uText, setPasteM3uText] = useState('');
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const [savedIds, setSavedIds] = useState<string[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(SAVED_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((item): item is string => typeof item === 'string');
-        }
-      }
-    } catch {
-      // Ignore storage read errors
-    }
-    return ['tokyo-lantern-rain'];
-  });
-
-  const [recentIds, setRecentIds] = useState<string[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((item): item is string => typeof item === 'string');
-        }
-      }
-    } catch {
-      // Ignore storage read errors
-    }
-    return [];
-  });
-
+  const [catalog, setCatalog] = useState<MediaItem[]>([]);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const [catalogError, setCatalogError] = useState('');
+  const [heroItemId, setHeroItemId] = useState<string | null>(null);
+  const [savedIds, setSavedIds] = useState<string[]>(() => readIds(SAVED_STORAGE_KEY));
+  const [recentIds, setRecentIds] = useState<string[]>(() => readIds(RECENT_STORAGE_KEY));
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
-  const [shareWidgetOpen, setShareWidgetOpen] = useState(true);
-  const [shareExpandSignal, setShareExpandSignal] = useState(0);
-
-  const handleOpenShareWidget = () => {
-    setShareWidgetOpen(true);
-    setShareExpandSignal((prev) => prev + 1);
-  };
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(savedIds));
-    } catch {
-      // Ignore storage write errors
-    }
-  }, [savedIds]);
+  const [playbackError, setPlaybackError] = useState('');
+  const [account, setAccount] = useState<Member | null | 'loading' | 'error'>('loading');
+  const [shareOpen, setShareOpen] = useState(true);
+  const [shareSignal, setShareSignal] = useState(0);
+  const playbackController = useRef<AbortController | null>(null);
+  const ageCheckboxRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recentIds));
-    } catch {
-      // Ignore storage write errors
-    }
-  }, [recentIds]);
-
-  const loadDefaultPlaylist = async () => {
-    setLiveLoading(true);
-    setLiveError(null);
-    try {
-      const response = await fetch(PLAYLIST_ASSET_URL);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+    let cancelled = false;
+    let inFlight = false;
+    const loadCatalog = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const pageSize = 100;
+        const allRecords: CatalogRecord[] = [];
+        let offset = 0;
+        let total = Number.POSITIVE_INFINITY;
+        while (offset < total) {
+          const response = await fetch('/api/video-catalog?limit=' + pageSize + '&offset=' + offset, {
+            headers: {accept: 'application/json'},
+            cache: 'no-store',
+          });
+          if (!response.ok) throw new Error('catalog_unavailable');
+          const payload = await response.json() as {items?: CatalogRecord[]; total?: number; has_more?: boolean};
+          if (cancelled) return;
+          const page = Array.isArray(payload.items) ? payload.items : [];
+          allRecords.push(...page);
+          total = Number.isFinite(Number(payload.total)) ? Number(payload.total) : allRecords.length;
+          if (payload.has_more === false || (payload.has_more !== true && offset + pageSize >= total)) break;
+          offset += pageSize;
+        }
+        if (cancelled) return;
+        const items = allRecords.map(toMediaItem).filter((item): item is MediaItem => Boolean(item));
+        setCatalog(items);
+        setCatalogLoaded(true);
+        setCatalogError('');
+      } catch {
+        if (!cancelled) {
+          // Keep the last verified catalog visible during a temporary refresh failure.
+          setCatalogLoaded(true);
+          setCatalogError('Không thể làm mới danh mục video đã được xác minh.');
+        }
+      } finally {
+        inFlight = false;
       }
-      const text = await response.text();
-      const parsed = parseM3uPlaylist(text);
-      setLiveChannels(parsed);
-      setLiveGroup('all');
-      setPlaylistSourceLabel('playlist.m3u');
-    } catch {
-      setLiveError('Không thể tải danh sách kênh M3U mặc định.');
-    } finally {
-      setLiveLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadDefaultPlaylist();
-    fetch(apiBase + '/api/video-catalog')
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error('HGXXX catalog unavailable')))
-      .then((payload) => setCustomVodItems((payload.items || []).map((item: any): MediaItem => ({
-        id: item.id, title: item.title, subtitle: item.category || item.provider,
-        description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
-        categoryLabel: item.category || item.provider, durationSec: 0, views: 0, year: 2026, resolution: '1080p',
-        hlsTag: item.stream_type || 'Protected stream', director: item.provider, thumbnail: item.thumbnail_url || null,
-        accentGradient: 'from-zinc-800 via-[#202026] to-[#161618]', streamUrl: undefined,
-      }))))
-      .catch(() => setJsonNotice({type: 'error', message: 'Không tải được danh mục đã duyệt từ HGXXX.'}));
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void loadCatalog();
+    };
+    void loadCatalog();
+    const refreshTimer = window.setInterval(refreshWhenVisible, 10000);
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(refreshTimer);
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, []);
 
-  const handleImportJsonFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    event.target.value = '';
-    setJsonNotice({type: 'error', message: 'JSON không được nhập và công khai trực tiếp từ trình duyệt. Hãy gửi vào hàng chờ duyệt trong KinoStream Admin.'});
-  };
+  useEffect(() => {
+    try { window.localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(savedIds)); } catch { /* storage unavailable */ }
+  }, [savedIds]);
+  useEffect(() => {
+    try { window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recentIds)); } catch { /* storage unavailable */ }
+  }, [recentIds]);
 
-  const handleDownloadSampleJson = () => {
-    const blob = new Blob([JSON.stringify(SAMPLE_COMPLIANT_JSON_CATALOG, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = objectUrl;
-    anchor.download = 'kinostream-catalog-sample.json';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(objectUrl);
-  };
+  useEffect(() => {
+    if (activeTab !== 'profile') return;
+    const controller = new AbortController();
+    setAccount('loading');
+    fetch('/api/auth/me', {credentials: 'same-origin', signal: controller.signal})
+      .then(async (response) => {
+        if (response.status === 401) return null;
+        if (!response.ok) throw new Error('account_unavailable');
+        const payload = await response.json();
+        return payload.authenticated === true && typeof payload.user?.email === 'string' ? payload.user as Member : null;
+      })
+      .then((value) => { if (!controller.signal.aborted) setAccount(value); })
+      .catch(() => { if (!controller.signal.aborted) setAccount('error'); });
+    return () => controller.abort();
+  }, [activeTab]);
 
-  const handleImportM3uFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
+  useEffect(() => () => playbackController.current?.abort(), []);
+
+  const visibleItems = useMemo(() => filterAndSortMedia(catalog, {
+    category, query, sort, onlySavedIds: activeTab === 'saved' ? savedIds : undefined,
+  }), [catalog, category, query, sort, activeTab, savedIds]);
+  const recentItems = useMemo(() => recentIds.map((id) => catalog.find((item) => item.id === id)).filter((item): item is MediaItem => Boolean(item)).slice(0, 6), [recentIds, catalog]);
+  const heroItems = useMemo(() => catalog.filter((item) => item.approvalStatus === 'approved' && Boolean(item.thumbnail)), [catalog]);
+  const heroItem = heroItems.find((item) => item.id === heroItemId) ?? null;
+
+  useEffect(() => {
+    if (heroItems.length === 0) { setHeroItemId(null); return; }
+    setHeroItemId((current) => heroItems.some((item) => item.id === current) ? current : heroItems[Math.floor(Math.random() * heroItems.length)]!.id);
+  }, [heroItems]);
+
+  useEffect(() => {
+    if (activeTab !== 'home' || heroItems.length < 2) return;
+    const rotate = window.setInterval(() => {
+      setHeroItemId((current) => {
+        const choices = heroItems.filter((item) => item.id !== current);
+        return choices[Math.floor(Math.random() * choices.length)]?.id ?? current;
+      });
+    }, 5000);
+    return () => window.clearInterval(rotate);
+  }, [activeTab, heroItems]);
+  const upNext = useMemo(() => activeVideo ? catalog.filter((item) => item.id !== activeVideo.id).slice(0, 5) : [], [catalog, activeVideo]);
+
+  const handleHiddenAdminTap = (event: MouseEvent<HTMLDivElement>) => {
+    if (!ageAllowed) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, video, [role="dialog"], [data-no-admin-trigger]')) return;
+    const now = Date.now();
+    const previous = hiddenTapRef.current;
+    const count = now - previous.lastAt <= 1200 ? previous.count + 1 : 1;
+    hiddenTapRef.current = {count, lastAt: now};
+    if (count >= 3) {
+      hiddenTapRef.current = {count: 0, lastAt: 0};
+      setAdminMenuUnlocked(true);
+      setMenuOpen(true);
     }
+  };
+
+  const submitAdminPassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (adminLoginLoading) return;
+    setAdminLoginLoading(true);
+    setAdminLoginError('');
     try {
-      const text = await file.text();
-      const parsed = parseM3uPlaylist(text);
-      if (parsed.length === 0) {
-        setLiveError('Tệp M3U đã chọn không có luồng phát hợp lệ.');
-      } else {
-        setLiveError(null);
-        setLiveChannels(parsed);
-        setLiveGroup('all');
-        setLiveQuery('');
-        setPlaylistSourceLabel(file.name);
+      const response = await fetch('/api/session/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {'content-type': 'application/json', accept: 'application/json'},
+        cache: 'no-store',
+        body: JSON.stringify({password: adminPassword}),
+      });
+      if (!response.ok) {
+        setAdminLoginError(response.status === 401 ? 'Mật khẩu quản trị không chính xác.' : 'Không thể xác thực quản trị. Hãy thử lại.');
+        return;
       }
+      setAdminPassword('');
+      window.location.assign('/admin.html');
     } catch {
-      setLiveError('Không thể đọc tệp M3U đã chọn.');
+      setAdminLoginError('Không thể kết nối máy chủ xác thực quản trị.');
     } finally {
-      event.target.value = '';
+      setAdminLoginLoading(false);
     }
   };
 
-  const handleApplyPastedM3u = () => {
-    const parsed = parseM3uPlaylist(pasteM3uText);
-    if (parsed.length === 0) {
-      setLiveError('Nội dung dán vào không có dòng #EXTINF + URL hợp lệ.');
-      return;
-    }
-    setLiveError(null);
-    setLiveChannels(parsed);
-    setLiveGroup('all');
-    setLiveQuery('');
-    setPlaylistSourceLabel('Danh sách dán thủ công');
-    setPasteM3uOpen(false);
-    setPasteM3uText('');
-  };
-
-  const fullVodCatalog = useMemo(
-    () => [...customVodItems, ...MEDIA_CATALOG],
-    [customVodItems]
-  );
-
-  const featuredItems = useMemo(
-    () => MEDIA_CATALOG.filter((item) => item.featured),
-    []
-  );
-
-  const visibleVodItems = useMemo(
-    () =>
-      filterAndSortMedia(fullVodCatalog, {
-        category,
-        query,
-        sort,
-        onlySavedIds: activeTab === 'saved' ? savedIds : undefined,
-      }),
-    [fullVodCatalog, category, query, sort, activeTab, savedIds]
-  );
-
-  const liveGroups = useMemo(() => extractM3uGroups(liveChannels), [liveChannels]);
-
-  const visibleLiveChannels = useMemo(
-    () =>
-      filterM3uChannels(liveChannels, {
-        group: liveGroup,
-        query: liveQuery,
-        httpsOnly: liveHttpsOnly,
-      }),
-    [liveChannels, liveGroup, liveQuery, liveHttpsOnly]
-  );
-
-  const savedLiveChannels = useMemo(() => {
-    if (activeTab !== 'saved') {
-      return [];
-    }
-    const q = query.trim().toLowerCase();
-    return liveChannels.filter((ch) => {
-      if (!savedIds.includes(ch.id)) {
-        return false;
-      }
-      if (!q) {
-        return true;
-      }
-      return `${ch.name} ${ch.groupLabel} ${ch.group}`.toLowerCase().includes(q);
-    });
-  }, [activeTab, liveChannels, savedIds, query]);
-
-  const recentItems = useMemo(() => {
-    const map = new Map<string, MediaItem>();
-    for (const item of fullVodCatalog) {
-      map.set(item.id, item);
-    }
-    for (const ch of liveChannels) {
-      map.set(ch.id, channelToMediaItem(ch));
-    }
-    return recentIds
-      .map((id) => map.get(id))
-      .filter((item): item is MediaItem => Boolean(item))
-      .slice(0, 6);
-  }, [recentIds, fullVodCatalog, liveChannels]);
-
-  const upNextItems = useMemo(() => {
-    if (!activeVideo) {
-      return [];
-    }
-    if (activeVideo.isLive) {
-      const sameGroup = liveChannels
-        .filter((ch) => ch.id !== activeVideo.id && ch.group === activeVideo.director)
-        .slice(0, 3);
-      const pool =
-        sameGroup.length > 0
-          ? sameGroup
-          : liveChannels.filter((ch) => ch.id !== activeVideo.id).slice(0, 3);
-      return pool.map(channelToMediaItem);
-    }
-    return fullVodCatalog.filter((item) => item.id !== activeVideo.id).slice(0, 3);
-  }, [activeVideo, liveChannels, fullVodCatalog]);
-
-  const handleOpenMedia = async (item: MediaItem) => {
-    if (!customVodItems.some((source) => source.id === item.id)) {
-      setJsonNotice({type: 'error', message: 'Nguồn chưa được cấp quyền phát từ HGXXX. Hãy gửi nguồn vào hàng chờ kiểm duyệt.'});
-      return;
-    }
-    try {
-      const response = await fetch(apiBase + '/api/video-sources/' + encodeURIComponent(item.id) + '/playback');
-      const payload = await response.json();
-      if (!response.ok || !payload.stream_url) throw new Error(payload.error || 'playback_locked');
-      setActiveVideo({...item, streamUrl: payload.stream_url});
-      setActiveTab('player');
-      setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
-    } catch {
-      setJsonNotice({type: 'error', message: 'HGXXX đang khóa phát: nguồn chưa đủ bằng chứng quyền hợp lệ.'});
-    }
-  };
-
-  const handlePlayChannel = (channel: M3uChannel) => {
-    const item = channelToMediaItem(channel);
-    setActiveVideo(item);
-    setActiveTab('player');
-    setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)].slice(0, 8));
-  };
-
-  const handleClosePlayer = () => {
-    setActiveTab('discover');
-  };
-
-  const handleToggleSave = (id: string) => {
-    setSavedIds((prev) => toggleSavedId(prev, id));
-  };
-
-  const handleSelectNavTab = (tab: NavTab) => {
+  const selectTab = (tab: NavTab) => {
+    playbackController.current?.abort();
+    playbackController.current = null;
+    setPlaybackError('');
     setActiveTab(tab);
-    if (tab === 'discover') {
+    setMenuOpen(false);
+    if (tab === 'home' || tab === 'videos' || tab === 'discover') {
       setCategory('all');
+      setQuery('');
     }
   };
+
+  const openVideo = async (item: MediaItem) => {
+    if (item.approvalStatus !== 'approved' || !catalog.some((record) => record.id === item.id)) {
+      setPlaybackError('Video chưa đáp ứng điều kiện công khai và phát.');
+      return;
+    }
+    playbackController.current?.abort();
+    const controller = new AbortController();
+    playbackController.current = controller;
+    setPlaybackError('');
+    try {
+      const response = await fetch('/api/video-sources/' + encodeURIComponent(item.id) + '/playback', {
+        method: 'GET', cache: 'no-store', credentials: 'same-origin', signal: controller.signal,
+        headers: {accept: 'application/json'},
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error('playback_unavailable');
+      if (playbackController.current !== controller) return;
+      const playbackSources = normalizePlaybackSources(payload.stream_url, payload.sources);
+      const primaryStreamUrl = playbackSources[0]?.url;
+      if (!primaryStreamUrl) throw new Error('playback_unavailable');
+      setActiveVideo({...item, streamUrl: primaryStreamUrl, streamSources: playbackSources});
+      setActiveTab('player');
+      setRecentIds((previous) => [item.id, ...previous.filter((id) => id !== item.id)].slice(0, 30));
+    } catch {
+      if (!controller.signal.aborted && playbackController.current === controller) {
+        setPlaybackError('Nguồn video, quyền phân phối hoặc xác minh an toàn chưa hợp lệ; không thể phát video này.');
+      }
+    } finally {
+      if (playbackController.current === controller) playbackController.current = null;
+    }
+  };
+
+  const toggleSave = (id: string) => setSavedIds((previous) => toggleSavedId(previous, id));
+  const openShare = () => { setShareOpen(true); setShareSignal((value) => value + 1); };
 
   return (
-    <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
-      {/* Strictly Mobile-Portrait Shell (max-w-[420px], 16px rhythm, no PC layout) */}
-      <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-20">
-        {/* Compact Sticky Top Bar (48px) */}
-        <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
-          <div className="flex h-12 items-center justify-between gap-3 px-4">
-            <a
-              href="#main-content"
-              onClick={(e) => {
-                e.preventDefault();
-                handleSelectNavTab('discover');
-                setQuery('');
-              }}
-              className="inline-flex items-center gap-2 font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-            >
-              <svg viewBox="0 0 16 14" className="h-3.5 w-3.5 fill-white" aria-hidden="true">
-                <polygon points="8,0 16,14 0,14" />
-              </svg>
-              <span>KinoStream</span>
-            </a>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <a
-                href={resolveAppUrl('/admin.html')}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none border border-white/[0.16] bg-black px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-white/40 hover:text-white whitespace-nowrap shrink-0"
-              >
-                <ShieldCheck className="h-3.5 w-3.5 text-white" />
-                <span>Quản trị</span>
-              </a>
-              <button
-                type="button"
-                onClick={handleOpenShareWidget}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-none bg-white px-2.5 py-1 text-xs font-semibold text-black transition-colors hover:bg-zinc-200 whitespace-nowrap shrink-0"
-              >
-                <QrCode className="h-3.5 w-3.5" />
-                <span>Mã QR</span>
+    <div onClick={handleHiddenAdminTap} className="min-h-dvh w-full bg-black text-[#EDEDED]">
+      <div inert={!ageAllowed} className="contents">
+        <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-6">
+          <header className="vercel-bar sticky top-0 z-40 border-b border-white/[0.12]">
+            <div className="flex h-12 items-center justify-between gap-3 px-4">
+              <button type="button" onClick={() => selectTab('home')} className="inline-flex items-center gap-2 font-display text-base font-bold tracking-tight text-white">
+                <svg viewBox="0 0 16 14" className="h-3.5 w-3.5 fill-white" aria-hidden="true"><polygon points="8,0 16,14 0,14" /></svg>
+                KinoStream
+              </button>
+              <button type="button" aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'} aria-expanded={menuOpen} aria-controls="mobile-navigation-menu" onClick={() => setMenuOpen((open) => !open)} className="inline-flex h-9 w-9 items-center justify-center border border-white/[0.18] bg-white/[0.04] text-white transition-colors hover:bg-white/[0.09]">
+                {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </button>
             </div>
-          </div>
-        </header>
+            {menuOpen && (
+              <>
+                <button type="button" aria-label="Đóng menu điều hướng" onClick={() => setMenuOpen(false)} className="fixed inset-0 top-12 z-40 bg-black/55" />
+                <nav id="mobile-navigation-menu" aria-label="Điều hướng chính" className="absolute right-3 top-[calc(100%+8px)] z-50 w-[min(280px,calc(100vw-24px))] border border-white/[0.18] bg-[#090909] p-2 shadow-2xl shadow-black/70">
+                  {([['home', House, 'Trang chủ'], ['videos', Clapperboard, 'Tất cả video'], ['discover', Compass, 'Khám phá'], ['saved', Bookmark, 'Đã lưu'], ['profile', ShieldCheck, 'Hồ sơ']] as const).map(([tab, Icon, label]) => (
+                    <button key={tab} type="button" onClick={() => selectTab(tab)} aria-current={activeTab === tab ? 'page' : undefined} className={`flex min-h-12 w-full items-center gap-3 border-b border-white/[0.08] px-3 text-left text-sm transition-colors hover:bg-white/[0.06] ${activeTab === tab ? 'bg-white/[0.07] text-white' : 'text-zinc-400'}`}>
+                      <Icon className="h-4 w-4" /><span className="flex-1">{label}</span>{activeTab === tab && <span className="h-1.5 w-1.5 bg-white" />}
+                    </button>
+                  ))}
+                  {adminMenuUnlocked && <button type="button" onClick={() => { setMenuOpen(false); setAdminPasswordOpen(true); setAdminLoginError(''); }} className="mt-2 flex min-h-12 w-full items-center gap-3 border border-white/[0.12] px-3 text-left text-sm text-zinc-200 transition-colors hover:bg-white/[0.06]"><ShieldCheck className="h-4 w-4" />Quản trị</button>}
+                </nav>
+              </>
+            )}
+          </header>
 
-        <main id="main-content" className="px-4 pt-4">
-          <div
-            key={activeTab === 'discover' ? `discover-${category}` : activeTab}
-            className="space-y-4 animate-tab-enter"
-          >
+          <main className={`space-y-5 px-4 ${activeTab === 'home' ? 'pt-0' : 'pt-4'}`}>
             {activeTab === 'player' ? (
               activeVideo ? (
                 <section aria-label="Phát video" className="space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <h1 className="font-display text-xl font-bold text-white">Phát video</h1>
-                    <button type="button" onClick={handleClosePlayer} className="min-h-[40px] border border-white/[0.16] px-3 text-xs text-zinc-200">Quay lại</button>
+                    <button type="button" onClick={() => selectTab('videos')} className="min-h-[40px] border border-white/[0.16] px-3 text-xs text-zinc-200">Quay lại</button>
                   </div>
-                  <VideoPlayerModal
-                    key={activeVideo.id}
-                    embedded
-                    item={activeVideo}
-                    upNext={upNextItems}
-                    isSaved={savedIds.includes(activeVideo.id)}
-                    onClose={handleClosePlayer}
-                    onSelectVideo={handleOpenMedia}
-                    onToggleSave={handleToggleSave}
-                    onOpenShare={handleOpenShareWidget}
-                  />
+                  <VideoPlayerModal key={activeVideo.id} embedded item={activeVideo} upNext={upNext} isSaved={savedIds.includes(activeVideo.id)} onClose={() => selectTab('videos')} onSelectVideo={(item) => { void openVideo(item); }} onToggleSave={toggleSave} onOpenShare={openShare} />
                 </section>
-              ) : (
-                <div className="border border-white/[0.14] p-6 text-center text-sm text-zinc-400">Chọn một video để phát.</div>
-              )
-            ) : activeTab === 'live' ? (
-              <>
-                {/* Live IPTV M3U Workspace */}
-                <section aria-label="Bộ lọc kênh truyền hình M3U" className="space-y-4">
-                  <div className="space-y-1">
-                    <h1 className="font-display text-xl font-bold tracking-tight text-white">
-                      Truyền hình M3U
-                    </h1>
-                    <p className="font-mono text-xs text-zinc-400">
-                      Nguồn: <span className="text-zinc-200">{playlistSourceLabel}</span> ·{' '}
-                      <span className="tabular-nums">
-                        {visibleLiveChannels.length}/{liveChannels.length} kênh
-                      </span>
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".m3u,.m3u8,text/plain"
-                      onChange={handleImportM3uFile}
-                      className="sr-only"
-                      aria-label="Chọn tệp M3U từ thiết bị"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.14] px-2.5 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>Nạp M3U</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-expanded={pasteM3uOpen}
-                      onClick={() => setPasteM3uOpen((prev) => !prev)}
-                      className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.14] px-2.5 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
-                    >
-                      <ClipboardPaste className="h-3.5 w-3.5" />
-                      <span>Dán M3U</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-pressed={liveHttpsOnly}
-                      onClick={() => setLiveHttpsOnly((prev) => !prev)}
-                      className={`min-h-[42px] rounded-none border px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                        liveHttpsOnly
-                          ? 'border-white bg-white text-black'
-                          : 'vercel-card border-white/[0.14] text-zinc-200 hover:border-white/40'
-                      }`}
-                    >
-                      HTTPS
-                    </button>
-                  </div>
-
-                  {pasteM3uOpen && (
-                    <div className="vercel-gloss rounded-none border border-white/[0.16] p-4 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <label htmlFor="m3u-paste-box" className="text-xs font-medium text-zinc-200">
-                          Dán nội dung #EXTM3U
-                        </label>
-                        {playlistSourceLabel !== 'playlist.m3u' && (
-                          <button
-                            type="button"
-                            onClick={loadDefaultPlaylist}
-                            className="inline-flex items-center gap-1 rounded-none text-xs text-zinc-300 hover:text-white whitespace-nowrap"
-                          >
-                            <RotateCcw className="h-3 w-3" />
-                            <span>Khôi phục</span>
-                          </button>
-                        )}
-                      </div>
-                      <textarea
-                        id="m3u-paste-box"
-                        rows={4}
-                        value={pasteM3uText}
-                        onChange={(e) => setPasteM3uText(e.target.value)}
-                        placeholder={'#EXTM3U\n#EXTINF:-1 group-title="Thể thao",Kênh Demo\nhttps://example.com/live.m3u8'}
-                        className="w-full rounded-none border border-white/[0.14] bg-black p-3 font-mono text-xs text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
-                      />
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setPasteM3uOpen(false)}
-                          className="min-h-[40px] rounded-none border border-white/[0.16] bg-black text-xs font-medium text-zinc-300 hover:text-white"
-                        >
-                          Đóng
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleApplyPastedM3u}
-                          className="min-h-[40px] rounded-none bg-white text-xs font-semibold text-black hover:bg-zinc-200"
-                        >
-                          Áp dụng
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="relative">
-                    <label htmlFor="live-search" className="sr-only">
-                      Tìm kiếm kênh truyền hình hoặc nhóm kênh
-                    </label>
-                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                    <input
-                      id="live-search"
-                      type="search"
-                      value={liveQuery}
-                      onChange={(e) => setLiveQuery(e.target.value)}
-                      placeholder="Tìm kênh truyền hình, nhóm..."
-                      className="min-h-[44px] w-full rounded-none border border-white/[0.14] bg-[#080808] pl-10 pr-4 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
-                    />
-                  </div>
-
-                  <div
-                    role="tablist"
-                    aria-label="Lọc theo nhóm kênh M3U"
-                    className="flex items-center gap-1.5 overflow-x-auto pb-1"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={liveGroup === 'all'}
-                      onClick={() => setLiveGroup('all')}
-                      className={`min-h-[38px] rounded-none border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                        liveGroup === 'all'
-                          ? 'border-white bg-white text-black'
-                          : 'border-white/[0.14] bg-[#080808] text-zinc-300 hover:border-white/35 hover:text-white'
-                      }`}
-                    >
-                      Tất cả ({liveChannels.length})
-                    </button>
-                    {liveGroups.map((grp) => {
-                      const active = liveGroup === grp.id;
-                      return (
-                        <button
-                          key={grp.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => setLiveGroup(grp.id)}
-                          className={`min-h-[38px] rounded-none border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                            active
-                              ? 'border-white bg-white text-black'
-                              : 'border-white/[0.14] bg-[#080808] text-zinc-300 hover:border-white/35 hover:text-white'
-                          }`}
-                        >
-                          {grp.label} ({grp.count})
-                        </button>
-                      );
-                    })}
-                  </div>
+              ) : <p className="border border-white/15 p-6 text-center text-sm text-zinc-400">Chọn một video để phát.</p>
+            ) : activeTab === 'profile' ? (
+              <section className="space-y-4">
+                <h1 className="font-display text-2xl font-bold text-white">Hồ sơ</h1>
+                <p className="text-sm text-zinc-400">{account === 'loading' ? 'Đang tải tài khoản…' : account === 'error' ? 'Không thể tải tài khoản.' : account ? account.displayName || account.email : 'Khách · chưa đăng nhập'}</p>
+                <button type="button" onClick={() => selectTab('saved')} className="min-h-[44px] w-full border border-white/15 px-3 text-left text-sm text-white">Nội dung đã lưu</button>
+              </section>
+            ) : activeTab === 'discover' ? (
+              <section className="space-y-4">
+                <div><p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">DISCOVER</p><h1 className="font-display text-2xl font-bold text-white">Khám phá video</h1></div>
+                <DiscoveryCategoryHub selectedCategory={category} onSelectCategory={(value) => { setCategory(value); setQuery(''); }} onSelect={(term) => { setCategory('all'); setQuery(term); setActiveTab('videos'); setMenuOpen(false); }} />
+                <section aria-label="Video theo chủ đề DISCOVER" className="space-y-3">
+                  <div className="flex items-center justify-between"><h2 className="font-display text-base font-semibold text-white">{category === 'all' ? 'TẤT CẢ CHỦ ĐỀ' : CATEGORY_OPTIONS.find((entry) => entry.id === category)?.label.toUpperCase()}</h2><span className="font-mono text-xs text-zinc-400">{visibleItems.length} video</span></div>
+                  {visibleItems.length === 0 ? <p className="border border-white/15 p-5 text-sm text-zinc-400">Chưa có video trong chủ đề này.</p> : <div className="grid grid-cols-2 gap-3">{visibleItems.map((item) => <MediaCard key={item.id} item={item} isSaved={savedIds.includes(item.id)} onPlay={(value) => { void openVideo(value); }} onToggleSave={toggleSave} />)}</div>}
                 </section>
-
-                <section aria-label="Danh sách kênh truyền hình trực tiếp">
-                  {liveLoading ? (
-                    <div className="grid grid-cols-2 gap-4">
-                      {Array.from({length: 6}).map((_, idx) => (
-                        <div
-                          key={idx}
-                          className="aspect-[6/9] animate-pulse rounded-none border border-white/[0.1] bg-[#080808]"
-                        />
-                      ))}
-                    </div>
-                  ) : liveError ? (
-                    <div className="vercel-gloss flex flex-col items-center justify-center rounded-none border border-white/[0.14] px-4 py-12 text-center">
-                      <p className="font-display text-base font-semibold text-white">{liveError}</p>
-                      <button
-                        type="button"
-                        onClick={loadDefaultPlaylist}
-                        className="mt-4 min-h-[42px] rounded-none bg-white px-5 py-2 text-xs font-semibold text-black hover:bg-zinc-200"
-                      >
-                        Tải lại danh sách
-                      </button>
-                    </div>
-                  ) : visibleLiveChannels.length === 0 ? (
-                    <div className="vercel-gloss flex flex-col items-center justify-center rounded-none border border-white/[0.14] px-4 py-12 text-center">
-                      <p className="font-display text-base font-semibold text-white">
-                        Không tìm thấy kênh phù hợp
-                      </p>
-                      <p className="mt-1.5 text-sm text-zinc-400">
-                        Thử đổi từ khóa hoặc chọn lại nhóm Tất cả.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLiveGroup('all');
-                          setLiveQuery('');
-                          setLiveHttpsOnly(false);
-                        }}
-                        className="mt-4 min-h-[42px] rounded-none bg-white px-5 py-2 text-xs font-semibold text-black hover:bg-zinc-200"
-                      >
-                        Xem tất cả kênh
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-4">
-                      {visibleLiveChannels.map((ch) => (
-                        <LiveChannelCard
-                          key={ch.id}
-                          channel={ch}
-                          isSaved={savedIds.includes(ch.id)}
-                          onPlay={handlePlayChannel}
-                          onToggleSave={handleToggleSave}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </section>
-              </>
+              </section>
             ) : (
               <>
-                {activeTab === 'discover' && !query && category === 'all' && (
-                  <HeroCarousel
-                    items={featuredItems}
-                    savedIds={savedIds}
-                    onPlay={handleOpenMedia}
-                    onToggleSave={handleToggleSave}
-                  />
-                )}
-
-                {activeTab === 'discover' && !query && category === 'all' && recentItems.length > 0 && (
+                {activeTab === 'home' && heroItem && <section aria-label="Video nổi bật tự động" className="relative isolate min-h-[330px] overflow-hidden border border-white/15 bg-zinc-950" data-testid="random-video-banner"><img src={resolveAppUrl(heroItem.thumbnail!)} alt={`Ảnh bìa: ${heroItem.title}`} className="absolute inset-0 h-full w-full object-cover" loading="eager" decoding="async" /><div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-black/10" /><div className="absolute inset-x-0 bottom-0 space-y-3 p-4"><p className="font-mono text-[10px] tracking-[0.2em] text-zinc-300">VIDEO ĐÃ PHÊ DUYỆT · TỰ ĐỘNG ĐỔI MỖI 5 GIÂY</p><h1 className="line-clamp-2 font-display text-2xl font-bold text-white">{heroItem.title}</h1><p className="line-clamp-2 text-xs text-zinc-300">{heroItem.description || heroItem.categoryLabel}</p><button type="button" onClick={() => { void openVideo(heroItem); }} className="min-h-11 border border-white bg-white px-5 text-xs font-bold tracking-wider text-black">PHÁT VIDEO</button></div></section>}
+                {activeTab !== 'home' && <section aria-label="Tiêu đề danh sách video"><h1 className="font-display text-2xl font-bold tracking-tight text-white">{activeTab === 'saved' ? 'Video đã lưu' : 'Tất cả video'}</h1></section>}
+                {recentItems.length > 0 && activeTab !== 'saved' && (
                   <section aria-label="Đã xem gần đây" className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-zinc-300">
-                        <Clock className="h-3.5 w-3.5 text-white" aria-hidden="true" />
-                        <span>Gần đây</span>
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => setRecentIds([])}
-                        className="rounded-none text-xs text-zinc-400 hover:text-white"
-                      >
-                        Xóa
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                      {recentItems.map((recent) => (
-                        <button
-                          key={recent.id}
-                          type="button"
-                          onClick={() => handleOpenMedia(recent)}
-                          className="vercel-card inline-flex min-h-[38px] items-center gap-2 rounded-none border border-white/[0.14] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-white/40 hover:text-white whitespace-nowrap shrink-0"
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-none ${recent.isLive ? 'bg-rose-500' : 'bg-white'}`}
-                            aria-hidden="true"
-                          />
-                          <span className="max-w-[150px] truncate">{recent.title}</span>
-                        </button>
-                      ))}
-                    </div>
+                    <div className="flex items-center justify-between"><h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-300">Đã xem gần đây</h2><button type="button" onClick={() => setRecentIds([])} className="text-xs text-zinc-400">Xóa</button></div>
+                    <div className="flex gap-2 overflow-x-auto pb-1">{recentItems.map((item) => <button key={item.id} type="button" onClick={() => { void openVideo(item); }} className="min-h-[38px] shrink-0 border border-white/15 px-3 text-xs text-white">{item.title}</button>)}</div>
                   </section>
                 )}
-
-                {/* Search, JSON Import & Filters */}
-                <section aria-label="Bộ lọc và tìm kiếm" className="space-y-3">
-                  <div className="relative">
-                    <label htmlFor="media-search" className="sr-only">
-                      Tìm kiếm video, đạo diễn hoặc thể loại
-                    </label>
-                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-                    <input
-                      id="media-search"
-                      type="search"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="Tìm kiếm phim, tài liệu..."
-                      className="min-h-[44px] w-full rounded-none border border-white/[0.14] bg-[#080808] pl-10 pr-4 text-base text-white placeholder:text-zinc-500 focus:border-white focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <input
-                      ref={jsonFileInputRef}
-                      type="file"
-                      accept=".json,application/json"
-                      onChange={handleImportJsonFile}
-                      className="sr-only"
-                      aria-label="Nhập tệp danh mục JSON hợp lệ"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => jsonFileInputRef.current?.click()}
-                      className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.14] px-2 py-2 text-xs font-medium text-white hover:border-white/40 whitespace-nowrap"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>Nạp JSON</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleDownloadSampleJson}
-                      className="vercel-card inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-none border border-white/[0.14] px-2 py-2 text-xs font-medium text-zinc-200 hover:border-white/40 hover:text-white whitespace-nowrap"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Mẫu JSON</span>
-                    </button>
-
-                    <div className="relative flex items-center">
-                      <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
-                      <label htmlFor="sort-select" className="sr-only">
-                        Sắp xếp danh sách
-                      </label>
-                      <select
-                        id="sort-select"
-                        value={sort}
-                        onChange={(e) => setSort(e.target.value as SortMode)}
-                        className="min-h-[42px] w-full rounded-none border border-white/[0.14] bg-[#080808] pl-7 pr-2 text-xs text-white focus:border-white focus:outline-none"
-                      >
-                        <option value="featured">Nổi bật</option>
-                        <option value="views">Lượt xem</option>
-                        <option value="duration">Thời lượng</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {(jsonNotice || customVodItems.length > 0) && (
-                    <div
-                      role="status"
-                      className={`vercel-gloss flex items-center justify-between gap-2 rounded-none border px-3 py-2.5 text-xs ${
-                        jsonNotice?.type === 'error'
-                          ? 'border-amber-500/40 text-amber-200'
-                          : 'border-white/[0.18] text-zinc-200'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-                        <span className="line-clamp-2">
-                          {jsonNotice?.message ??
-                            `Đang hiển thị ${customVodItems.length} video nhập cục bộ.`}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {customVodItems.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCustomVodItems([]);
-                              setJsonNotice(null);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-none border border-white/[0.16] bg-black px-2 py-1 text-[11px] font-medium text-white hover:border-white/40 whitespace-nowrap"
-                          >
-                            <RotateCcw className="h-3 w-3" />
-                            <span>Xóa</span>
-                          </button>
-                        )}
-                        {jsonNotice && (
-                          <button
-                            type="button"
-                            onClick={() => setJsonNotice(null)}
-                            aria-label="Ẩn thông báo"
-                            className="rounded-none p-1 text-zinc-400 hover:text-white"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  <div
-                    role="tablist"
-                    aria-label="Lọc theo danh mục"
-                    className="flex items-center gap-1.5 overflow-x-auto pb-1"
-                  >
-                    {CATEGORY_OPTIONS.map((opt) => {
-                      const active = category === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => setCategory(opt.id)}
-                          className={`min-h-[38px] rounded-none border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                            active
-                              ? 'border-white bg-white text-black'
-                              : 'border-white/[0.14] bg-[#080808] text-zinc-300 hover:border-white/35 hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                <section aria-label="Tìm kiếm và lọc video" className="space-y-3">
+                  <div className="relative"><label htmlFor="video-search" className="sr-only">Tìm video</label><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" /><input id="video-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm phim, tài liệu…" className="min-h-[44px] w-full border border-white/15 bg-[#080808] pl-10 pr-3 text-base text-white placeholder:text-zinc-500" /></div>
+                  <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => selectTab('discover')} className="min-h-[42px] border border-white/15 bg-black px-2 text-xs font-semibold tracking-wider text-white">DISCOVER · CHỦ ĐỀ</button><select aria-label="Sắp xếp" value={sort} onChange={(event) => setSort(event.target.value as SortMode)} className="min-h-[42px] border border-white/15 bg-black px-2 text-xs text-white"><option value="featured">Nổi bật</option><option value="views">Lượt xem</option><option value="duration">Thời lượng</option></select></div>
                 </section>
-
-                {/* 2-Column 6:9 Portrait Grid */}
-                <section aria-label="Danh sách nội dung">
-                  <div className="mb-3 flex items-baseline justify-between gap-2">
-                    <h2 className="font-display text-base font-semibold tracking-tight text-white">
-                      {activeTab === 'saved'
-                        ? 'Danh sách đã lưu'
-                        : activeTab === 'categories'
-                          ? 'Chủ đề tuyển chọn'
-                          : 'Tuyển chọn'}
-                    </h2>
-                    <span className="font-mono text-xs text-zinc-400 tabular-nums">
-                      {visibleVodItems.length + savedLiveChannels.length} mục
-                    </span>
-                  </div>
-
-                  {visibleVodItems.length === 0 && savedLiveChannels.length === 0 ? (
-                    <div className="vercel-gloss flex flex-col items-center justify-center rounded-none border border-white/[0.14] px-4 py-12 text-center">
-                      <p className="font-display text-base font-semibold text-white">
-                        {activeTab === 'saved'
-                          ? 'Chưa có nội dung nào được lưu'
-                          : 'Không tìm thấy kết quả phù hợp'}
-                      </p>
-                      <p className="mt-1.5 text-sm text-zinc-400">
-                        {activeTab === 'saved'
-                          ? 'Nhấn biểu tượng lưu trên bất kỳ video hoặc kênh trực tiếp nào.'
-                          : 'Thử đổi từ khóa tìm kiếm hoặc chọn lại Tất cả.'}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveTab('discover');
-                          setCategory('all');
-                          setQuery('');
-                        }}
-                        className="mt-4 min-h-[42px] rounded-none bg-white px-5 py-2 text-xs font-semibold text-black hover:bg-zinc-200"
-                      >
-                        Xem tất cả nội dung
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-4">
-                      {visibleVodItems.map((item) => (
-                        <MediaCard
-                          key={item.id}
-                          item={item}
-                          isSaved={savedIds.includes(item.id)}
-                          onPlay={handleOpenMedia}
-                          onToggleSave={handleToggleSave}
-                        />
-                      ))}
-                      {savedLiveChannels.map((ch) => (
-                        <LiveChannelCard
-                          key={ch.id}
-                          channel={ch}
-                          isSaved={savedIds.includes(ch.id)}
-                          onPlay={handlePlayChannel}
-                          onToggleSave={handleToggleSave}
-                        />
-                      ))}
-                    </div>
-                  )}
+                {catalogError && <p role="alert" className="border border-amber-500/40 p-3 text-xs text-amber-200">{catalogError}</p>}
+                {playbackError && <div role="alert" className="flex items-center gap-2 border border-amber-500/40 p-3 text-xs text-amber-200"><span className="flex-1">{playbackError}</span><button type="button" onClick={() => setPlaybackError('')} aria-label="Đóng thông báo"><X className="h-4 w-4" /></button></div>}
+                <section aria-label="Danh sách video" data-testid="video-feed" className="space-y-3">
+                  <div className="flex items-center justify-between"><h2 className="font-display text-base font-semibold text-white">Video</h2><span className="font-mono text-xs text-zinc-400">{visibleItems.length} video</span></div>
+                  {!catalogLoaded ? <p className="border border-white/15 p-5 text-sm text-zinc-400">Đang tải danh mục video…</p> : visibleItems.length === 0 ? <p className="border border-white/15 p-5 text-sm text-zinc-400">{activeTab === 'saved' ? 'Chưa có video đã lưu.' : 'Chưa có video đủ điều kiện công khai.'}</p> : <div className="grid grid-cols-2 gap-3">{visibleItems.map((item) => <MediaCard key={item.id} item={item} isSaved={savedIds.includes(item.id)} onPlay={(value) => { void openVideo(value); }} onToggleSave={toggleSave} />)}</div>}
                 </section>
               </>
             )}
-          </div>
-        </main>
+          </main>
 
-        {/* Persistent Bottom Mobile Tab Bar (Locked to 420px portrait shell across all screen widths) */}
-        <nav
-          aria-label="Thanh điều hướng di động"
-          className="vercel-bar fixed bottom-0 left-1/2 z-30 w-full max-w-[420px] -translate-x-1/2 border-x border-t border-white/[0.12] pb-safe"
-        >
-          <div className="grid h-14 grid-cols-5 items-center">
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('discover')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'discover' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'discover' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <Compass className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Khám phá</span>
-            </button>
 
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('live')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'live' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'live' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <Radio className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Trực tiếp</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('player')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${activeTab === 'player' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'}`}
-            >
-              <span aria-hidden="true" className={`absolute top-0 h-[2px] w-8 bg-white transition-transform duration-200 ${activeTab === 'player' ? 'scale-x-100' : 'scale-x-0'}`} />
-              <Play className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Phát video</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('categories')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'categories' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'categories' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <FolderOpen className="h-4 w-4" />
-              <span className="text-[11px] font-medium whitespace-nowrap">Danh mục</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('saved')}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 transition-colors duration-200 ${
-                activeTab === 'saved' ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-0 h-[2px] w-8 rounded-none bg-white transition-transform duration-200 ease-out ${
-                  activeTab === 'saved' ? 'scale-x-100' : 'scale-x-0'
-                }`}
-              />
-              <Bookmark className="h-4 w-4" />
-              <span className="text-[11px] font-medium tabular-nums whitespace-nowrap">
-                Đã lưu ({savedIds.length})
-              </span>
-            </button>
-          </div>
-        </nav>
+        </div>
+        <DragShareFloat activeVideoId={activeVideo?.id} isOpen={shareOpen} expandSignal={shareSignal} onDismiss={() => setShareOpen(false)} />
       </div>
 
-      {/* Floating QR & Share Widget (#drag-share-float) */}
-      <DragShareFloat
-        activeVideoId={activeVideo?.id}
-        isOpen={shareWidgetOpen}
-        expandSignal={shareExpandSignal}
-        onDismiss={() => setShareWidgetOpen(false)}
-      />
-
-      {/* Video Player Modal */}
-      {activeVideo && (
-        <VideoPlayerModal
-          item={activeVideo}
-          upNext={upNextItems}
-          isSaved={savedIds.includes(activeVideo.id)}
-          onClose={() => setActiveVideo(null)}
-          onSelectVideo={handleOpenMedia}
-          onToggleSave={handleToggleSave}
-          onOpenShare={handleOpenShareWidget}
-        />
-      )}
-
-      {/* Vercel Web Analytics */}
+      {adminPasswordOpen && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/90 px-5">
+        <section role="dialog" aria-modal="true" aria-labelledby="admin-password-title" className="w-full max-w-[380px] border border-white/20 bg-[#090909] p-5">
+          <p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">KinoStream · ADMIN</p>
+          <h2 id="admin-password-title" className="mt-3 text-xl font-bold text-white">Xác thực quản trị</h2>
+          <p className="mt-2 text-sm text-zinc-400">Nhập mật khẩu quản trị để tiếp tục.</p>
+          <form onSubmit={submitAdminPassword} className="mt-4 space-y-3">
+            <label htmlFor="admin-entry-password" className="sr-only">Mật khẩu quản trị</label>
+            <input id="admin-entry-password" type="password" autoComplete="current-password" required value={adminPassword} onChange={(event) => setAdminPassword(event.target.value)} placeholder="Mật khẩu quản trị" className="min-h-[46px] w-full border border-white/20 bg-black px-3 text-base text-white placeholder:text-zinc-600" />
+            {adminLoginError && <p role="alert" className="border border-red-500/40 p-3 text-xs text-red-200">{adminLoginError}</p>}
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={adminLoginLoading} onClick={() => { setAdminPasswordOpen(false); setAdminPassword(''); setAdminLoginError(''); }} className="min-h-[44px] border border-white/20 px-3 text-sm text-zinc-300 disabled:opacity-50">Hủy</button>
+              <button type="submit" disabled={adminLoginLoading || !adminPassword} className="min-h-[44px] bg-white px-3 text-sm font-semibold text-black disabled:opacity-50">{adminLoginLoading ? 'Đang xác thực…' : 'Xác nhận'}</button>
+            </div>
+          </form>
+        </section>
+      </div>}
+      {!ageAllowed && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 px-5"><section role="dialog" aria-modal="true" aria-labelledby="kinostream-age-title" className="w-full max-w-[380px] border border-white/20 bg-[#100b1c] p-5"><p className="text-[10px] font-semibold tracking-[0.22em] text-violet-200">KinoStream · AGE GATE</p><h2 id="kinostream-age-title" className="mt-3 text-2xl font-bold text-white">Chỉ dành cho người trưởng thành</h2><p className="mt-2 text-sm leading-6 text-zinc-300">Nền tảng dành cho người từ đủ 18 tuổi.</p><label className="mt-4 flex items-start gap-3 border border-white/15 p-3 text-xs text-zinc-200"><input ref={ageCheckboxRef} type="checkbox" checked={ageConfirmed} onChange={(event) => setAgeConfirmed(event.target.checked)} className="mt-1 h-4 w-4" />Tôi xác nhận mình đã đủ 18 tuổi.</label><button type="button" disabled={!ageConfirmed} onClick={() => { try { window.localStorage.setItem('vitamin_age_gate_v1', 'accepted'); } catch { /* storage unavailable */ } setAgeAllowed(true); }} className="mt-4 min-h-[46px] w-full bg-white px-4 text-sm font-bold text-black disabled:opacity-40">XÁC NHẬN VÀ TIẾP TỤC</button></section></div>}
       <Analytics />
-
+      <SpeedInsights />
     </div>
   );
 }

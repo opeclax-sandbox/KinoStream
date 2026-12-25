@@ -1,5 +1,5 @@
-import {useState} from 'react';
-import {Bookmark, ChevronLeft, ChevronRight, Play} from 'lucide-react';
+import {useEffect, useState} from 'react';
+import {Bookmark, ChevronLeft, ChevronRight, Clapperboard, Pause, Play} from 'lucide-react';
 import {MediaItem, formatDuration} from '../utils/mediaCatalog';
 import {resolveAppUrl} from '../utils/assetUrl';
 
@@ -14,43 +14,88 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
   const [activeIndex, setActiveIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
+  const [isPaused, setIsPaused] = useState(false);
+  const [hasFocus, setHasFocus] = useState(false);
+
+  useEffect(() => {
+    setActiveIndex(0);
+    setFailedImages({});
+  }, [items]);
+
+  useEffect(() => {
+    if (items.length < 2 || isPaused || hasFocus) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((current) => {
+        const currentIndex = current % items.length;
+        const randomOffset = 1 + Math.floor(Math.random() * (items.length - 1));
+        return (currentIndex + randomOffset) % items.length;
+      });
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [items.length, isPaused, hasFocus]);
+
   if (items.length === 0) {
-    return null;
+    return (
+      <section aria-label="Video nổi bật" className="vercel-gloss relative flex aspect-[6/9] max-h-[460px] flex-col items-center justify-center gap-3 border border-white/[0.15] bg-gradient-to-b from-white/[0.06] to-black p-6 text-center">
+        <Clapperboard className="h-8 w-8 text-zinc-500" />
+        <h2 className="font-display text-lg font-semibold text-white">Video nổi bật</h2>
+        <p className="max-w-[240px] text-sm leading-5 text-zinc-400">Video đã được duyệt sẽ hiển thị tại khu vực này.</p>
+      </section>
+    );
   }
 
-  const safeIndex = activeIndex % items.length;
-  const activeItem = items[safeIndex];
+  // Keep every real approved record; failed images use the neutral thumbnail fallback.
+  const availableItems = items;
+
+  const safeIndex = activeIndex % availableItems.length;
+  const activeItem = availableItems[safeIndex];
   const isSaved = savedIds.includes(activeItem.id);
-  const showImage = Boolean(activeItem.thumbnail) && !failedImages[activeItem.id];
 
   const handlePrev = () => {
-    setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
+    setActiveIndex((prev) => (prev - 1 + availableItems.length) % availableItems.length);
   };
 
   const handleNext = () => {
-    setActiveIndex((prev) => (prev + 1) % items.length);
+    setActiveIndex((prev) => (prev + 1) % availableItems.length);
   };
 
   return (
     <section
-      aria-label="Tiêu điểm nổi bật"
+      aria-label="Video nổi bật"
+      onFocus={() => setHasFocus(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setHasFocus(false);
+      }}
       className="vercel-gloss relative overflow-hidden rounded-none border border-white/[0.15]"
     >
+      {items.length > 1 && (
+        <button
+          type="button"
+          onClick={() => setIsPaused((paused) => !paused)}
+          aria-label={isPaused ? 'Tiếp tục tự động chuyển slide' : 'Tạm dừng tự động chuyển slide'}
+          className="absolute right-3 top-3 z-20 flex min-h-[44px] min-w-[44px] items-center justify-center border border-white/[0.2] bg-black/80 text-white focus-visible:outline-2 focus-visible:outline-white"
+        >
+          {isPaused ? <Play aria-hidden="true" className="h-4 w-4" /> : <Pause aria-hidden="true" className="h-4 w-4" />}
+        </button>
+      )}
       <div className="relative aspect-[6/9] max-h-[460px] w-full overflow-hidden flex flex-col justify-end">
-        {showImage ? (
+        {activeItem.thumbnail?.trim() && !failedImages[activeItem.id] ? (
           <img
             key={activeItem.id}
-            src={resolveAppUrl(activeItem.thumbnail!)}
+            src={resolveAppUrl(activeItem.thumbnail)}
             alt={activeItem.title}
-            referrerPolicy="no-referrer"
+            referrerPolicy="strict-origin-when-cross-origin"
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
+            sizes="(max-width: 420px) 100vw, 420px"
             onError={() => setFailedImages((prev) => ({...prev, [activeItem.id]: true}))}
             className="animate-modal-backdrop-in absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-out"
           />
         ) : (
-          <div
-            key={activeItem.id}
-            className="animate-modal-backdrop-in absolute inset-0 h-full w-full bg-gradient-to-b from-white/[0.06] via-[#09090b] to-black"
-          />
+          <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-b from-zinc-800 via-zinc-950 to-black">
+            <Clapperboard className="h-12 w-12 text-zinc-600" />
+          </div>
         )}
 
         <div
@@ -74,6 +119,11 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
                 /
               </span>
               <span className="tabular-nums">{formatDuration(activeItem.durationSec)}</span>
+              {activeItem.approvalStatus === 'pending' && (
+                <span className="border border-amber-400/50 bg-black/90 px-2 py-1 font-semibold text-amber-200">
+                  Chờ Admin duyệt
+                </span>
+              )}
             </div>
 
             <h1 className="font-display text-2xl font-bold leading-tight tracking-tight text-white text-balance">
@@ -108,7 +158,7 @@ export function HeroCarousel({items, savedIds, onPlay, onToggleSave}: HeroCarous
 
           <div className="flex items-center justify-between gap-4 border-t border-white/[0.1] pt-3">
             <div className="flex items-center gap-1.5" role="tablist" aria-label="Chọn tiêu điểm">
-              {items.map((item, idx) => {
+              {availableItems.map((item, idx) => {
                 const active = idx === safeIndex;
                 return (
                   <button

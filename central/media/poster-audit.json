@@ -1,0 +1,23 @@
+{
+  "generated_at": "2026-12-25T18:03:28.198Z",
+  "checked_references": 413,
+  "verified_real_image_urls": 411,
+  "failed_references": [
+    {
+      "video_id": "0fd450fe-386e-46f0-b466-6c269310c1dd",
+      "kind": "thumbnail",
+      "url": "https://playclipviet-api-preview.sexxx.workers.dev/",
+      "verification": "not_verified_as_image",
+      "http_status": 404,
+      "content_type": "application/json; charset=utf-8"
+    },
+    {
+      "video_id": "hcclip-lbapi9-371722",
+      "kind": "thumbnail",
+      "url": "https://1111.lbp261111.top/20261215/MUOAQEYp/1.jpg#err2026-12-15",
+      "verification": "not_verified_as_image",
+      "http_status": 404,
+      "content_type": "text/html"
+    }
+  ]
+}\n

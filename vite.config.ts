@@ -46,7 +46,7 @@ export default defineConfig(() => {
           main: path.resolve(__dirname, 'index.html'),
           admin: path.resolve(__dirname, 'admin.html'),
           stripcash: path.resolve(__dirname, 'stripcash.html'),
-          auth: path.resolve(__dirname, 'auth.html'),
+          telegram: path.resolve(__dirname, 'telegram.html'),
         },
       },
     },
@@ -56,6 +56,12 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // Local `npm run dev` only: the app calls /api same-origin, so point that
+      // at a running Worker when VITE_DEV_API_BASE is set. Production builds
+      // never use this and contain no hard-coded API hostname.
+      ...(process.env.VITE_DEV_API_BASE
+        ? {proxy: {'/api': {target: process.env.VITE_DEV_API_BASE, changeOrigin: true, secure: true}}}
+        : {}),
     },
   };
 });

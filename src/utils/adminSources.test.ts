@@ -2,10 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_ADMIN_SOURCES,
+  resolveAdminPosterUrl,
+  resolveAdminPosterCandidates,
+  normalizeAdminMetadata,
+  resolveAdminPlaybackUrl,
   approveAllPendingSources,
   createDirectStreamSource,
   getApprovedMediaItems,
   parseAdminCandidateImport,
+  probeDirectStreamUrl,
   removeAdminSource,
   setAdminSourceStatus,
   validateDirectStreamUrl,
@@ -20,6 +25,76 @@ test('validateDirectStreamUrl accepts http/https streams and rejects invalid or 
   assert.equal(validateDirectStreamUrl('ftp://example.com/file.mp4').valid, false);
   assert.equal(validateDirectStreamUrl('not-a-url').valid, false);
   assert.equal(validateDirectStreamUrl('https://example.com/porn/video.m3u8').valid, false);
+});
+
+test('resolveAdminPosterUrl uses real HTTPS metadata posters or derives Cloudflare Stream thumbnail from its asset UID', () => {
+  assert.equal(resolveAdminPosterUrl(
+    {thumbnail_url: 'https://cdn.example.test/poster.jpg'},
+    {poster_url: 'https://other.example.test/poster.jpg'},
+  ), 'https://cdn.example.test/poster.jpg');
+  assert.equal(resolveAdminPosterUrl(
+    {stream_url: 'https://videodelivery.net/Abc12345/manifest/video.m3u8'},
+    {},
+  ), 'https://videodelivery.net/Abc12345/thumbnails/thumbnail.jpg?time=1s');
+  assert.equal(resolveAdminPosterUrl(
+    {stream_url: 'https://untrusted.example.test/Abc12345/manifest/video.m3u8'},
+    {},
+  ), '');
+  assert.equal(resolveAdminPosterUrl({stream_url: 'https://videodelivery.net/bad/manifest.m3u8'}, {}), '');
+});
+
+
+test('normalizes metadata returned as JSON strings and resolves nested poster URL aliases', () => {
+  const metadata = normalizeAdminMetadata(
+    '{"metadata":"{\\"assets\\":{\\"poster\\":{\\"url\\":\\"https://cdn.example.test/nested-cover.jpg\\"}}}"}',
+    '{"cover_url":"https://cdn.example.test/fallback-cover.jpg"}',
+  );
+  assert.equal(resolveAdminPosterUrl({}, metadata), 'https://cdn.example.test/nested-cover.jpg');
+  assert.equal(resolveAdminPosterUrl(
+    {},
+    {images: [{type: 'poster', url: 'https://cdn.example.test/image-array.jpg'}]},
+  ), 'https://cdn.example.test/image-array.jpg');
+  assert.equal(resolveAdminPosterUrl(
+    {source_url: 'https://videodelivery.net/Abc12345/manifest/video.m3u8'},
+    {},
+  ), 'https://videodelivery.net/Abc12345/thumbnails/thumbnail.jpg?time=1s');
+});
+
+test('resolveAdminPosterCandidates returns unique real poster fallbacks in priority order', () => {
+  assert.deepEqual(resolveAdminPosterCandidates(
+    {thumbnail_url: 'https://cdn.example.test/broken.jpg'},
+    {
+      assets: {poster: {url: 'https://cdn.example.test/working-poster.jpg'}},
+      images: [{type: 'thumbnail', url: 'https://cdn.example.test/alternate.jpg'}],
+    },
+  ), [
+    'https://cdn.example.test/broken.jpg',
+    'https://cdn.example.test/alternate.jpg',
+    'https://cdn.example.test/working-poster.jpg',
+  ]);
+});
+
+test('resolveAdminPlaybackUrl prefers real HTTPS playback URLs and derives Cloudflare Stream HLS only from trusted provider metadata', () => {
+  assert.equal(resolveAdminPlaybackUrl(
+    {stream_url: 'https://cdn.example.test/video.m3u8', provider: 'partner'},
+    {stream_uid: 'Abc12345'},
+  ), 'https://cdn.example.test/video.m3u8');
+  assert.equal(resolveAdminPlaybackUrl(
+    {provider: 'cloudflare_stream'},
+    {stream_uid: 'Abc12345'},
+  ), 'https://videodelivery.net/Abc12345/manifest/video.m3u8');
+  assert.equal(resolveAdminPlaybackUrl(
+    {provider: 'partner'},
+    {stream_uid: 'Abc12345'},
+  ), '');
+  assert.equal(resolveAdminPlaybackUrl(
+    {provider: 'cloudflare_stream'},
+    {stream_uid: 'bad'},
+  ), '');
+  assert.equal(resolveAdminPlaybackUrl(
+    {sources: [{url: 'https://edge.example.test/master.m3u8'}]},
+    {},
+  ), 'https://edge.example.test/master.m3u8');
 });
 
 test('createDirectStreamSource builds record and blocks unsafe titles', () => {
@@ -58,7 +133,7 @@ test('status transitions and approved catalog sync work accurately', () => {
   assert.equal(afterRemove.length, DEFAULT_ADMIN_SOURCES.length - 1);
 });
 
-test('parseAdminCandidateImport parses safe JSON/M3U candidates and blocks unsafe entries', () => {
+test('parseAdminCandidateImport parses safe JSON candidates and blocks unsafe entries', () => {
   const jsonPayload = JSON.stringify({
     items: [
       {
@@ -100,6 +175,7 @@ test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pendi
   const parsed = parseAdminCandidateImport(JSON.stringify({items: [{
     id: 'manifest-only',
     title: 'Concert rehearsal',
+    category: 'music',
     manifest_url: 'https://example.com/rehearsal.m3u8',
   }]}), 'partner.json');
 
@@ -107,3 +183,14 @@ test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pendi
   assert.equal(parsed.records[0].streamUrl, 'https://example.com/rehearsal.m3u8');
   assert.equal(parsed.records[0].status, 'pending');
 });
+
+test('parseAdminCandidateImport rejects raw source lists and recruitment spreadsheets', () => {
+  const csv = 'title,url\\nExample,https://example.com/video.mp4';
+  const txt = 'https://example.com/watch?id=123';
+  const xlsxPlaceholder = 'PK\\u0003\\u0004binary workbook payload';
+
+  assert.throws(() => parseAdminCandidateImport(csv, 'nguon-video-51fuli-Csn.csv'), /CSV\/Excel/);
+  assert.throws(() => parseAdminCandidateImport(txt, 'nguon-video-51fuli-Csn.txt'), /Tệp TXT/);
+  assert.throws(() => parseAdminCandidateImport(xlsxPlaceholder, '最新原创岗位合集.xlsx'), /CSV\/Excel/);
+});
+

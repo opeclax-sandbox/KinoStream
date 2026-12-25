@@ -1,0 +1,41 @@
+name: Worker Tests and Build
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - fix/same-origin-api-routes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  worker-tests:
+    name: Worker unit and preview tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run Worker tests
+        run: npm run test:worker
+      - name: Run storefront and component regression tests
+        run: npm run test:ui
+      - name: Type-check
+        run: npm run lint
+      - name: Build Vite app
+        run: npm run build
