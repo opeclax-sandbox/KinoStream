@@ -1380,8 +1380,8 @@ export default function AdminApp() {
                                 onChange={(event) => setApprovalAttestations((current) => ({
                                   ...current,
                                   [src.id]: {
-                                    distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
-                                    ...current[src.id], [key]: event.target.checked,
+                                    ...(current[src.id] || {distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false}),
+                                    [key]: event.target.checked,
                                   },
                                 }))}
                                 className="h-6 w-6 shrink-0 accent-white" />
