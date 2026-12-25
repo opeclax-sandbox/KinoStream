@@ -42,7 +42,7 @@ test('admin approval uses a tappable in-app dialog and confirms one VOD record',
   await page.getByRole('button', {name: 'Đăng nhập'}).click();
   await expect(page.getByText('Preview VOD approval test')).toBeVisible();
 
-  await page.getByRole('button', {name: 'Phê duyệt', exact: true}).click();
+  await page.getByRole('button', {name: /Mở xác nhận phê duyệt Preview VOD approval test/}).click();
   const dialog = page.getByRole('dialog', {name: 'Xác nhận phê duyệt video'});
   await expect(dialog).toBeVisible();
   const checks = dialog.getByRole('checkbox');
