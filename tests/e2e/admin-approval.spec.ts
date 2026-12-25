@@ -63,7 +63,7 @@ test('admin approval uses the inline manual panel and persists rights before rev
 });
 
 
-test('manual approval keeps a metadata-incomplete record pending and shows the backend reason', async ({page}) => {
+test('manual approval keeps a record without a VOD URL pending and explains the blocker', async ({page}) => {
   let status = 'pending_review';
   const writes: string[] = [];
   await page.route('**/api/session', route => route.fulfill({json: {authenticated: false, configured: true}}));
@@ -99,9 +99,6 @@ test('manual approval keeps a metadata-incomplete record pending and shows the b
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(reviewPanel).toBeVisible();
-  await expect(reviewPanel.getByRole('alert')).toContainText('Thiếu nguồn VOD hoặc ảnh bìa hợp lệ.');
-  expect(writes).toEqual([
-    'PATCH /api/admin/video-sources/approval-ui-missing-stream/rights',
-    'PATCH /api/admin/video-sources/approval-ui-missing-stream/review',
-  ]);
+  await expect(reviewPanel.getByRole('alert')).toContainText('Nguồn phải là video VOD HTTPS hợp lệ');
+  expect(writes).toEqual([]);
 });
