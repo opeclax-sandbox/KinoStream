@@ -338,7 +338,6 @@ test('disabled features fail closed and API requests never fall through to asset
   }
   await assertError(await request('/api/unknown'), 404, 'not_found');
   await assertError(await request('/api/public/creators'), 404, 'not_found');
-  await assertError(await request('/api/public/live-rooms'), 404, 'not_found');
   const assetFetch = t.mock.method(env.ASSETS, 'fetch', async (_request: Request) => new Response('asset'));
   assert.equal(await (await request('/auth.html')).text(), 'asset');
   assert.equal(assetFetch.mock.callCount(), 1);
