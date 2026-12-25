@@ -39,6 +39,71 @@ type ImportRecord = {
   manifest_url?: unknown;
 };
 
+type EvidenceReferences = {
+  distribution_evidence_ref: string;
+  age_evidence_ref: string;
+  consent_evidence_ref: string;
+};
+
+type EvidenceAttestation = {
+  attestation_id: string;
+  expires_at: string;
+};
+
+async function verifyEvidence(
+  env: PagesContext['env'],
+  sourceId: string,
+  references: EvidenceReferences,
+): Promise<{attestation?: EvidenceAttestation; response?: Response}> {
+  const verifierUrl = env.EVIDENCE_VERIFIER_URL;
+  const verifierToken = env.EVIDENCE_VERIFIER_TOKEN;
+  let parsedVerifierUrl: URL | null = null;
+  try { if (verifierUrl) parsedVerifierUrl = new URL(verifierUrl); } catch { /* invalid verifier URL */ }
+  if (!parsedVerifierUrl || parsedVerifierUrl.protocol !== 'https:' || !verifierToken) {
+    return {response: json({
+      error: 'evidence_verifier_not_configured',
+      message: 'Chưa cấu hình dịch vụ xác minh bằng chứng phía máy chủ. Bản ghi tiếp tục ở trạng thái chờ duyệt.',
+    }, 503)};
+  }
+  try {
+    const upstream = await fetch(parsedVerifierUrl.toString(), {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        authorization: 'Bearer ' + verifierToken,
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify({source_id: sourceId, evidence: references}),
+    });
+    if (!upstream.ok) {
+      return {response: json({error: 'evidence_verification_failed', message: 'Dịch vụ xác minh chưa chấp thuận bằng chứng.'}, 422)};
+    }
+    const result: unknown = await upstream.json();
+    if (!result || typeof result !== 'object' || Array.isArray(result)) {
+      return {response: json({error: 'invalid_evidence_verifier_response'}, 502)};
+    }
+    const value = result as Record<string, unknown>;
+    const checks = value.checks && typeof value.checks === 'object' && !Array.isArray(value.checks)
+      ? value.checks as Record<string, unknown> : {};
+    const expiresAt = typeof value.expires_at === 'string' ? Date.parse(value.expires_at) : NaN;
+    if (
+      value.verified !== true ||
+      typeof value.attestation_id !== 'string' || !value.attestation_id.trim() ||
+      !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
+      checks.distribution_rights !== 'verified' ||
+      checks.age !== 'verified' ||
+      checks.consent !== 'verified'
+    ) {
+      return {response: json({error: 'evidence_not_verified', message: 'Bằng chứng chưa vượt qua đầy đủ các bước xác minh quyền phân phối, độ tuổi và đồng ý.'}, 422)};
+    }
+    return {attestation: {attestation_id: value.attestation_id, expires_at: new Date(expiresAt).toISOString()}};
+  } catch {
+    return {response: json({error: 'evidence_verifier_unavailable'}, 503)};
+  }
+}
+
 type InvalidRecordDetail = {
   index: number;
   external_id?: string;

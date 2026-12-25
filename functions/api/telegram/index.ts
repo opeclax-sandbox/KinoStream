@@ -52,17 +52,13 @@ function channelName(value:unknown):string|null{
 }
 function postUrlForChannel(value:unknown,channel:string,messageId:string):string|null{
   const safe=SAFE_URL(value);if(!safe)return null;
-  try{
-    const url=new URL(safe),parts=url.pathname.split("/").filter(Boolean);
-    return url.hostname==="t.me"&&parts.length===2&&parts[0]===channel&&parts[1]===messageId?safe:null;
-  }catch{return null;}
+  try{const url=new URL(safe),parts=url.pathname.split("/").filter(Boolean);return url.hostname==="t.me"&&parts.length===2&&parts[0]===channel&&parts[1]===messageId?safe:null;}catch{return null;}
 }
 function captionYear(caption:string,provided:unknown):number|null{
   const candidate=Number(provided);
   if(Number.isInteger(candidate)&&candidate>=1888&&candidate<=new Date().getUTCFullYear()+1)return candidate;
   const match=caption.match(/\b(18[89]\d|19\d{2}|20\d{2}|21\d{2})\b/);
-  if(!match)return null;
-  const year=Number(match[1]);
+  if(!match)return null;const year=Number(match[1]);
   return year>=1888&&year<=new Date().getUTCFullYear()+1?year:null;
 }
 function captionTitle(caption:string,messageId:string,provided:unknown):string{
@@ -77,30 +73,21 @@ async function historySource(context:Context,channel:string):Promise<string>{
   const id=crypto.randomUUID();
   await context.env.DB.prepare("INSERT OR IGNORE INTO telegram_sources(id,label,source_type,telegram_peer_ref,connector_ref,ingest_mode,enabled,status) VALUES(?,?, 'channel', ?, 'composio-public-readonly', 'library', 0, 'pending')").bind(id,peer,peer).run();
   source=await context.env.DB.prepare("SELECT id FROM telegram_sources WHERE source_type='channel' AND telegram_peer_ref=? LIMIT 1").bind(peer).first<{id:string}>();
-  if(!source)throw new Error("history_source_create_failed");
-  return source.id;
+  if(!source)throw new Error("history_source_create_failed");return source.id;
 }
 async function importTelegramHistory(context:Context,body:Record<string,unknown>):Promise<Response>{
-  const channel=channelName(body.channel);
-  const items=Array.isArray(body.items)?body.items:[];
-  const photos=Array.isArray(body.photos)?body.photos:[];
+  const channel=channelName(body.channel),items=Array.isArray(body.items)?body.items:[],photos=Array.isArray(body.photos)?body.photos:[];
   if(!channel||items.length>100||photos.length>100||items.length+photos.length===0)return json({error:"invalid_history_batch"},400);
-  let sourceId:string;
-  try{sourceId=await historySource(context,channel);}catch{return json({error:"database_error"},503);}
+  let sourceId:string;try{sourceId=await historySource(context,channel);}catch{return json({error:"database_error"},503);}
   let videoCount=0,photoCount=0,rejected=0;
   for(const raw of items){
     if(!raw||typeof raw!=="object"||Array.isArray(raw)){rejected++;continue;}
-    const item=raw as Record<string,unknown>;
-    const id=typeof item.id==="number"&&Number.isSafeInteger(item.id)?String(item.id):text(item.id,24);
+    const item=raw as Record<string,unknown>,id=typeof item.id==="number"&&Number.isSafeInteger(item.id)?String(item.id):text(item.id,24);
     if(!id||!/^\d{1,24}$/.test(id)){rejected++;continue;}
-    const url=postUrlForChannel(item.url,channel,id);
-    if(!url){rejected++;continue;}
+    const url=postUrlForChannel(item.url,channel,id);if(!url){rejected++;continue;}
     const caption=typeof item.caption==="string"?item.caption.slice(0,4000):typeof item.text==="string"?item.text.slice(0,4000):"";
-    const title=captionTitle(caption,id,item.title);
-    const date=text(item.date,48);
-    const validDate=date&&Number.isFinite(Date.parse(date))?new Date(date).toISOString():null;
-    const year=captionYear(caption,item.year);
-    const thumbnail=SAFE_URL(item.thumbnailUrl);
+    const title=captionTitle(caption,id,item.title),date=text(item.date,48),validDate=date&&Number.isFinite(Date.parse(date))?new Date(date).toISOString():null;
+    const year=captionYear(caption,item.year),thumbnail=SAFE_URL(item.thumbnailUrl);
     try{
       await context.env.DB.prepare("INSERT INTO telegram_media_items(id,source_id,telegram_message_ref,title,description,thumbnail_url,rights_status,moderation_status,ingest_status,telegram_post_url,caption_text,message_date,release_year) VALUES(?,?,?,?,?,?, 'pending','pending','discovered',?,?,?,?) ON CONFLICT(source_id,telegram_message_ref) DO UPDATE SET title=excluded.title,description=excluded.description,thumbnail_url=COALESCE(excluded.thumbnail_url,telegram_media_items.thumbnail_url),telegram_post_url=excluded.telegram_post_url,caption_text=excluded.caption_text,message_date=excluded.message_date,release_year=excluded.release_year,updated_at=datetime('now')").bind(crypto.randomUUID(),sourceId,id,title,caption,thumbnail,url,caption,validDate,year).run();
       videoCount++;
@@ -108,15 +95,11 @@ async function importTelegramHistory(context:Context,body:Record<string,unknown>
   }
   for(const raw of photos){
     if(!raw||typeof raw!=="object"||Array.isArray(raw)){rejected++;continue;}
-    const item=raw as Record<string,unknown>;
-    const id=typeof item.id==="number"&&Number.isSafeInteger(item.id)?String(item.id):text(item.id,24);
+    const item=raw as Record<string,unknown>,id=typeof item.id==="number"&&Number.isSafeInteger(item.id)?String(item.id):text(item.id,24);
     if(!id||!/^\d{1,24}$/.test(id)){rejected++;continue;}
-    const url=postUrlForChannel(item.url,channel,id);
-    if(!url){rejected++;continue;}
+    const url=postUrlForChannel(item.url,channel,id);if(!url){rejected++;continue;}
     const caption=typeof item.caption==="string"?item.caption.slice(0,4000):typeof item.text==="string"?item.text.slice(0,4000):"";
-    const date=text(item.date,48);
-    const validDate=date&&Number.isFinite(Date.parse(date))?new Date(date).toISOString():null;
-    const thumbnail=SAFE_URL(item.thumbnailUrl);
+    const date=text(item.date,48),validDate=date&&Number.isFinite(Date.parse(date))?new Date(date).toISOString():null,thumbnail=SAFE_URL(item.thumbnailUrl);
     try{
       await context.env.DB.prepare("INSERT INTO telegram_history_assets(id,source_id,telegram_message_ref,telegram_post_url,asset_type,caption_text,message_date,thumbnail_url) VALUES(?,?,?,?,'photo',?,?,?) ON CONFLICT(source_id,telegram_message_ref) DO UPDATE SET telegram_post_url=excluded.telegram_post_url,caption_text=excluded.caption_text,message_date=excluded.message_date,thumbnail_url=COALESCE(excluded.thumbnail_url,telegram_history_assets.thumbnail_url)").bind(crypto.randomUUID(),sourceId,id,url,caption,validDate,thumbnail).run();
       photoCount++;
@@ -166,6 +149,7 @@ export async function onRequestPost(context:Context):Promise<Response>{
   if(path!=="/api/telegram/sources"&&path!=="/api/telegram/outputs")return json({error:"not_found"},404);
   const denied=await admin(context,true);if(denied)return denied;
   let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
+  if(path==="/api/telegram/history/import")return importTelegramHistory(context,body);
   if(path==="/api/telegram/sources"){
     const label=text(body.label,100),peer=text(body.telegramPeerRef,180);
     const sourceType=body.sourceType as SourceType;

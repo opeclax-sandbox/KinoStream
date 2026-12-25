@@ -1,0 +1,15 @@
+[
+  {
+    "id": "69a78b31-16b9-4fe9-b7a5-bef256ee344b",
+    "label": "@hcclip",
+    "source_type": "channel",
+    "telegram_peer_ref": "@hcclip",
+    "ingest_mode": "library",
+    "enabled": 0,
+    "status": "pending",
+    "last_seen_at": null,
+    "last_error_code": null,
+    "created_at": "2026-12-25T16:58:59.189Z",
+    "updated_at": "2026-12-25T16:58:59.189Z"
+  }
+]
