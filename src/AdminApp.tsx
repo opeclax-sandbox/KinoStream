@@ -1152,7 +1152,7 @@ export default function AdminApp() {
                   {!bulkConfirmOpen ? (
                     <button type="button" onClick={() => void handleApproveAll()}
                       disabled={bulkBusy || !selectedPendingSources.length || !Object.values(bulkAttestation).every(Boolean)}
-                      className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40">
+                      className="inline-flex min-h-[52px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40" style={{WebkitTapHighlightColor: "transparent", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none"}}>
                       <Check className="h-4 w-4" />
                       {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Phê duyệt ' + selectedPendingSources.length + ' video đã chọn'}
                     </button>
@@ -1162,7 +1162,7 @@ export default function AdminApp() {
                       <p className="text-[11px] text-zinc-300">Chỉ các video có nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ mới được gửi duyệt. Thao tác sẽ ghi vào nhật ký quản trị.</p>
                       <button type="button" onClick={() => void handleApproveAll()}
                         disabled={bulkBusy || !selectedPendingSources.length}
-                        className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-xs font-bold text-black disabled:opacity-40">
+                        className="inline-flex min-h-[56px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-sm font-bold text-black disabled:opacity-40" style={{WebkitTapHighlightColor: "transparent", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none"}}>
                         <Check className="h-4 w-4" />
                         {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Xác nhận phê duyệt'}
                       </button>
