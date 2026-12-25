@@ -91,7 +91,7 @@ export default function App() {
       if (cancelled || inFlight) return;
       inFlight = true;
       try {
-        const pageSize = 200;
+        const pageSize = 100;
         const allRecords: CatalogRecord[] = [];
         let offset = 0;
         let total = Number.POSITIVE_INFINITY;
@@ -106,7 +106,7 @@ export default function App() {
           const page = Array.isArray(payload.items) ? payload.items : [];
           allRecords.push(...page);
           total = Number.isFinite(Number(payload.total)) ? Number(payload.total) : allRecords.length;
-          if (payload.has_more === false || offset + pageSize >= total) break;
+          if (payload.has_more === false || (payload.has_more !== true && offset + pageSize >= total)) break;
           offset += pageSize;
         }
         if (cancelled) return;
