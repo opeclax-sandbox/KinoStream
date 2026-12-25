@@ -630,23 +630,26 @@ export default function AdminApp() {
     try {
       const streamUrl = (record.streamUrl || '').trim();
       const posterUrl = posterFor(record).trim();
-      if (!/^https:\/\//i.test(streamUrl) || /\/live-bvc\/|\/live\//i.test(streamUrl) ||
-          /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
-        throw new Error('Video chưa có nguồn VOD HTTPS hợp lệ. Hãy bổ sung nguồn phát trước khi duyệt.');
+      const liveSource = record.isLive === true ||
+        /\/live-bvc\/|\/live\//i.test(streamUrl) ||
+        /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
+      if (liveSource) {
+        throw new Error('Nguồn Live không thuộc danh mục VOD và không thể duyệt tại đây.');
       }
-      if (!/^https:\/\//i.test(posterUrl) || posterImageErrors[record.id]) {
-        throw new Error('Video chưa có ảnh bìa HTTPS tải được. Hãy lưu ảnh bìa thật trước khi duyệt.');
+      // Media fields are optional for publication into the catalog. Save only
+      // real HTTPS values that exist; never fabricate a playback URL or poster.
+      const mediaPatch: Record<string, string> = {};
+      if (/^https:\/\//i.test(streamUrl)) mediaPatch.stream_url = streamUrl;
+      if (/^https:\/\//i.test(posterUrl) && !posterImageErrors[record.id]) mediaPatch.thumbnail_url = posterUrl;
+      if (Object.keys(mediaPatch).length) {
+        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+          method: 'PATCH',
+          body: JSON.stringify({
+            ...mediaPatch,
+            reason: 'Admin saved available HTTPS VOD and poster metadata before manual approval.',
+          }),
+        });
       }
-      // Persist the exact media fields checked in this card before asking the API
-      // to verify rights. The backend refuses approval unless both are stored.
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-        method: 'PATCH',
-        body: JSON.stringify({
-          stream_url: streamUrl,
-          thumbnail_url: posterUrl,
-          reason: 'Admin saved verified VOD playback and poster URLs before manual approval.',
-        }),
-      });
       const manualAttestation = {
         ...attestation,
         reviewer_id: 'kinostream-admin',
@@ -725,15 +728,14 @@ export default function AdminApp() {
       return;
     }
     const ready = targets.filter((record) => {
-      const posterUrl = posterFor(record).trim();
       const streamUrl = (record.streamUrl || '').trim();
-      const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
+      return record.isLive !== true &&
+        !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
         !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
-      return Boolean(isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
     });
     const missing = targets.length - ready.length;
     if (!ready.length) {
-      setNotice({type: 'error', message: 'Không có video nào trong danh sách có đủ nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ. Hãy sửa các video bị thiếu trước khi duyệt.'});
+      setNotice({type: 'error', message: 'Các video đã chọn đều là nguồn Live; danh mục này chỉ duyệt VOD.'});
       return;
     }
     // The four explicit attestations above are the confirmation. Execute on the first tap.
@@ -749,13 +751,16 @@ export default function AdminApp() {
       await Promise.all(batch.map(async (record) => {
         try {
           const posterUrl = posterFor(record).trim();
-          if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
+          const streamUrl = (record.streamUrl || '').trim();
+          const mediaPatch: Record<string, string> = {};
+          if (/^https:\/\//i.test(streamUrl)) mediaPatch.stream_url = streamUrl;
+          if (/^https:\/\//i.test(posterUrl) && !posterImageErrors[record.id]) mediaPatch.thumbnail_url = posterUrl;
+          if (Object.keys(mediaPatch).length) {
             await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
               method: 'PATCH',
               body: JSON.stringify({
-                thumbnail_url: posterUrl,
-                ...(record.streamUrl ? {stream_url: record.streamUrl} : {}),
-                reason: 'Admin saved automatically resolved VOD playback and poster URLs before bulk approval.',
+                ...mediaPatch,
+                reason: 'Admin saved available HTTPS VOD and poster metadata before bulk approval.',
               }),
             });
           }
@@ -798,7 +803,8 @@ export default function AdminApp() {
     setNotice({
       type: approved > 0 ? 'success' : 'error',
       message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
-        (missing ? missing + ' video thiếu nguồn VOD HTTPS hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
+        (ready.some((record) => !/^https:\/\//i.test((record.streamUrl || '').trim())) ? 'Một số video đã được đưa vào danh mục nhưng chưa phát được vì chưa có URL VOD thật. ' : '') +
+        (ready.some((record) => !/^https:\/\//i.test(posterFor(record).trim()) || posterImageErrors[record.id]) ? 'Một số video chưa có ảnh bìa thật; thẻ sẽ dùng nền dự phòng cho đến khi bổ sung ảnh. ' : '') +
         (failedIds.length ? failedIds.length + ' video chưa hoàn tất thao tác duyệt, vẫn được giữ lại. ' : '') +
         (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
     });
