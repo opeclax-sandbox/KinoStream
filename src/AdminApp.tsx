@@ -252,6 +252,7 @@ export default function AdminApp() {
   const [approvalTarget, setApprovalTarget] = useState<AdminSourceRecord | null>(null);
   const [approvalAttestation, setApprovalAttestation] = useState<ManualAttestation>({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
   const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalFeedback, setApprovalFeedback] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -583,13 +584,18 @@ export default function AdminApp() {
     const posterUrl = posterFor(record).trim();
     const streamUrl = (record.streamUrl || '').trim();
     if (posterImageErrors[record.id] || !/^https:\/\//i.test(posterUrl)) {
-      setNotice({type: 'error', message: 'Ảnh bìa chưa tải được hoặc chưa có URL HTTPS hợp lệ. Hãy nhập và lưu một ảnh bìa thật khác trước khi duyệt.'});
+      const message = 'Ảnh bìa chưa tải được hoặc chưa có URL HTTPS hợp lệ. Hãy nhập và lưu một ảnh bìa thật khác trước khi duyệt.';
+      setApprovalFeedback((current) => ({...current, [record.id]: message}));
+      setNotice({type: 'error', message});
       return;
     }
     if (!/^https:\/\//i.test(streamUrl) || /\/live-bvc\/|\/live\//i.test(streamUrl) || /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
-      setNotice({type: 'error', message: 'Video chưa có nguồn VOD HTTPS hợp lệ. Không thể phê duyệt nguồn thiếu hoặc thuộc Live.'});
+      const message = 'Video chưa có nguồn VOD HTTPS hợp lệ. Không thể phê duyệt nguồn thiếu hoặc thuộc Live.';
+      setApprovalFeedback((current) => ({...current, [record.id]: message}));
+      setNotice({type: 'error', message});
       return;
     }
+    setApprovalFeedback((current) => ({...current, [record.id]: 'Đã mở bước xác nhận. Chọn đủ 4 ô trong cửa sổ xác nhận bên dưới.'}));
     setApprovalAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
     setApprovalTarget(record);
     setNotice(null);
@@ -1272,6 +1278,9 @@ export default function AdminApp() {
                           {src.streamUrl || 'Metadata đã nhập · chưa có URL phát'}
                         </div>
                       </div>
+                      {approvalFeedback[src.id] && (
+                        <p role="status" aria-live="polite" className="border border-amber-400/40 bg-amber-400/[0.06] px-3 py-2 text-xs leading-5 text-amber-100">{approvalFeedback[src.id]}</p>
+                      )}
 
                       <div className="space-y-2 border-t border-white/[0.1] pt-3">
                         <label className="block text-[11px] text-zinc-400" htmlFor={'poster-url-' + src.id}>URL ảnh bìa thật (HTTPS)</label>
@@ -1321,6 +1330,18 @@ export default function AdminApp() {
                           <button
                             type="button"
                             onClick={() => handleApprove(src)}
+                            aria-label={'Mở xác nhận phê duyệt ' + src.title}
+                            className="inline-flex min-h-[48px] touch-manipulation select-none items-center justify-center gap-1.5 rounded-none border border-emerald-400 bg-emerald-600/30 px-4 py-2 text-sm font-bold text-emerald-100 hover:bg-emerald-600/50 whitespace-nowrap active:scale-[0.98]"
+                          >
+                            <Check className="h-4 w-4" />
+                            <span>Phê duyệt</span>
+                          </button>
+                        )}
+
+                        {src.status !== 'rejected' && (
+                          <button
+                            type="button"
+                            onClick={() => handleReject(src)}
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-600/35 whitespace-nowrap"
                           >
                             <Check className="h-3.5 w-3.5" />
