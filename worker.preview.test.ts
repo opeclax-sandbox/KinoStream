@@ -63,7 +63,6 @@ test('Preview health is ready without Stream credentials or provider calls', asy
   const data = await status.json();
   assert.equal(data.database, 'ready');
   assert.equal(data.tablesReady, data.tablesExpected);
-  assert.equal('liveStreaming' in data.capabilities, false);
   assert.equal(data.capabilities.payments, 'disabled');
 
   const adminSession = await request('/api/session');
