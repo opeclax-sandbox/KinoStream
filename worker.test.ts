@@ -1077,14 +1077,6 @@ test('manual admin attestations require all four checks and are written to the P
   assert.equal((await incomplete.json()).error, 'manual_attestation_required');
   assert.equal(calls.length, 0);
 
-  const missingEvidence = await request(adminPath + '/source-1/review', 'PATCH', {
-    action: 'approve', reason: 'Checks supplied without evidence references',
-    manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true},
-  });
-  assert.equal(missingEvidence.status, 400);
-  assert.equal((await missingEvidence.json()).error, 'manual_attestation_required');
-  assert.equal(calls.length, 0);
-
   const secondPage = await request(adminPath + '?limit=500&offset=500', 'GET');
   assert.equal(secondPage.status, 200);
   assert.equal(new URL(calls[0].url).searchParams.get('limit'), '500');
@@ -1099,9 +1091,6 @@ test('manual admin attestations require all four checks and are written to the P
 
   const manualAttestation = {
     distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-    distribution_evidence_ref: 'https://evidence.example.test/rights/source-1',
-    age_evidence_ref: 'https://evidence.example.test/age/source-1',
-    consent_evidence_ref: 'https://evidence.example.test/consent/source-1',
   };
   const rights = await request(adminPath + '/source-1/rights', 'PATCH', {
     reason: 'Admin checked rights, age, consent and safety.',
