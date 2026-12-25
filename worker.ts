@@ -322,6 +322,8 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
         if(!id||!title)return [];
         const thumbnail=typeof item.thumbnail_url==="string"&&isSafePlaybackUrl(item.thumbnail_url)
           ?item.thumbnail_url.trim():null;
+        // HXX cards require a real HTTPS poster; never substitute a generated placeholder.
+        if(useHxx&&!thumbnail)return [];
         // The current player supports MP4 and HLS, not embedded iframe players.
         if(useHxx&&!["mp4","hls"].includes(String(item.stream_type||"").toLowerCase()))return [];
         return [{
