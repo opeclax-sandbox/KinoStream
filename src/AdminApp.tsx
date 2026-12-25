@@ -624,6 +624,25 @@ export default function AdminApp() {
     setApprovalFeedback((current) => ({...current, [record.id]: ''}));
     setApprovalBusyId(record.id);
     try {
+      const streamUrl = (record.streamUrl || '').trim();
+      const posterUrl = posterFor(record).trim();
+      if (!/^https:\/\//i.test(streamUrl) || /\/live-bvc\/|\/live\//i.test(streamUrl) ||
+          /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
+        throw new Error('Video chưa có nguồn VOD HTTPS hợp lệ. Hãy bổ sung nguồn phát trước khi duyệt.');
+      }
+      if (!/^https:\/\//i.test(posterUrl) || posterImageErrors[record.id]) {
+        throw new Error('Video chưa có ảnh bìa HTTPS tải được. Hãy lưu ảnh bìa thật trước khi duyệt.');
+      }
+      // Persist the exact media fields checked in this card before asking the API
+      // to verify rights. The backend refuses approval unless both are stored.
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+        method: 'PATCH',
+        body: JSON.stringify({
+          stream_url: streamUrl,
+          thumbnail_url: posterUrl,
+          reason: 'Admin saved verified VOD playback and poster URLs before manual approval.',
+        }),
+      });
       const manualAttestation = {
         ...attestation,
         reviewer_id: 'kinostream-admin',
