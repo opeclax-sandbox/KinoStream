@@ -207,3 +207,72 @@ test('Creator and Live endpoints stay disabled while existing D1 records are ret
   assert.equal(db.prepare('SELECT count(*) AS count FROM live_rooms').get()?.count, 1);
   assert.equal(db.prepare('SELECT title FROM live_rooms WHERE id=?').get('retained-room')?.title, 'Existing room');
 });
+
+test('Telegram history import is idempotent and keeps all records private and pending', async (t) => {
+  const {db, mutate, request} = preview(t);
+  const login = await mutate('/api/session/login', {password: 'fixture-admin-password'});
+  assert.equal(login.status, 200);
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  assert.match(cookie, /^__Host-kinostream_admin=/);
+
+  const post = {
+    id: 12345,
+    url: 'https://t.me/hcclip/12345',
+    date: '2026-12-25T14:44:58+00:00',
+    caption: 'Sample film (2024)\nCast metadata',
+  };
+  const photo = {
+    id: 12346,
+    url: 'https://t.me/hcclip/12346',
+    date: '2026-12-25T14:44:58+00:00',
+    caption: 'Cover candidate',
+  };
+  const imported = await mutate('/api/telegram/history/import', {
+    channel: 'hcclip', items: [post], photos: [photo],
+  }, {cookie});
+  assert.equal(imported.status, 200);
+  const result = await imported.json();
+  assert.equal(result.processedVideos, 1);
+  assert.equal(result.processedPhotos, 1);
+  assert.equal(result.publication, 'blocked_pending_review_and_rights');
+  assert.equal(result.playback, 'not_created');
+
+  const row = db.prepare('SELECT title, release_year, telegram_post_url, rights_status, moderation_status, ingest_status, playback_url, thumbnail_url FROM telegram_media_items').get();
+  assert.equal(row?.title, 'Sample film (2024)');
+  assert.equal(row?.release_year, 2024);
+  assert.equal(row?.telegram_post_url, post.url);
+  assert.equal(row?.rights_status, 'pending');
+  assert.equal(row?.moderation_status, 'pending');
+  assert.equal(row?.ingest_status, 'discovered');
+  assert.equal(row?.playback_url, null);
+  assert.equal(row?.thumbnail_url, null);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM telegram_history_assets').get()?.count, 1);
+
+  const repeated = await mutate('/api/telegram/history/import', {
+    channel: '@hcclip', items: [post], photos: [photo],
+  }, {cookie});
+  assert.equal(repeated.status, 200);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM telegram_media_items').get()?.count, 1);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM telegram_history_assets').get()?.count, 1);
+
+  const privateList = await request('/api/telegram/media', {headers: {cookie}});
+  assert.equal(privateList.status, 200);
+  assert.equal((await privateList.json()).items.length, 1);
+  const publicList = await request('/api/public/telegram/media');
+  assert.equal(publicList.status, 200);
+  assert.deepEqual((await publicList.json()).items, []);
+});
+
+test('Telegram history import rejects mismatched or non-Telegram post URLs', async (t) => {
+  const {mutate} = preview(t);
+  const login = await mutate('/api/session/login', {password: 'fixture-admin-password'});
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  const response = await mutate('/api/telegram/history/import', {
+    channel: 'hcclip',
+    items: [{id: 77, url: 'https://example.invalid/77', date: '2026-12-25T00:00:00Z', caption: 'Not trusted'}],
+  }, {cookie});
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.processedVideos, 0);
+  assert.equal(result.rejected, 1);
+});

@@ -10,6 +10,11 @@ export interface AdminSourceRecord {
   category: Exclude<MediaCategory, 'all'>;
   categoryLabel: string;
   streamUrl: string;
+  thumbnailUrl?: string;
+  posterCandidates?: string[];
+  storedThumbnailUrl?: string;
+  publicationBlockers?: string[];
+  isLive?: boolean;
   resolution: StreamQuality;
   durationSec: number;
   origin: string;
@@ -193,6 +198,179 @@ function normalizeCategory(raw: unknown): Exclude<MediaCategory, 'all'> {
   return 'cinema';
 }
 
+function parseMetadataObject(value: unknown): Record<string, unknown> {
+  if (typeof value === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown> : {};
+    } catch {
+      return {};
+    }
+  }
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+}
+
+export function normalizeAdminMetadata(metadata: unknown, metadataJson?: unknown): Record<string, unknown> {
+  return {...parseMetadataObject(metadataJson), ...parseMetadataObject(metadata)};
+}
+
+function collectMetadataValues(root: Record<string, unknown>): Record<string, unknown>[] {
+  const found: Record<string, unknown>[] = [];
+  const seen = new Set<object>();
+  const visit = (value: unknown, depth: number) => {
+    if (depth > 4 || value === null || value === undefined) return;
+    if (typeof value === 'string') {
+      const parsed = parseMetadataObject(value);
+      if (Object.keys(parsed).length) visit(parsed, depth + 1);
+      return;
+    }
+    if (typeof value !== 'object' || Array.isArray(value) || seen.has(value)) return;
+    seen.add(value);
+    const record = value as Record<string, unknown>;
+    found.push(record);
+    for (const key of ['metadata', 'asset', 'assets', 'media', 'video', 'image', 'images', 'artwork', 'poster', 'thumbnail', 'cover', 'preview', 'source', 'details']) {
+      const nested = record[key];
+      if (Array.isArray(nested)) nested.forEach((entry) => visit(entry, depth + 1));
+      else visit(nested, depth + 1);
+    }
+  };
+  visit(root, 0);
+  return found;
+}
+
+export function resolveAdminPosterCandidates(
+  source: Record<string, unknown>,
+  metadata: Record<string, unknown> = {},
+): string[] {
+  const metadataRecords = collectMetadataValues(metadata);
+  const records = [source, ...metadataRecords.slice(1).reverse(), ...metadataRecords.slice(0, 1)];
+  const keys = [
+    'thumbnail_url', 'thumbnailUrl', 'poster_url', 'posterUrl', 'cover_url', 'coverUrl',
+    'image_url', 'imageUrl', 'poster', 'cover', 'thumbnail', 'image', 'artwork_url',
+    'artworkUrl', 'preview_image_url', 'previewImageUrl', 'still_url', 'stillUrl',
+  ];
+  const urls: string[] = [];
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && /^https:\/\//i.test(value.trim()) && !urls.includes(value.trim())) {
+      urls.push(value.trim());
+    }
+  };
+  for (const record of records) {
+    const role = String(record.type ?? record.role ?? record.kind ?? '').toLowerCase();
+    if (/(poster|cover|thumbnail|image|artwork|still)/.test(role)) {
+      add(record.url ?? record.src ?? record.secure_url ?? record.href);
+    }
+    for (const key of keys) {
+      const value = record[key];
+      add(value);
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const nested = value as Record<string, unknown>;
+        add(nested.url ?? nested.src ?? nested.secure_url ?? nested.href);
+      }
+    }
+  }
+  const rawUid = metadata.stream_uid ?? metadata.streamUid ?? metadata.cloudflare_stream_uid ?? metadata.uid ??
+    source.stream_uid ?? source.streamUid;
+  const uid = typeof rawUid === 'string' ? rawUid.trim() : '';
+  if (/^[a-zA-Z0-9_-]{8,128}$/.test(uid)) {
+    add('https://videodelivery.net/' + encodeURIComponent(uid) + '/thumbnails/thumbnail.jpg?time=1s');
+  }
+  return urls;
+}
+
+export function resolveAdminPosterUrl(
+  source: Record<string, unknown>,
+  metadata: Record<string, unknown> = {},
+): string {
+  const metadataRecords = collectMetadataValues(metadata);
+  const records = [source, ...metadataRecords.slice(1).reverse(), metadataRecords[0]].filter(Boolean) as Record<string, unknown>[];
+  const posterKeys = [
+    'thumbnail_url', 'thumbnailUrl', 'poster_url', 'posterUrl', 'cover_url', 'coverUrl',
+    'image_url', 'imageUrl', 'poster', 'cover', 'thumbnail', 'image', 'artwork_url',
+    'artworkUrl', 'preview_image_url', 'previewImageUrl', 'still_url', 'stillUrl',
+  ];
+  for (const record of records) {
+    const role = String(record.type ?? record.role ?? record.kind ?? '').toLowerCase();
+    const directImage = record.url ?? record.src ?? record.secure_url ?? record.href;
+    if (/(poster|cover|thumbnail|image|artwork|still)/.test(role) &&
+      typeof directImage === 'string' && /^https:\/\//i.test(directImage.trim())) return directImage.trim();
+    for (const key of posterKeys) {
+      const value = record[key];
+      if (typeof value === 'string' && /^https:\/\//i.test(value.trim())) return value.trim();
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const nested = value as Record<string, unknown>;
+        for (const nestedKey of ['url', 'src', 'secure_url', 'href']) {
+          const candidate = nested[nestedKey];
+          if (typeof candidate === 'string' && /^https:\/\//i.test(candidate.trim())) return candidate.trim();
+        }
+      }
+    }
+  }
+
+  const rawUid = metadata.stream_uid ?? metadata.streamUid ?? metadata.cloudflare_stream_uid ?? metadata.uid ??
+    source.stream_uid ?? source.streamUid;
+  let uid = typeof rawUid === 'string' ? rawUid.trim() : '';
+  const rawStreamUrl = [source.stream_url, source.manifest_url, source.source_url, source.url]
+    .find((value): value is string => typeof value === 'string' && /^https:\/\//i.test(value.trim())) || '';
+  if (!uid && rawStreamUrl) {
+    try {
+      const parsed = new URL(rawStreamUrl);
+      const trustedHost = parsed.hostname === 'videodelivery.net' ||
+        parsed.hostname === 'cloudflarestream.com' ||
+        /^customer-[a-z0-9-]+\.cloudflarestream\.com$/i.test(parsed.hostname);
+      const firstPathSegment = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      if (trustedHost) uid = firstPathSegment;
+    } catch {
+      // An invalid stream URL cannot be used to infer a Cloudflare Stream poster.
+    }
+  }
+  if (!/^[a-zA-Z0-9_-]{8,128}$/.test(uid)) return '';
+  return 'https://videodelivery.net/' + encodeURIComponent(uid) + '/thumbnails/thumbnail.jpg?time=1s';
+}
+
+
+export function resolveAdminPlaybackUrl(
+  source: Record<string, unknown>,
+  metadata: Record<string, unknown> = {},
+): string {
+  const candidates: unknown[] = [
+    source.stream_url, source.playback_url, source.manifest_url, source.source_url, source.url,
+    metadata.stream_url, metadata.playback_url, metadata.manifest_url, metadata.source_manifest_url,
+    metadata.source_url, metadata.url,
+  ];
+  for (const collection of [source.sources, metadata.sources]) {
+    if (!Array.isArray(collection)) continue;
+    for (const entry of collection) {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const candidate = entry as Record<string, unknown>;
+        candidates.push(candidate.url, candidate.playback_url, candidate.manifest_url);
+      }
+    }
+  }
+  const direct = candidates.find((value): value is string => {
+    if (typeof value !== 'string' || !/^https:\/\//i.test(value.trim())) return false;
+    try {
+      const parsed = new URL(value.trim());
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+    } catch {
+      return false;
+    }
+  });
+  if (direct) return direct.trim();
+
+  const provider = String(source.provider ?? metadata.provider ?? metadata.origin ?? '').toLowerCase();
+  const cloudflareStream = provider.includes('cloudflare_stream') || provider === 'cloudflare' ||
+    metadata.cloudflare_stream === true || metadata.cloudflareStream === true;
+  if (!cloudflareStream) return '';
+  const rawUid = metadata.stream_uid ?? metadata.streamUid ?? metadata.cloudflare_stream_uid ?? metadata.uid ??
+    source.stream_uid ?? source.streamUid;
+  const uid = typeof rawUid === 'string' ? rawUid.trim() : '';
+  if (!/^[a-zA-Z0-9_-]{8,128}$/.test(uid)) return '';
+  return 'https://videodelivery.net/' + encodeURIComponent(uid) + '/manifest/video.m3u8';
+}
+
 export function inferStreamTag(streamUrl: string): string {
   const lower = streamUrl.toLowerCase();
   if (lower.includes('.m3u8')) return 'HLS Adaptive';
@@ -290,6 +468,39 @@ export function parseAdminCandidateImport(
   blockedCount: number;
   invalidCount: number;
 } {
+  const lowerName = fileName.toLowerCase();
+  if (/\.(csv|xlsx?|xlsm)$/i.test(lowerName)) {
+    throw new Error('Tệp CSV/Excel không phải danh mục VOD đã chuẩn hóa. Không tự chuyển URL trong bảng thành nguồn phát; hãy rà soát quyền phân phối, độ tuổi, sự đồng ý và URL media trực tiếp trước khi tạo tệp JSON/M3U.');
+  }
+  if (lowerName.endsWith('.txt') && !rawText.trim().startsWith('#EXTM3U')) {
+    throw new Error('Tệp TXT dạng danh sách liên kết không được nhập trực tiếp. Liên kết trang trung gian, chuyển hướng hoặc trang tải ứng dụng không phải URL phát video.');
+  }
+  if (lowerName.endsWith('.m3u') || lowerName.endsWith('.m3u8') || rawText.trim().startsWith('#EXTM3U')) {
+    const channels = parseM3uPlaylist(rawText);
+    const records: AdminSourceRecord[] = [];
+    let blockedCount = 0;
+    for (const ch of channels) {
+      if (BLOCKED_TERMS_PATTERN.test(`${ch.name} ${ch.group} ${ch.streamUrl}`)) {
+        blockedCount += 1;
+        continue;
+      }
+      records.push({
+        id: `admin-m3u-${ch.id}`,
+        title: ch.name,
+        subtitle: `${ch.groupLabel} · ${ch.protocol}`,
+        description: `Nguồn nhập từ danh sách M3U (${fileName}) chờ phê duyệt.`,
+        category: 'sports',
+        categoryLabel: ch.groupLabel,
+        streamUrl: ch.streamUrl,
+        resolution: '1080p',
+        durationSec: 600,
+        origin: fileName,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      });
+    }
+    return {records, blockedCount, invalidCount: 0};
+  }
 
   let parsed: unknown;
   try {

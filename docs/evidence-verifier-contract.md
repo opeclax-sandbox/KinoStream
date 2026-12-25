@@ -1,64 +1,30 @@
-# Server-side evidence verifier contract
+# Manual Admin moderation and attestation
 
-KinoStream does not treat evidence reference strings or browser-submitted booleans as proof. Approval requests are fail-closed unless the Worker can call an independently operated evidence-verification service.
+The Preview deployment no longer requires an external evidence-verifier service. The former `EVIDENCE_VERIFIER_URL` and `EVIDENCE_VERIFIER_TOKEN` contract is deprecated for this workflow.
 
-## Worker configuration
+## Approval process
 
-Configure these secrets/variables in the intended non-production Worker environment:
+An authenticated Admin must review each video individually and explicitly attest all four checks:
 
-- `EVIDENCE_VERIFIER_URL`: HTTPS endpoint that implements the contract below.
-- `EVIDENCE_VERIFIER_TOKEN`: bearer token used only by the Worker.
+- Distribution rights have been reviewed and are considered valid for publication.
+- Every person appearing in the video has been confirmed to be an adult.
+- Applicable informed consent has been reviewed.
+- The video has been reviewed for content-safety concerns.
 
-Do not put the token in browser code, repository files, build-time variables, or logs. This PR does not configure Cloudflare secrets and does not deploy an environment.
+These are human administrative attestations, not independent verification. The Worker records the authenticated KinoStream Admin identity, timestamp, per-video checks, decision reason, upstream response status, and completion state in the isolated Preview D1 table `admin_review_audit`.
 
-## Request
+## Bulk review
 
-The Worker sends a server-to-server POST with `Authorization: Bearer <token>` and JSON:
+Bulk approval is available only for records where all four checks were individually selected for that specific video. Incomplete selections remain pending. The Worker rejects approval requests missing any required attestation. Every rights update and review decision creates an audit entry.
 
-```json
-{
-  "source_id": "catalog-source-id",
-  "evidence": {
-    "distribution_evidence_ref": "vault-reference",
-    "age_evidence_ref": "vault-reference",
-    "consent_evidence_ref": "vault-reference"
-  }
-}
-```
+## Public catalog gate
 
-The verifier must resolve each reference against its authoritative evidence store, check that the evidence belongs to this source/rights-holder, is authentic, current, and applicable, and independently verify distribution rights, adult age, and informed consent. Merely checking that strings are non-empty is not sufficient. Return no evidence contents or personal data to the Worker.
+A manually attested video is eligible for the public VOD catalog only after the upstream API has persisted the approval and rights/publication status, and the Worker can read back the manual attestation, audit ID, reviewer, timestamp, all four checks, and safety status. A missing or malformed attestation remains unavailable for public listing and playback.
 
-## Successful response
+## Safety limitations
 
-Return HTTP 200 only when all three checks have passed:
+Manual review is not an automated classifier and does not establish that the underlying source material is lawful or authentic. Explicit child-safety risk signals remain blocked at import. Any suspected child sexual exploitation or other severe safety concern must remain unavailable and be escalated through the appropriate lawful process. Do not treat a checkbox as a substitute for inspecting the actual video and its supporting records.
 
-```json
-{
-  "verified": true,
-  "attestation_id": "opaque-unique-attestation-id",
-  "expires_at": "2030-12-31T23:59:59.000Z",
-  "checks": {
-    "distribution_rights": "verified",
-    "age": "verified",
-    "consent": "verified"
-  }
-}
-```
+## Deployment
 
-The Worker validates every field and expiry, then sends the normalized attestation to the upstream admin API. The catalog parser also requires `verification_method=server_evidence_verifier` and a non-empty attestation ID. Any missing, failed, malformed, expired, or unavailable verifier response leaves the source pending.
-
-## Failure behavior
-
-- Missing URL/token: HTTP 503, `evidence_verifier_not_configured`.
-- Verifier rejects evidence: HTTP 422.
-- Verifier unavailable or malformed response: fail closed (HTTP 503/502).
-- Browser-provided `*_verified` flags and `valid_until` are never authoritative.
-- Approval and rights updates each require a positive server attestation.
-
-## Child-safety handling
-
-The catalog parser blocks explicit metadata signals for child sexual exploitation and combined minor/sexual-content indicators from public catalog output. This is a conservative metadata gate, not a classifier for video pixels/audio and not a complete incident-response system. It does not download, copy, or expose suspected material. A dedicated trusted moderation provider and an urgent human escalation queue must be integrated before claiming complete child-safety detection or escalation. Keep suspected items unavailable and preserve only the minimum lawful audit metadata.
-
-## Operational validation
-
-Before enabling the verifier in Preview, test positive, negative, expired, malformed, timeout, and replayed-attestation cases. Verify the upstream admin API persists the attestation and rejects direct unauthenticated writes. Never configure this service in Production as part of this PR.
+The Preview workflow applies the audit migration to the dedicated Preview D1 database and deploys only the `kinostream-preview` Worker. The Production workflow and Production secrets are not changed by this Preview implementation.

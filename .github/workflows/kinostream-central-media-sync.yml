@@ -1,0 +1,250 @@
+name: KinoStream Central Media Sync
+
+on:
+  push:
+    branches:
+      - integration/kinostream-media-central
+    paths-ignore:
+      - "central/**"
+  workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kinostream-central-media-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Export video sources and verified poster references
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout central data branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: integration/kinostream-media-central
+          fetch-depth: 0
+
+      - name: Validate required secrets
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+          API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+        run: |
+          set -euo pipefail
+          [[ -n "$CF_API_TOKEN" ]] || { echo "Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          [[ -n "$ADMIN_TOKEN" ]] || { echo "Missing KINOSTREAM_ADMIN_TOKEN"; exit 1; }
+          [[ "$API_BASE" == https://* ]] || { echo "KINOSTREAM_AI_BOT_API_BASE must be HTTPS"; exit 1; }
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Install Wrangler
+        run: npm install --global wrangler@4
+
+      - name: Export upstream video-source catalogue
+        env:
+          API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
+          ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p central/catalog central/media
+          rm -f /tmp/kinostream-source-*.json
+          offset=0
+          page=0
+          while (( page < 100 )); do
+            file="/tmp/kinostream-source-$page.json"
+            status="$(curl --silent --show-error --output "$file" --write-out '%{http_code}' \
+              --header "Authorization: Bearer $ADMIN_TOKEN" \
+              "${API_BASE%/}/api/admin/video-sources?limit=500&offset=$offset")"
+            [[ "$status" == "200" ]] || { echo "Source API returned HTTP $status"; cat "$file"; exit 1; }
+            count="$(jq '.items | length' "$file")"
+            echo "Fetched source page $page: $count rows"
+            (( count > 0 )) || break
+            (( count < 500 )) && break
+            offset=$((offset + count))
+            page=$((page + 1))
+          done
+          jq -s '
+            [.[].items[]?] as $all
+            | ($all | map(.id) | map(select(type == "string" and length > 0))) as $ids
+            | {
+                page_count: length,
+                raw_rows: ($all | length),
+                reported_total: ([.[] | .total? | numbers] | max // null),
+                rows_without_string_id: ([$all[] | select((.id | type) != "string" or (.id | length) == 0)] | length),
+                unique_id_count: ($ids | unique | length),
+                duplicate_id_rows: (($ids | length) - ($ids | unique | length)),
+                duplicate_ids: ($ids | group_by(.) | map(select(length > 1) | .[0]))
+              }
+          ' /tmp/kinostream-source-*.json > central/catalog/video-source-sync-diagnostics.json
+          jq -s '
+            [.[].items[]?]
+            | unique_by(.id)
+            | map({
+                id, title, description, category, provider,
+                status, moderation_status, rights_status,
+                playback_type, playback_available,
+                stream_url, source_url, manifest_url, playback_url,
+                thumbnail_url, poster_url, cover_url, image_url,
+                created_at, updated_at
+              })
+          ' /tmp/kinostream-source-*.json > central/catalog/video-sources.json
+          jq -e 'type == "array"' central/catalog/video-sources.json >/dev/null
+          echo "Upstream source sync diagnostics:"
+          cat central/catalog/video-source-sync-diagnostics.json
+          echo "Unique upstream video-source rows: $(jq 'length' central/catalog/video-sources.json)"
+
+      - name: Export Preview Telegram source metadata from D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
+        run: |
+          set -euo pipefail
+          export_table() {
+            local table="$1"
+            local query="$2"
+            local raw="/tmp/$table-wrangler.json"
+            npx --yes wrangler@4 d1 execute kinostream-preview-db --remote --json --command "$query" > "$raw"
+            jq '[.. | objects | select(has("results")) | .results[]] | unique_by(.id)' "$raw" > "central/catalog/$table.json"
+            echo "$table rows: $(jq 'length' "central/catalog/$table.json")"
+          }
+
+          export_table telegram_sources \
+            "SELECT id,label,source_type,telegram_peer_ref,ingest_mode,enabled,status,last_seen_at,last_error_code,created_at,updated_at FROM telegram_sources ORDER BY id"
+          export_table telegram_media_items \
+            "SELECT id,source_id,telegram_message_ref,telegram_post_url,title,description,caption_text,message_date,release_year,mime_type,duration_seconds,file_size_bytes,thumbnail_url,playback_url,playback_type,rights_status,moderation_status,ingest_status,published_at,created_at,updated_at FROM telegram_media_items ORDER BY id"
+          export_table telegram_history_assets \
+            "SELECT id,source_id,telegram_message_ref,telegram_post_url,asset_type,caption_text,message_date,thumbnail_url,created_at FROM telegram_history_assets ORDER BY id"
+
+      - name: Build index of real poster and image URLs
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const rows = JSON.parse(fs.readFileSync('central/catalog/video-sources.json', 'utf8'));
+          const candidates = new Map();
+          for (const row of rows) {
+            for (const [kind, value] of Object.entries({
+              poster: row.poster_url,
+              thumbnail: row.thumbnail_url,
+              cover: row.cover_url,
+              image: row.image_url
+            })) {
+              if (typeof value === 'string' && /^https:\/\//i.test(value)) {
+                candidates.set(row.id + ':' + kind, { video_id: row.id, kind, url: value });
+              }
+            }
+          }
+          const list = [...candidates.values()];
+          const output = new Array(list.length);
+          let cursor = 0;
+          async function worker() {
+            while (true) {
+              const index = cursor++;
+              if (index >= list.length) return;
+              const row = list[index];
+              try {
+                const response = await fetch(row.url, {
+                  method: 'GET',
+                  headers: { Range: 'bytes=0-0' },
+                  redirect: 'follow',
+                  signal: AbortSignal.timeout(15000)
+                });
+                const type = response.headers.get('content-type') || '';
+                const valid = response.ok && type.toLowerCase().startsWith('image/');
+                output[index] = {
+                  ...row,
+                  verification: valid ? 'reachable_real_image' : 'not_verified_as_image',
+                  http_status: response.status,
+                  content_type: type
+                };
+                await response.body?.cancel();
+              } catch (error) {
+                output[index] = {
+                  ...row,
+                  verification: 'unreachable_or_timeout',
+                  error: String(error).slice(0, 180)
+                };
+              }
+            }
+          }
+          await Promise.all(Array.from({ length: Math.min(8, list.length) }, () => worker()));
+          fs.writeFileSync('central/media/poster-index.json', JSON.stringify(output, null, 2) + '\n');
+          const verified = output.filter(x => x.verification === 'reachable_real_image');
+          fs.writeFileSync('central/media/verified-posters.json', JSON.stringify(verified, null, 2) + '\n');
+          const failedKeys = new Set(output.filter(x => x.verification !== 'reachable_real_image').map(x => x.video_id + ':' + x.kind));
+          const displayRows = rows.map(row => {
+            const clean = {...row};
+            for (const field of ['poster_url','thumbnail_url','cover_url','image_url']) {
+              const kind = field.replace('_url','');
+              if (failedKeys.has(row.id + ':' + kind)) clean[field] = null;
+            }
+            return clean;
+          });
+          fs.writeFileSync('central/catalog/video-sources-display.json', JSON.stringify(displayRows, null, 2) + '\n');
+          const valid = verified.length;
+          console.log('HTTPS poster/image references:', list.length);
+          console.log('Reachable real image URLs:', valid, '/', list.length);
+          console.log('Failed poster references excluded from display export:', output.length - valid);
+          NODE
+
+      - name: Write central inventory summary
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const read = p => JSON.parse(fs.readFileSync(p, 'utf8'));
+          const sources = read('central/catalog/video-sources.json');
+          const telegram = read('central/catalog/telegram_media_items.json');
+          const assets = read('central/catalog/telegram_history_assets.json');
+          const posters = read('central/media/poster-index.json');
+          const diagnostics = read('central/catalog/video-source-sync-diagnostics.json');
+          const count = (rows, fn) => rows.filter(fn).length;
+          const failedPosters = posters.filter(x => x.verification !== 'reachable_real_image');
+          fs.writeFileSync('central/media/poster-audit.json', JSON.stringify({
+            generated_at: new Date().toISOString(),
+            checked_references: posters.length,
+            verified_real_image_urls: count(posters, x => x.verification === 'reachable_real_image'),
+            failed_references: failedPosters
+          }, null, 2) + '\\n');
+          const summary = {
+            generated_at: new Date().toISOString(),
+            upstream_video_source_rows: sources.length,
+            upstream_api_reported_total: diagnostics.reported_total,
+            upstream_api_raw_rows: diagnostics.raw_rows,
+            upstream_duplicate_id_rows: diagnostics.duplicate_id_rows,
+            upstream_rows_without_string_id: diagnostics.rows_without_string_id,
+            upstream_rows_with_https_video_source: count(sources, x => [x.stream_url,x.source_url,x.manifest_url,x.playback_url].some(v => typeof v === 'string' && v.startsWith('https://'))),
+            upstream_rows_with_https_poster_reference: count(sources, x => [x.poster_url,x.thumbnail_url,x.cover_url,x.image_url].some(v => typeof v === 'string' && v.startsWith('https://'))),
+            display_rows_with_verified_poster: count(read('central/catalog/video-sources-display.json'), x => [x.poster_url,x.thumbnail_url,x.cover_url,x.image_url].some(v => typeof v === 'string' && v.startsWith('https://'))),
+            failed_poster_references_excluded_from_display: failedPosters.length,
+            telegram_video_rows: telegram.length,
+            telegram_video_rows_pending_review: count(telegram, x => x.moderation_status === 'pending' || x.rights_status === 'pending'),
+            telegram_rows_with_playback_url: count(telegram, x => typeof x.playback_url === 'string' && x.playback_url.startsWith('https://')),
+            telegram_photo_post_references: assets.length,
+            verified_real_image_urls: count(posters, x => x.verification === 'reachable_real_image'),
+            note: 'This branch stores source metadata and verified poster URL references. Original video/image binaries remain at their source storage; Telegram post references are not downloaded image files. Nothing is auto-approved or published.'
+          };
+          fs.writeFileSync('central/INVENTORY.json', JSON.stringify(summary, null, 2) + '\n');
+          fs.writeFileSync('central/README.md', '# KinoStream central media inventory\n\nThis branch is the central source-of-truth snapshot for media metadata. Run the KinoStream Central Media Sync workflow manually or wait for its daily schedule.\n\n- catalog/video-sources.json: sanitized source-catalog rows from the upstream admin API.\n- catalog/telegram_media_items.json: Telegram video metadata from Preview D1.\n- catalog/telegram_history_assets.json: Telegram photo-post references; these are not downloaded image files.\n- media/poster-index.json: HTTPS poster/image URLs with HTTP and MIME verification results.\n- INVENTORY.json: counts and verification summary.\n\nThe workflow never changes main, Production, the public catalog, moderation status, or publication status. Telegram rows remain pending unless a separate authorized review workflow changes them. Video and image binaries stay in their original storage; this branch tracks source records and verified real-image references, not large binary media files.\n');
+          console.log(JSON.stringify(summary, null, 2));
+          NODE
+
+      - name: Commit central snapshot
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add central/
+          if git diff --cached --quiet; then
+            echo "Central media inventory is already up to date."
+            exit 0
+          fi
+          git commit -m "chore(media): sync central video and poster inventory"
+          git push origin HEAD:integration/kinostream-media-central
