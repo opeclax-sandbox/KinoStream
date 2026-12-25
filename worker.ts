@@ -243,12 +243,27 @@ function normalizeWorkerPlaybackSources(value:unknown):Array<Record<string,strin
 }
 function isApprovedPublicVod(item:Record<string,unknown>):boolean{
   if(String(item.status||item.moderation_status||"").toLowerCase()!=="approved")return false;
-  const text=[item.title,item.description,item.category].filter((value)=>typeof value==="string").join(" ");
-  if(/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(text))return false;
-  const streamType=String(item.stream_type||"").trim().toLowerCase();
-  if(["live","livestream","live_stream","stream_live","telegram_live","streaming","on_air"].includes(streamType))return false;
-  const streamUrl=String(item.stream_url||item.source_url||item.manifest_url||"");
-  if(/\/live-bvc\/|\/live\//i.test(streamUrl))return false;
+  let metadata:Record<string,unknown>={};
+  if(typeof item.metadata_json==="string"&&item.metadata_json.trim()){
+    try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;else return false;}catch{return false;}
+  }
+  if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata={...metadata,...item.metadata as Record<string,unknown>};
+  const sources=[item,metadata];
+  const truthy=(value:unknown)=>value===true||value===1||value==="1"||value==="true";
+  const liveFlags=["isLive","is_live","live","is_live_stream","isLiveStream","live_enabled"];
+  if(sources.some((source)=>liveFlags.some((key)=>truthy(source[key]))))return false;
+  const liveMarkers=new Set(["live","livestream","live_stream","stream_live","telegram_live","streaming","on_air","đang_live"]);
+  const liveFields=["type","kind","media_type","content_type","stream_type","playback_type","status","category","room_type","live_status"];
+  if(sources.some((source)=>liveFields.some((key)=>{
+    const value=source[key];
+    if(typeof value!=="string")return false;
+    const normalized=value.trim().toLowerCase().replace(/[\\s-]+/g,"_");
+    return liveMarkers.has(normalized)||normalized.includes("telegram_live");
+  })))return false;
+  const identityText=[item.title,item.description,metadata.title,metadata.description].filter((value)=>typeof value==="string").join(" ");
+  if(/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(identityText))return false;
+  const sourceUrls=[item.stream_url,item.source_url,item.manifest_url,metadata.stream_url,metadata.source_url,metadata.manifest_url];
+  if(sourceUrls.some((value)=>typeof value==="string"&&/\\/live-bvc\\/|\\/live\\//i.test(value)))return false;
   return true;
 }
 
