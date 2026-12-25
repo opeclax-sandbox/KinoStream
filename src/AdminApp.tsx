@@ -1318,7 +1318,7 @@ export default function AdminApp() {
 
                         {(src.publicationBlockers?.length ?? 0) > 0 && (
                           <div className="border border-amber-500/30 bg-amber-500/[0.05] p-2.5" aria-label="Điều kiện còn thiếu để công khai">
-                            <p className="mb-1.5 text-[11px] font-semibold text-amber-200">Chưa đủ điều kiện công khai · {src.publicationBlockers?.length} mục</p>
+                            <p className="mb-1.5 text-[11px] font-semibold text-amber-200">Cần hoàn tất kiểm duyệt · {src.publicationBlockers?.length} mục</p>
                             <ul className="space-y-1 text-[11px] leading-4 text-zinc-300">
                               {src.publicationBlockers?.map((reason) => <li key={reason} className="flex gap-2"><span className="text-amber-400">•</span><span>{reason}</span></li>)}
                             </ul>
