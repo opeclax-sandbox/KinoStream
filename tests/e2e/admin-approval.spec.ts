@@ -70,7 +70,10 @@ test('admin approval uses the inline manual panel and persists rights before rev
 
   await expect(reviewPanel).toHaveCount(0);
   await expect(page.getByText('Đã duyệt', {exact: true}).first()).toBeVisible();
-  expect(writes).toEqual([
+  // The initial catalog load may asynchronously persist a resolved poster or
+  // playback URL. Assert the approval contract independently: rights must be
+  // recorded before the final review action.
+  expect(writes.filter((entry) => entry.endsWith('/rights') || entry.endsWith('/review'))).toEqual([
     'PATCH /api/admin/video-sources/approval-ui-vod-1/rights',
     'PATCH /api/admin/video-sources/approval-ui-vod-1/review',
   ]);
@@ -112,9 +115,8 @@ test('manual approval keeps a metadata-incomplete record pending and shows the b
   await expect(confirm).toBeEnabled();
   await confirm.tap();
   await expect(reviewPanel).toBeVisible();
-  await expect(reviewPanel.getByRole('alert')).toContainText('Thiếu nguồn VOD hoặc ảnh bìa hợp lệ.');
-  expect(writes).toEqual([
-    'PATCH /api/admin/video-sources/approval-ui-missing-stream/rights',
-    'PATCH /api/admin/video-sources/approval-ui-missing-stream/review',
-  ]);
+  await expect(reviewPanel.getByRole('alert')).toContainText('Video chưa có nguồn VOD HTTPS hợp lệ.');
+  // A record without a VOD URL must be rejected by the client guard before
+  // any rights or approval mutation reaches the backend.
+  expect(writes.filter((entry) => entry.endsWith('/rights') || entry.endsWith('/review'))).toEqual([]);
 });
