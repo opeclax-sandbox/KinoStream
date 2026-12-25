@@ -36,15 +36,17 @@ export default function TelegramSourceApp(){
    const loaded=await Promise.all([loadFiles('hcclip-videos',11),loadFiles('hcclip-photos',6)]);
    const videos=loaded[0],photos=loaded[1];
    let videoDone=0,photoDone=0;
-   for(let i=0;i<videos.length;i+=50){
-    const result=await api('/api/telegram/history/import',{method:'POST',body:JSON.stringify({channel:'hcclip',items:videos.slice(i,i+50)})});
+   for(let i=0;i<videos.length;i+=100){
+    const result=await api('/api/telegram/history/import',{method:'POST',body:JSON.stringify({channel:'hcclip',items:videos.slice(i,i+100)})});
     videoDone+=Number(result.processedVideos||0);
     setImportProgress('Đã nhập '+videoDone+'/'+videos.length+' video');
+    if(i+100<videos.length)await new Promise(resolve=>setTimeout(resolve,750));
    }
-   for(let i=0;i<photos.length;i+=50){
-    const result=await api('/api/telegram/history/import',{method:'POST',body:JSON.stringify({channel:'hcclip',photos:photos.slice(i,i+50)})});
+   for(let i=0;i<photos.length;i+=100){
+    const result=await api('/api/telegram/history/import',{method:'POST',body:JSON.stringify({channel:'hcclip',photos:photos.slice(i,i+100)})});
     photoDone+=Number(result.processedPhotos||0);
     setImportProgress('Đã nhập '+videoDone+'/'+videos.length+' video · '+photoDone+'/'+photos.length+' ảnh');
+    if(i+100<photos.length)await new Promise(resolve=>setTimeout(resolve,750));
    }
    await reload();
    setNotice('Đã nhập '+videoDone+' video và '+photoDone+' liên kết ảnh. Tất cả vẫn ở trạng thái chờ xác minh; không tạo URL phát và không xuất bản.');
