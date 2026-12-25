@@ -1393,16 +1393,11 @@ export default function AdminApp() {
                             </label>
                           ))}
                           <button type="button"
-                            onPointerUp={(event) => {
-                              if (event.pointerType === 'touch' || event.pointerType === 'pen') {
-                                event.preventDefault();
-                                void handleConfirmApproval(src);
-                              }
-                            }}
+                            data-testid="confirm-video-approval"
+                            aria-label={'Phê duyệt video ' + src.title}
                             onClick={() => void handleConfirmApproval(src)}
                             disabled={approvalBusyId === src.id}
-                            style={{position: 'relative', zIndex: 9999, display: 'flex', width: '100%', minHeight: 64, touchAction: 'manipulation', pointerEvents: 'auto', WebkitTapHighlightColor: 'rgba(16,185,129,0.25)', WebkitTouchCallout: 'none'}}
-                            className="relative z-[9999] min-h-[64px] w-full touch-manipulation select-none border-2 border-emerald-300 bg-emerald-500 px-3 text-base font-bold text-black disabled:cursor-wait disabled:opacity-60">
+                            className="relative z-10 flex min-h-[64px] w-full touch-manipulation select-none items-center justify-center border-2 border-emerald-300 bg-emerald-500 px-3 text-base font-bold text-black active:bg-emerald-400 disabled:cursor-wait disabled:opacity-60">
                             {approvalBusyId === src.id ? 'ĐANG GHI NHẬN…' : 'PHÊ DUYỆT VIDEO'}
                           </button>
                         </section>
