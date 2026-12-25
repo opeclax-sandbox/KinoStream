@@ -219,7 +219,7 @@ test('Telegram history import is idempotent and keeps all records private and pe
     id: 12345,
     url: 'https://t.me/hcclip/12345',
     date: '2026-12-25T14:44:58+00:00',
-    caption: 'Sample film (2024)\\nCast metadata',
+    caption: 'Sample film (2024)\nCast metadata',
   };
   const photo = {
     id: 12346,
