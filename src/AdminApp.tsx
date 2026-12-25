@@ -472,16 +472,6 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
       return;
     }
-    }
-    const directPoster = directPosterUrl.trim();
-    if (directPoster && !/^https:\/\//i.test(directPoster)) {
-      setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật.'});
-      return;
-    }
-    if (targetStatus === 'approved' && !directPoster) {
-      setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
-      return;
-    }
     const manualAttestation: ManualAttestation | null = targetStatus === 'approved' ? {
       distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
     } : null;
