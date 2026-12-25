@@ -1,5 +1,5 @@
 import {Compass} from 'lucide-react';
-import {CATEGORY_OPTIONS, MediaCategory} from '../utils/mediaCatalog';
+import {CATEGORY_OPTIONS, type MediaCategory} from '../utils/mediaCatalog';
 
 type CategoryEntry = {label: string; query: string; number?: string};
 
