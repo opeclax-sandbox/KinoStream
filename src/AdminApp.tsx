@@ -12,7 +12,9 @@ import {resolveAppUrl} from './utils/assetUrl';
 
 type FilterTab = 'all' | AdminSourceStatus;
 type AdminPage = 'overview' | 'review' | 'posters';
-type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean};
+type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean; distribution_evidence_ref?: string; age_evidence_ref?: string; consent_evidence_ref?: string};
+ type EvidenceReferences = {distribution: string; age: string; consent: string};
+ const validEvidenceRef = (value: string) => { try { const url = new URL(value.trim()); return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password; } catch { return false; } };
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const LEGACY_API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
@@ -115,6 +117,11 @@ export default function AdminApp() {
         thumbnailUrl,
         posterCandidates,
         publicationBlockers: blockers,
+        evidenceRefs: {
+          distribution: typeof value('distribution_evidence_ref') === 'string' ? value('distribution_evidence_ref') as string : '',
+          age: typeof value('age_evidence_ref') === 'string' ? value('age_evidence_ref') as string : '',
+          consent: typeof value('consent_evidence_ref') === 'string' ? value('consent_evidence_ref') as string : '',
+        },
         storedThumbnailUrl: typeof item.thumbnail_url === 'string' ? item.thumbnail_url : '',
         autoPosterNeedsSave: posterCandidates.length > 0,
         autoPlaybackNeedsSave: !item.stream_url && Boolean(streamUrl),
@@ -281,6 +288,7 @@ export default function AdminApp() {
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
   const [approvalTarget, setApprovalTarget] = useState<AdminSourceRecord | null>(null);
   const [approvalAttestation, setApprovalAttestation] = useState<ManualAttestation>({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
+  const [approvalEvidenceRefs, setApprovalEvidenceRefs] = useState<EvidenceReferences>({distribution: '', age: '', consent: ''});
   const [approvalBusy, setApprovalBusy] = useState(false);
   const [approvalFeedback, setApprovalFeedback] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -627,6 +635,7 @@ export default function AdminApp() {
     }
     setApprovalFeedback((current) => ({...current, [record.id]: 'Đã mở bước xác nhận. Chọn đủ 4 ô trong cửa sổ xác nhận bên dưới.'}));
     setApprovalAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
+    setApprovalEvidenceRefs({distribution: record.evidenceRefs?.distribution || '', age: record.evidenceRefs?.age || '', consent: record.evidenceRefs?.consent || ''});
     setApprovalTarget(record);
     setNotice(null);
   };
@@ -636,6 +645,11 @@ export default function AdminApp() {
     if (!record || approvalBusy) return;
     if (!Object.values(approvalAttestation).every(Boolean)) {
       setNotice({type: 'error', message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.'});
+      return;
+    }
+    const evidenceRefs = [approvalEvidenceRefs.distribution, approvalEvidenceRefs.age, approvalEvidenceRefs.consent].map((value) => value.trim());
+    if (!evidenceRefs.every(validEvidenceRef) || new Set(evidenceRefs).size !== 3) {
+      setNotice({type: 'error', message: 'Cần 3 liên kết HTTPS riêng biệt làm bằng chứng quyền phân phối, xác minh độ tuổi và sự đồng ý cho video này.'});
       return;
     }
     const posterUrl = posterFor(record).trim();
@@ -655,6 +669,9 @@ export default function AdminApp() {
         ...approvalAttestation,
         reviewer_id: 'kinostream-admin',
         reviewed_at: new Date().toISOString(),
+        distribution_evidence_ref: evidenceRefs[0],
+        age_evidence_ref: evidenceRefs[1],
+        consent_evidence_ref: evidenceRefs[2],
       };
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
         method: 'PATCH',
@@ -1460,6 +1477,16 @@ export default function AdminApp() {
               <button type="button" disabled={approvalBusy} onClick={() => setApprovalTarget(null)} aria-label="Đóng xác nhận" className="min-h-[44px] min-w-[44px] border border-white/20 text-white disabled:opacity-40"><X className="mx-auto h-5 w-5" /></button>
             </div>
             <p className="text-xs leading-5 text-zinc-300">Chỉ đánh dấu khi đã trực tiếp kiểm tra và có căn cứ cho chính video này. Không xác nhận thay cho video chưa kiểm tra.</p>
+            <div className="space-y-2 border border-white/15 p-3">
+              <p className="text-xs font-semibold text-zinc-200">Bằng chứng bắt buộc cho riêng video này</p>
+              {([['distribution', 'URL bằng chứng quyền phân phối'], ['age', 'URL xác minh độ tuổi người xuất hiện'], ['consent', 'URL bằng chứng đồng ý của người xuất hiện']] as const).map(([key, label]) => (
+                <label key={key} className="block space-y-1 text-[11px] text-zinc-400">{label}
+                  <input type="url" inputMode="url" placeholder="https://…" value={approvalEvidenceRefs[key]} disabled={approvalBusy}
+                    onChange={(event) => setApprovalEvidenceRefs((current) => ({...current, [key]: event.target.value}))}
+                    className="min-h-[44px] w-full border border-white/20 bg-black px-3 text-xs text-white outline-none focus:border-emerald-300" />
+                </label>
+              ))}
+            </div>
             {([
               ['distribution_rights', 'Tôi đã xác minh quyền phân phối hợp lệ'],
               ['adult_age', 'Tôi đã xác minh tất cả người xuất hiện đều là người trưởng thành'],
@@ -1474,7 +1501,7 @@ export default function AdminApp() {
               </label>
             ))}
             <button type="button" onClick={() => void handleConfirmApproval()}
-              disabled={approvalBusy || !Object.values(approvalAttestation).every(Boolean)}
+              disabled={approvalBusy || !Object.values(approvalAttestation).every(Boolean) || !validEvidenceRef(approvalEvidenceRefs.distribution) || !validEvidenceRef(approvalEvidenceRefs.age) || !validEvidenceRef(approvalEvidenceRefs.consent) || new Set([approvalEvidenceRefs.distribution.trim(), approvalEvidenceRefs.age.trim(), approvalEvidenceRefs.consent.trim()]).size !== 3}
               className="inline-flex min-h-[56px] w-full touch-manipulation items-center justify-center gap-2 border border-emerald-300 bg-emerald-500 px-3 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">
               <Check className="h-5 w-5" />
               {approvalBusy ? 'ĐANG GHI NHẬN DUYỆT…' : 'XÁC NHẬN PHÊ DUYỆT VIDEO'}
