@@ -248,6 +248,7 @@ export default function AdminApp() {
     distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
   });
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -674,12 +675,11 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Không có video nào trong danh sách có đủ nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ. Hãy sửa các video bị thiếu trước khi duyệt.'});
       return;
     }
-    const confirmed = window.confirm(
-      'Bạn xác nhận đã trực tiếp kiểm tra đủ bốn điều kiện cho toàn bộ danh sách. Hệ thống sẽ phê duyệt ' + ready.length + ' video có nguồn VOD và ảnh bìa hợp lệ. ' +
-      (missing ? missing + ' video chưa đủ xác nhận sẽ tiếp tục ở hàng chờ. ' : '') +
-      'Mỗi quyết định sẽ được lưu vào nhật ký quản trị. Tiếp tục?'
-    );
-    if (!confirmed) return;
+    if (!bulkConfirmOpen) {
+      setBulkConfirmOpen(true);
+      setNotice({type: 'success', message: 'Đã mở bước xác nhận. Nhấn nút “Xác nhận phê duyệt” bên dưới để thực hiện.'});
+      return;
+    }
 
     setBulkBusy(true);
     setBulkProgress({done: 0, total: ready.length});
@@ -737,6 +737,7 @@ export default function AdminApp() {
     const missingIds = targets.filter((record) => !ready.some((candidate) => candidate.id === record.id)).map((record) => record.id);
     setSelectedSourceIds([...missingIds, ...failedIds]);
     setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
+    setBulkConfirmOpen(false);
     setBulkBusy(false);
     setBulkProgress({done: 0, total: 0});
     setNotice({
@@ -1148,12 +1149,27 @@ export default function AdminApp() {
                       </label>
                     ))}
                   </div>
-                  <button type="button" onClick={() => void handleApproveAll()}
-                    disabled={bulkBusy || !selectedPendingSources.length || !Object.values(bulkAttestation).every(Boolean)}
-                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40">
-                    <Check className="h-4 w-4" />
-                    {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Phê duyệt ' + selectedPendingSources.length + ' video đã chọn'}
-                  </button>
+                  {!bulkConfirmOpen ? (
+                    <button type="button" onClick={() => void handleApproveAll()}
+                      disabled={bulkBusy || !selectedPendingSources.length || !Object.values(bulkAttestation).every(Boolean)}
+                      className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40">
+                      <Check className="h-4 w-4" />
+                      {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Phê duyệt ' + selectedPendingSources.length + ' video đã chọn'}
+                    </button>
+                  ) : (
+                    <div className="space-y-2 border border-amber-400/50 bg-amber-400/[0.06] p-3">
+                      <p className="text-xs font-semibold text-amber-100">Xác nhận lần cuối: phê duyệt {selectedPendingSources.length} video đã chọn?</p>
+                      <p className="text-[11px] text-zinc-300">Chỉ các video có nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ mới được gửi duyệt. Thao tác sẽ ghi vào nhật ký quản trị.</p>
+                      <button type="button" onClick={() => void handleApproveAll()}
+                        disabled={bulkBusy || !selectedPendingSources.length}
+                        className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-xs font-bold text-black disabled:opacity-40">
+                        <Check className="h-4 w-4" />
+                        {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Xác nhận phê duyệt'}
+                      </button>
+                      <button type="button" onClick={() => setBulkConfirmOpen(false)} disabled={bulkBusy}
+                        className="min-h-[40px] w-full border border-white/20 px-3 text-xs text-zinc-300 disabled:opacity-40">Hủy xác nhận</button>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
