@@ -97,8 +97,8 @@ export default function App() {
           const page = Array.isArray(payload.items) ? payload.items : [];
           allRecords.push(...page);
           total = Number.isFinite(Number(payload.total)) ? Number(payload.total) : allRecords.length;
-          if (page.length === 0 || payload.has_more === false) break;
-          offset += page.length;
+          if (payload.has_more === false || offset + pageSize >= total) break;
+          offset += pageSize;
         }
         if (cancelled) return;
         const items = allRecords.map(toMediaItem).filter((item): item is MediaItem => Boolean(item));
