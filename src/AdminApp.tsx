@@ -244,7 +244,9 @@ export default function AdminApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
-  const [bulkEvidence, setBulkEvidence] = useState<Record<string, ManualAttestation>>({});
+  const [bulkAttestation, setBulkAttestation] = useState<ManualAttestation>({
+    distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
+  });
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -656,23 +658,24 @@ export default function AdminApp() {
   const handleApproveAll = async () => {
     const targets = selectedPendingSources;
     if (!targets.length || bulkBusy) return;
-    const checks = bulkEvidence;
+    if (!Object.values(bulkAttestation).every(Boolean)) {
+      setNotice({type: 'error', message: 'Hãy xác nhận đủ bốn điều kiện kiểm duyệt cho toàn bộ video đã chọn.'});
+      return;
+    }
     const ready = targets.filter((record) => {
-      const attestation = checks[record.id];
       const posterUrl = posterFor(record).trim();
       const streamUrl = (record.streamUrl || '').trim();
       const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
         !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
-      return Boolean(attestation?.distribution_rights && attestation?.adult_age &&
-        attestation?.informed_consent && attestation?.content_safety && isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
+      return Boolean(isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
     });
     const missing = targets.length - ready.length;
     if (!ready.length) {
-      setNotice({type: 'error', message: 'Chưa có video nào đủ bốn xác nhận và có ảnh bìa HTTPS thật. Các video còn thiếu vẫn giữ nguyên trạng thái chờ duyệt.'});
+      setNotice({type: 'error', message: 'Không có video nào trong danh sách có đủ nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ. Hãy sửa các video bị thiếu trước khi duyệt.'});
       return;
     }
     const confirmed = window.confirm(
-      'Ghi nhận xác nhận thủ công cho ' + ready.length + ' video đã đủ bốn điều kiện và ảnh bìa thật. ' +
+      'Bạn xác nhận đã trực tiếp kiểm tra đủ bốn điều kiện cho toàn bộ danh sách. Hệ thống sẽ phê duyệt ' + ready.length + ' video có nguồn VOD và ảnh bìa hợp lệ. ' +
       (missing ? missing + ' video chưa đủ xác nhận sẽ tiếp tục ở hàng chờ. ' : '') +
       'Mỗi quyết định sẽ được lưu vào nhật ký quản trị. Tiếp tục?'
     );
@@ -733,12 +736,13 @@ export default function AdminApp() {
     if (signal.aborted) return;
     const missingIds = targets.filter((record) => !ready.some((candidate) => candidate.id === record.id)).map((record) => record.id);
     setSelectedSourceIds([...missingIds, ...failedIds]);
+    setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
     setBulkBusy(false);
     setBulkProgress({done: 0, total: 0});
     setNotice({
       type: approved > 0 ? 'success' : 'error',
       message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
-        (missing ? missing + ' video thiếu nguồn VOD HTTPS, xác nhận hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
+        (missing ? missing + ' video thiếu nguồn VOD HTTPS hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
         (failedIds.length ? failedIds.length + ' video chưa hoàn tất thao tác duyệt, vẫn được giữ lại. ' : '') +
         (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
     });
@@ -1125,47 +1129,30 @@ export default function AdminApp() {
                   Bỏ chọn
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Với từng video, Admin phải tự xác nhận đủ bốn mục; video thiếu xác nhận vẫn nằm trong hàng chờ.</p>
+              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Xác nhận một lần cho toàn bộ danh sách đã chọn; video thiếu nguồn VOD HTTPS hoặc ảnh bìa hợp lệ sẽ không được duyệt.</p>
               {selectedPendingSources.length > 0 && (
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
-                  {selectedPendingSources.map((record) => (
-                    <div key={record.id} className="space-y-2 border border-white/[0.1] p-2.5">
-                      <p className="text-xs font-semibold text-white">{record.title}</p>
-                      {([
-                        ['distribution_rights', 'Đã kiểm tra quyền phân phối'],
-                        ['adult_age', 'Đã xác nhận tất cả người xuất hiện là người trưởng thành'],
-                        ['informed_consent', 'Đã kiểm tra sự đồng ý phù hợp'],
-                        ['content_safety', 'Đã xem nội dung và xác nhận an toàn'],
-                      ] as const).map(([key, label]) => (
-                        <label key={key} className="flex min-h-[34px] items-center gap-2 text-[11px] text-zinc-300">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(bulkEvidence[record.id]?.[key])}
-                            onChange={(event) => setBulkEvidence((current) => ({
-                              ...current,
-                              [record.id]: {
-                                distribution_rights: current[record.id]?.distribution_rights || false,
-                                adult_age: current[record.id]?.adult_age || false,
-                                informed_consent: current[record.id]?.informed_consent || false,
-                                content_safety: current[record.id]?.content_safety || false,
-                                [key]: event.target.checked,
-                              },
-                            }))}
-                            className="h-4 w-4 accent-white"
-                          />
-                          {label}
-                        </label>
-                      ))}
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => void handleApproveAll()}
-                    disabled={bulkBusy || !selectedPendingSources.length}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40"
-                  >
+                  <div className="space-y-2 border border-white/[0.1] p-2.5">
+                    <p className="text-xs font-semibold text-white">Xác nhận kiểm duyệt cho {selectedPendingSources.length} video đã chọn</p>
+                    {([
+                      ['distribution_rights', 'Tôi đã kiểm tra và xác nhận quyền phân phối hợp lệ'],
+                      ['adult_age', 'Tôi đã xác nhận người xuất hiện đều là người trưởng thành'],
+                      ['informed_consent', 'Tôi đã kiểm tra sự đồng ý phù hợp'],
+                      ['content_safety', 'Tôi đã xem và xác nhận nội dung an toàn'],
+                    ] as const).map(([key, label]) => (
+                      <label key={key} className="flex min-h-[38px] items-center gap-2 text-[11px] text-zinc-300">
+                        <input type="checkbox" checked={bulkAttestation[key]}
+                          onChange={(event) => setBulkAttestation((current) => ({...current, [key]: event.target.checked}))}
+                          className="h-4 w-4 accent-white" />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  <button type="button" onClick={() => void handleApproveAll()}
+                    disabled={bulkBusy || !selectedPendingSources.length || !Object.values(bulkAttestation).every(Boolean)}
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40">
                     <Check className="h-4 w-4" />
-                    {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Duyệt thủ công hàng loạt'}
+                    {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Phê duyệt ' + selectedPendingSources.length + ' video đã chọn'}
                   </button>
                 </div>
               )}
