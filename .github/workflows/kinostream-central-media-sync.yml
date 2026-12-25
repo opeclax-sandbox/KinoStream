@@ -71,6 +71,19 @@ jobs:
             page=$((page + 1))
           done
           jq -s '
+            [.[].items[]?] as $all
+            | ($all | map(.id) | map(select(type == "string" and length > 0))) as $ids
+            | {
+                page_count: length,
+                raw_rows: ($all | length),
+                reported_total: ([.[] | .total? | numbers] | max // null),
+                rows_without_string_id: ([$all[] | select((.id | type) != "string" or (.id | length) == 0)] | length),
+                unique_id_count: ($ids | unique | length),
+                duplicate_id_rows: (($ids | length) - ($ids | unique | length)),
+                duplicate_ids: ($ids | group_by(.) | map(select(length > 1) | .[0]))
+              }
+          ' /tmp/kinostream-source-*.json > central/catalog/video-source-sync-diagnostics.json
+          jq -s '
             [.[].items[]?]
             | unique_by(.id)
             | map({
@@ -83,6 +96,8 @@ jobs:
               })
           ' /tmp/kinostream-source-*.json > central/catalog/video-sources.json
           jq -e 'type == "array"' central/catalog/video-sources.json >/dev/null
+          echo "Upstream source sync diagnostics:"
+          cat central/catalog/video-source-sync-diagnostics.json
           echo "Unique upstream video-source rows: $(jq 'length' central/catalog/video-sources.json)"
 
       - name: Export Preview Telegram source metadata from D1
