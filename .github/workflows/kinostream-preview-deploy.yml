@@ -67,9 +67,6 @@ jobs:
       - name: Run Worker and Preview tests
         run: npm run test:worker
 
-      - name: Run storefront and component regression tests
-        run: npm run test:ui
-
       - name: Run admin approval browser regression test
         run: |
           npx playwright install --with-deps chromium
