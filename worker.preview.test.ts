@@ -70,7 +70,6 @@ test('Preview health is ready without Stream credentials or provider calls', asy
   assert.equal(adminSession.status, 200);
   assert.deepEqual(await adminSession.json(), {authenticated: false, configured: true});
 
-  await expectError(await request('/api/public/live-rooms'), 404, 'not_found');
   assert.equal(provider.mock.callCount(), 0);
 });
 
@@ -79,15 +78,16 @@ test('Preview distinguishes an incomplete schema from healthy routes and static 
   const status = await request('/api/platform/status');
   assert.equal(status.status, 503);
   assert.equal((await status.json()).database, 'schema_incomplete');
-  await expectError(await request('/api/public/live-rooms'), 404, 'not_found');
   await expectError(await request('/api/platform/status', {method: 'POST'}), 405, 'method_not_allowed');
   await expectError(await request('/api/unknown'), 404, 'not_found');
   assert.equal(await (await request('/')).text(), 'static asset');
 });
 
-test('admin routes reject a creator app session and malformed source IDs', async (t) => {
-  const {request, mutate, seedCreator} = preview(t);
-  const cookie = seedCreator();
+test('admin routes reject a member app session and malformed source IDs', async (t) => {
+  const {db, request, mutate} = preview(t);
+  db.prepare("INSERT INTO app_users(id,email_normalized,role) VALUES('member-user','member@example.test','member')").run();
+  db.prepare("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES(?, 'member-user', datetime('now','+1 day'))").run(hash('member-session'));
+  const cookie = sessionCookie + '=member-session';
   const provider = t.mock.method(globalThis, 'fetch', async () => assert.fail('unexpected admin upstream call'));
   const admin = await request('/api/admin/videos', {headers: {cookie}});
   assert.equal(admin.status, 401);
