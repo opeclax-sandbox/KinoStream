@@ -19,7 +19,7 @@
     {
       "binding": "DB",
       "database_name": "kinostream-preview-db",
-      "database_id": "d1e55042-f357-4edc-b1b7-6f2e5493780f",
+      "database_id": "219ead61-ffb8-47a5-a423-ddb7de229099",
       "migrations_dir": "migrations"
     }
   ],
@@ -32,7 +32,7 @@
     "d1_databases": [
       {
         "binding": "DB",
-        "database_id": "d1e55042-f357-4edc-b1b7-6f2e5493780f"
+        "database_id": "219ead61-ffb8-47a5-a423-ddb7de229099"
       }
     ]
   }
