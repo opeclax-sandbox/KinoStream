@@ -551,7 +551,7 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Video phải có nguồn phát VOD HTTPS hợp lệ; nguồn Live không được duyệt.'});
       return;
     }
-    const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
+    const posterUrl = posterFor(record).trim();
     if (!/^https:\/\//i.test(posterUrl)) {
       setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật, không dùng ảnh giả hoặc placeholder.'});
       return;
@@ -575,7 +575,7 @@ export default function AdminApp() {
   };
 
   const handleApprove = async (record: AdminSourceRecord) => {
-    const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
+    const posterUrl = posterFor(record).trim();
     if (posterImageErrors[record.id] || !/^https:\/\//i.test(posterUrl)) {
       setNotice({type: 'error', message: 'Ảnh bìa chưa tải được hoặc chưa có URL HTTPS hợp lệ. Hãy nhập và lưu một ảnh bìa thật khác trước khi duyệt.'});
       return;
@@ -659,7 +659,7 @@ export default function AdminApp() {
     const checks = bulkEvidence;
     const ready = targets.filter((record) => {
       const attestation = checks[record.id];
-      const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
+      const posterUrl = posterFor(record).trim();
       const streamUrl = (record.streamUrl || '').trim();
       const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
         !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
@@ -689,7 +689,7 @@ export default function AdminApp() {
       const batch = ready.slice(offset, offset + concurrency);
       await Promise.all(batch.map(async (record) => {
         try {
-          const posterUrl = (posterUrls[record.id] ?? record.thumbnailUrl ?? '').trim();
+          const posterUrl = posterFor(record).trim();
           if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
             await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
               method: 'PATCH',
@@ -1278,7 +1278,7 @@ export default function AdminApp() {
                         />
                         <button
                           type="button"
-                          disabled={posterSavingId === src.id || !/^https:\/\//i.test((posterUrls[src.id] ?? src.thumbnailUrl ?? '').trim())}
+                          disabled={posterSavingId === src.id || !/^https:\/\//i.test(posterFor(src).trim())}
                           onClick={() => void handleSavePoster(src)}
                           className="min-h-[36px] border border-white/[0.16] px-3 text-[11px] text-zinc-200 disabled:opacity-40"
                         >
