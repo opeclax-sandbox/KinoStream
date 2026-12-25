@@ -117,6 +117,7 @@ test('getMediaThumbnail normalizes common provider cover fields without inventin
   assert.equal(getMediaThumbnail({metadata: {poster_image_url: 'https://cdn.example.test/c.jpg'}}), 'https://cdn.example.test/c.jpg');
   assert.equal(getMediaThumbnail({metadata_json: JSON.stringify({artworkUrl: 'https://cdn.example.test/d.png'})}), 'https://cdn.example.test/d.png');
   assert.equal(getMediaThumbnail({thumbnail_url: '/relative/poster.jpg', poster_url: 'http://insecure.test/poster.jpg'}), null);
+});
 
 test('nextPlaybackSourceIndex advances through backups and stops at the end', () => {
   assert.equal(nextPlaybackSourceIndex(0, 3), 1);
