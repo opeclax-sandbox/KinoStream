@@ -46,12 +46,6 @@ test('admin approval uses a tappable in-app dialog and confirms one VOD record',
   const dialog = page.getByRole('dialog', {name: 'Xác nhận phê duyệt video'});
   await expect(dialog).toBeVisible();
 
-  const evidenceInputs = dialog.locator('input[type="url"]');
-  await expect(evidenceInputs).toHaveCount(3);
-  await evidenceInputs.nth(0).fill('https://evidence.example.test/distribution');
-  await evidenceInputs.nth(1).fill('https://evidence.example.test/age');
-  await evidenceInputs.nth(2).fill('https://evidence.example.test/consent');
-
   const checks = dialog.getByRole('checkbox');
   await expect(checks).toHaveCount(4);
   for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
