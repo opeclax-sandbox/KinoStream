@@ -42,19 +42,19 @@ test('admin approval uses a tappable in-app dialog and confirms one VOD record',
   await page.getByRole('button', {name: 'Đăng nhập'}).click();
   await expect(page.getByText('Preview VOD approval test')).toBeVisible();
 
-  await page.getByRole('button', {name: /Mở xác nhận phê duyệt Preview VOD approval test/}).click();
-  const dialog = page.getByRole('dialog', {name: 'Xác nhận phê duyệt video'});
-  await expect(dialog).toBeVisible();
+  await page.getByRole('button', {name: /Mở duyệt thủ công Preview VOD approval test/}).click();
+  const reviewPanel = page.getByRole('region', {name: 'Duyệt thủ công Preview VOD approval test'});
+  await expect(reviewPanel).toBeVisible();
 
-  const checks = dialog.getByRole('checkbox');
+  const checks = reviewPanel.getByRole('checkbox');
   await expect(checks).toHaveCount(4);
-  const confirm = dialog.getByRole('button', {name: 'XÁC NHẬN PHÊ DUYỆT VIDEO'});
-  await expect(confirm).toBeEnabled();
+  const confirm = reviewPanel.getByRole('button', {name: 'XÁC NHẬN DUYỆT VIDEO'});
+  await expect(confirm).toBeDisabled();
   for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
   await expect(confirm).toBeEnabled();
   await confirm.click();
 
-  await expect(dialog).toHaveCount(0);
+  await expect(reviewPanel).toHaveCount(0);
   await expect(page.getByText('Đã duyệt', {exact: true}).first()).toBeVisible();
   expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-vod-1/rights');
   expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-vod-1/review');
@@ -89,15 +89,15 @@ test('admin approval remains actionable without media metadata; public publicati
   await page.locator('#hgxxx-admin-password').fill('preview-test-password');
   await page.getByRole('button', {name: 'Đăng nhập'}).click();
   await expect(page.getByText('Preview VOD missing stream test')).toBeVisible();
-  await page.getByRole('button', {name: /Mở xác nhận phê duyệt Preview VOD missing stream test/}).click();
-  const dialog = page.getByRole('dialog', {name: 'Xác nhận phê duyệt video'});
-  await expect(dialog).toBeVisible();
-  const checks = dialog.getByRole('checkbox');
+  await page.getByRole('button', {name: /Mở duyệt thủ công Preview VOD missing stream test/}).click();
+  const reviewPanel = page.getByRole('region', {name: 'Duyệt thủ công Preview VOD missing stream test'});
+  await expect(reviewPanel).toBeVisible();
+  const checks = reviewPanel.getByRole('checkbox');
   for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
-  const confirm = dialog.getByRole('button', {name: 'XÁC NHẬN PHÊ DUYỆT VIDEO'});
+  const confirm = reviewPanel.getByRole('button', {name: 'XÁC NHẬN DUYỆT VIDEO'});
   await expect(confirm).toBeEnabled();
   await confirm.click();
-  await expect(dialog).toHaveCount(0);
+  await expect(reviewPanel).toHaveCount(0);
   expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-missing-stream/rights');
   expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-missing-stream/review');
 });
