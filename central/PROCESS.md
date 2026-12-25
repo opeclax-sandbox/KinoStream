@@ -4,13 +4,9 @@ Nhánh trung tâm: integration/kinostream-media-central
 
 ## Mục tiêu
 - Tập trung bản ghi nguồn video từ upstream admin API.
-- Xuất metadata 1.020 video Telegram và các tham chiếu bài đăng ảnh từ Preview D1.
+- Xuất metadata video Telegram và tham chiếu bài đăng ảnh từ Preview D1.
 - Lập chỉ mục URL poster/thumbnail HTTPS và kiểm tra HTTP + MIME để phân biệt ảnh thật với URL lỗi hoặc URL không phải ảnh.
 - Giữ nguyên trạng thái quyền, kiểm duyệt và xuất bản; không tự công khai dữ liệu mới.
-
-## Cách chạy
-GitHub Actions → KinoStream Central Media Sync → Run workflow.
-Workflow cũng chạy tự động mỗi ngày.
 
 ## Dữ liệu được lưu
 - central/catalog/video-sources.json
@@ -19,6 +15,11 @@ Workflow cũng chạy tự động mỗi ngày.
 - central/catalog/telegram_history_assets.json
 - central/media/poster-index.json
 - central/INVENTORY.json
+
+## Kích hoạt
+- Push thay đổi workflow vào nhánh trung tâm sẽ kích hoạt đồng bộ.
+- Workflow có cấu hình workflow_dispatch và lịch hằng ngày; GitHub chỉ kích hoạt thủ công/theo lịch khi workflow cũng tồn tại trên nhánh mặc định. Hiện tại chưa đưa workflow vào main nên hai cơ chế đó chưa được coi là đang hoạt động.
+- Các commit chỉ thay đổi thư mục central/ không kích hoạt lại workflow, tránh vòng lặp tự chạy.
 
 ## Giới hạn quan trọng
 Nhánh Git lưu metadata, URL nguồn và chỉ mục ảnh đã xác minh, không lưu các tệp video/ảnh nhị phân dung lượng lớn. Video và ảnh gốc vẫn nằm ở kho lưu trữ/host nguồn. Các tham chiếu ảnh Telegram không đồng nghĩa với tệp ảnh đã tải về. Nếu muốn chuyển cả bytes của media, cần một bước riêng đưa tệp vào Cloudflare R2 hoặc kho media được cấp quyền, sau đó ghi URL mới vào manifest.
