@@ -113,7 +113,7 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const rows = JSON.parse(fs.readFileSync('central/catalog/video-sources.json', 'utf8'));
-          const urls = new Map();
+          const candidates = new Map();
           for (const row of rows) {
             for (const [kind, value] of Object.entries({
               poster: row.poster_url,
@@ -122,33 +122,49 @@ jobs:
               image: row.image_url
             })) {
               if (typeof value === 'string' && /^https:\/\//i.test(value)) {
-                const key = row.id + ':' + kind;
-                urls.set(key, { video_id: row.id, kind, url: value, verification: 'pending_http_image_check' });
+                candidates.set(row.id + ':' + kind, { video_id: row.id, kind, url: value });
               }
             }
           }
-          fs.writeFileSync('central/media/poster-index.json', JSON.stringify([...urls.values()], null, 2) + '\n');
-          console.log('HTTPS poster/image references:', urls.size);
-          NODE
-          if [[ -s central/media/poster-index.json ]]; then
-            node --input-type=module <<'NODE'
-            import fs from 'node:fs';
-            const rows = JSON.parse(fs.readFileSync('central/media/poster-index.json', 'utf8'));
-            const out = [];
-            for (const row of rows) {
+          const list = [...candidates.values()];
+          const output = new Array(list.length);
+          let cursor = 0;
+          async function worker() {
+            while (true) {
+              const index = cursor++;
+              if (index >= list.length) return;
+              const row = list[index];
               try {
-                const response = await fetch(row.url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(12000) });
+                const response = await fetch(row.url, {
+                  method: 'GET',
+                  headers: { Range: 'bytes=0-0' },
+                  redirect: 'follow',
+                  signal: AbortSignal.timeout(15000)
+                });
                 const type = response.headers.get('content-type') || '';
-                out.push({ ...row, verification: response.ok && type.toLowerCase().startsWith('image/') ? 'reachable_real_image' : 'not_verified_as_image', http_status: response.status, content_type: type });
+                const valid = response.ok && type.toLowerCase().startsWith('image/');
+                output[index] = {
+                  ...row,
+                  verification: valid ? 'reachable_real_image' : 'not_verified_as_image',
+                  http_status: response.status,
+                  content_type: type
+                };
+                await response.body?.cancel();
               } catch (error) {
-                out.push({ ...row, verification: 'unreachable_or_timeout', error: String(error).slice(0, 180) });
+                output[index] = {
+                  ...row,
+                  verification: 'unreachable_or_timeout',
+                  error: String(error).slice(0, 180)
+                };
               }
             }
-            fs.writeFileSync('central/media/poster-index.json', JSON.stringify(out, null, 2) + '\n');
-            const valid = out.filter(x => x.verification === 'reachable_real_image').length;
-            console.log('Reachable real image URLs:', valid, '/', out.length);
-            NODE
-          fi
+          }
+          await Promise.all(Array.from({ length: Math.min(8, list.length) }, () => worker()));
+          fs.writeFileSync('central/media/poster-index.json', JSON.stringify(output, null, 2) + '\n');
+          const valid = output.filter(x => x.verification === 'reachable_real_image').length;
+          console.log('HTTPS poster/image references:', list.length);
+          console.log('Reachable real image URLs:', valid, '/', list.length);
+          NODE
 
       - name: Write central inventory summary
         run: |
