@@ -247,11 +247,11 @@ jobs:
 
       - name: Verify authenticated admin poster proxy with a real upstream image
         env:
-          ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+          ADMIN_PASSWORD: \${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
         run: |
           set -euo pipefail
           if [[ ! -s /tmp/admin-source-catalog-all.json ]]; then echo "Admin catalog artifact missing."; exit 1; fi
-          POSTER_URL="$(jq -r '
+          jq -r '
             def poster_urls:
               if type == "string" then if test("^https://"; "i") then . else empty end
               elif type == "array" then .[] | poster_urls
@@ -260,27 +260,39 @@ jobs:
             .items[]? | [.thumbnail_url,.thumbnail,.poster_url,.poster,.cover_url,.cover,.image_url,.image,
               (try (.metadata_json // "{}" | fromjson) catch {}),(.metadata // {})]
             | .[] | poster_urls
-          ' /tmp/admin-source-catalog-all.json | head -n 1)"
-          if [[ -z "$POSTER_URL" ]]; then echo "No HTTPS poster candidate exists to test the admin proxy."; exit 1; fi
+          ' /tmp/admin-source-catalog-all.json | sort -u > /tmp/admin-poster-proxy-candidates.txt
+          if [[ ! -s /tmp/admin-poster-proxy-candidates.txt ]]; then echo "No HTTPS poster candidate exists to test the admin proxy."; exit 1; fi
           COOKIE_JAR="$(mktemp)"
           LOGIN_STATUS="$(curl --silent --show-error --output /tmp/admin-login.json --cookie-jar "$COOKIE_JAR" --write-out '%{http_code}' \
-            --header 'content-type: application/json' --data "$(jq -cn --arg password "$ADMIN_PASSWORD" '{password:$password}')" \
+            --header 'content-type: application/json' --header "Origin: $PREVIEW_URL" \
+            --data "$(jq -cn --arg password "$ADMIN_PASSWORD" '{password:$password}')" \
             "$PREVIEW_URL/api/session/login")"
           echo "Admin login HTTP status: $LOGIN_STATUS"
-          if [[ "$LOGIN_STATUS" != "200" ]] || ! jq -e '.authenticated == true' /tmp/admin-login.json >/dev/null; then
+          if [[ "$LOGIN_STATUS" != "200" ]] || ! jq -e '.ok == true' /tmp/admin-login.json >/dev/null; then
             cat /tmp/admin-login.json
             exit 1
           fi
-          ENCODED_POSTER="$(jq -rn --arg url "$POSTER_URL" '$url | @uri')"
-          POSTER_STATUS="$(curl --silent --show-error --output /tmp/admin-proxy-poster.bin --dump-header /tmp/admin-proxy-poster-headers.txt \
-            --cookie "$COOKIE_JAR" --write-out '%{http_code}' "$PREVIEW_URL/api/admin/poster?url=$ENCODED_POSTER")"
-          echo "Authenticated admin poster proxy HTTP status: $POSTER_STATUS"
-          if [[ "$POSTER_STATUS" != "200" ]]; then cat /tmp/admin-proxy-poster-headers.txt; cat /tmp/admin-proxy-poster.bin; exit 1; fi
-          POSTER_TYPE="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/ {gsub("\r",""); sub(/^[^:]*:[[:space:]]*/,""); print tolower($0)}' /tmp/admin-proxy-poster-headers.txt | tail -n 1)"
-          case "$POSTER_TYPE" in image/*) ;; *) echo "Admin proxy returned non-image content type: $POSTER_TYPE"; exit 1 ;; esac
-          test -s /tmp/admin-proxy-poster.bin
-          echo "Admin login, same-origin poster proxy, image MIME and non-empty image body verified."
+          VERIFIED=0
+          ATTEMPT=0
+          while IFS= read -r POSTER_URL; do
+            ATTEMPT=$((ATTEMPT + 1))
+            ENCODED_POSTER="$(jq -rn --arg url "$POSTER_URL" '$url | @uri')"
+            POSTER_STATUS="$(curl --silent --show-error --output /tmp/admin-proxy-poster.bin --dump-header /tmp/admin-proxy-poster-headers.txt \
+              --cookie "$COOKIE_JAR" --max-time 25 --write-out '%{http_code}' "$PREVIEW_URL/api/admin/poster?url=$ENCODED_POSTER" || true)"
+            POSTER_TYPE="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/ {gsub("\r",""); sub(/^[^:]*:[[:space:]]*/,""); print tolower($0)}' /tmp/admin-proxy-poster-headers.txt 2>/dev/null | tail -n 1)"
+            if [[ "$POSTER_STATUS" == "200" && "$POSTER_TYPE" == image/* ]] && [[ -s /tmp/admin-proxy-poster.bin ]]; then
+              VERIFIED=1
+              break
+            fi
+            if (( ATTEMPT >= 15 )); then break; fi
+          done < /tmp/admin-poster-proxy-candidates.txt
           rm -f "$COOKIE_JAR"
+          if [[ "$VERIFIED" != "1" ]]; then
+            echo "Admin poster proxy could not fetch a verified image from the first $ATTEMPT candidates."
+            cat /tmp/admin-proxy-poster-headers.txt 2>/dev/null || true
+            exit 1
+          fi
+          echo "Admin login, same-origin poster proxy, image MIME and non-empty image body verified after $ATTEMPT candidate(s)."
 
       - name: Verify Worker catalog, real posters and playback proxy
         run: |
