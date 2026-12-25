@@ -718,7 +718,8 @@ export default function AdminApp() {
     const failedIds: string[] = skipped.map((record) => record.id);
     const failureMessages: string[] = [];
     const concurrency = 5;
-    for (let offset = 0; offset < ready.length; offset += concurrency) {
+    try {
+      for (let offset = 0; offset < ready.length; offset += concurrency) {
       const batch = ready.slice(offset, offset + concurrency);
       await Promise.all(batch.map(async (record) => {
         try {
