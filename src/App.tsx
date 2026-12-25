@@ -305,7 +305,7 @@ export default function App() {
             )}
           </header>
 
-          <main className="space-y-5 px-4 pt-4">
+          <main className={`space-y-5 px-4 ${activeTab === 'home' ? 'pt-0' : 'pt-4'}`}>
             {activeTab === 'player' ? (
               activeVideo ? (
                 <section aria-label="Phát video" className="space-y-3">
