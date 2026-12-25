@@ -105,8 +105,6 @@ export default function AdminApp() {
       if (!manualAttested && !serverAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
       const safety = String(value('safety_status') || value('safety_classification') || '').toUpperCase();
       if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety) && !(manualAttested && safety === 'ADMIN_REVIEWED_SAFE')) blockers.push('Chưa xác nhận an toàn nội dung');
-      if (!streamUrl || !/^https:\/\//i.test(streamUrl)) blockers.push('Thiếu nguồn phát VOD HTTPS hợp lệ');
-      if (!thumbnailUrl || !/^https:\/\//i.test(thumbnailUrl)) blockers.push('Thiếu ảnh bìa HTTPS hợp lệ');
       return {
         id: item.id, title: item.title, subtitle: item.stream_type || (streamUrl ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
@@ -733,7 +731,6 @@ export default function AdminApp() {
         !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
         !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
     });
-    const missing = targets.length - ready.length;
     if (!ready.length) {
       setNotice({type: 'error', message: 'Các video đã chọn đều là nguồn Live; danh mục này chỉ duyệt VOD.'});
       return;
@@ -1191,7 +1188,7 @@ export default function AdminApp() {
                   Bỏ chọn
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Xác nhận một lần cho toàn bộ danh sách đã chọn; video thiếu nguồn VOD HTTPS hoặc ảnh bìa hợp lệ sẽ không được duyệt.</p>
+              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Có thể duyệt và đưa metadata lên trang chủ dù thiếu media; video chưa có URL phát sẽ hiển thị thẻ nhưng nút phát vẫn khóa cho đến khi có nguồn thật.</p>
               {selectedPendingSources.length > 0 && (
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
                   <div className="space-y-2 border border-white/[0.1] p-2.5">
@@ -1212,7 +1209,7 @@ export default function AdminApp() {
                   </div>
                   <div className="space-y-2 border border-amber-400/50 bg-amber-400/[0.06] p-3">
                     <p className="text-xs font-semibold text-amber-100">Đã xác nhận 4 điều kiện kiểm duyệt cho {selectedPendingSources.length} video</p>
-                    <p className="text-[11px] text-zinc-300">Nhấn một lần để gửi duyệt các video đủ nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ. Video không đạt điều kiện sẽ được giữ lại.</p>
+                    <p className="text-[11px] text-zinc-300">Nhấn một lần để duyệt các video đã chọn. Hệ thống tự lưu URL VOD/ảnh bìa HTTPS thật nếu có; không tự tạo URL giả.</p>
                     <button type="button" onClick={() => void handleApproveAll()}
                       disabled={bulkBusy || !selectedPendingSources.length || !Object.values(bulkAttestation).every(Boolean)}
                       className="inline-flex min-h-[60px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-base font-bold text-black disabled:opacity-40" style={{WebkitTapHighlightColor: "transparent", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none"}}>
