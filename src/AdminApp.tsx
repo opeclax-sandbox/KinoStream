@@ -32,6 +32,7 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
   },
 };
 
+// CI validation branch: syntax and type-check verification.
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
   const autoUrlSyncRef = useRef(new Set<string>());
