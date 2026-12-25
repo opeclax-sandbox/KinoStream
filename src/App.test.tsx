@@ -24,6 +24,9 @@ test('storefront renders a VOD-only mobile shell without sample media or Live UI
   const html = renderToStaticMarkup(<App />);
   assert.match(html, /VITAMIN\.LIVE/);
   assert.match(html, /Trang chủ/);
+  assert.match(html, /DISCOVER/);
+  assert.match(html, /TẤT CẢ/);
+  assert.doesNotMatch(html, /Chỉ video đã duyệt, đủ bằng chứng quyền phân phối và xác minh an toàn mới xuất hiện/);
   assert.match(html, /Video/);
   assert.match(html, /video-feed/);
   assert.doesNotMatch(html, /Quản trị|admin\.html/);
