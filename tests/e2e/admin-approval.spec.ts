@@ -56,8 +56,7 @@ test('admin approval uses a tappable in-app dialog and confirms one VOD record',
 
   await expect(reviewPanel).toHaveCount(0);
   await expect(page.getByText('Đã duyệt', {exact: true}).first()).toBeVisible();
-  expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-vod-1/rights');
-  expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-vod-1/review');
+  expect(writes).toEqual(['PATCH /api/admin/video-sources/approval-ui-vod-1/review']);
 });
 
 
@@ -98,6 +97,5 @@ test('admin approval remains actionable without media metadata; public publicati
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(reviewPanel).toHaveCount(0);
-  expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-missing-stream/rights');
-  expect(writes).toContain('PATCH /api/admin/video-sources/approval-ui-missing-stream/review');
+  expect(writes).toEqual(['PATCH /api/admin/video-sources/approval-ui-missing-stream/review']);
 });
