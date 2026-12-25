@@ -447,6 +447,7 @@ test('HXX catalog adapter exposes only playable MP4/HLS cards and converts appro
         {id: 'hxx-hls-1', title: 'Licensed HLS', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'hls', poster_url: 'https://img.example.test/hls.jpg'},
         {id: 'hxx-mp4-1', title: 'Licensed MP4', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'mp4', poster_url: 'https://img.example.test/mp4.jpg'},
         {id: 'hxx-iframe-1', title: 'Iframe not supported in native player', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'iframe'},
+        {id: 'hxx-no-poster-1', title: 'No real cover', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'hls'},
         {id: 'hxx-blocked-1', title: 'Blocked source', playback_available: false, playback_type: 'hls'},
       ], has_more: false});
     }
