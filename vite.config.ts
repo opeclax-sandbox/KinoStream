@@ -45,7 +45,6 @@ export default defineConfig(() => {
         input: {
           main: path.resolve(__dirname, 'index.html'),
           admin: path.resolve(__dirname, 'admin.html'),
-          stripcash: path.resolve(__dirname, 'stripcash.html'),
           telegram: path.resolve(__dirname, 'telegram.html'),
         },
       },
