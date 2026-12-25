@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent} from 'react';
 import {Bookmark, CheckCircle2, Clapperboard, Compass, House, Menu, Search, ShieldCheck, X} from 'lucide-react';
 import {Analytics} from '@vercel/analytics/react';
 import {SpeedInsights} from '@vercel/speed-insights/react';
@@ -56,6 +56,12 @@ function readIds(key: string): string[] {
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [adminMenuUnlocked, setAdminMenuUnlocked] = useState(false);
+  const [adminPasswordOpen, setAdminPasswordOpen] = useState(false);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [adminLoginError, setAdminLoginError] = useState('');
+  const [adminLoginLoading, setAdminLoginLoading] = useState(false);
+  const hiddenTapRef = useRef<{count: number; lastAt: number}>({count: 0, lastAt: 0});
   const [ageAllowed, setAgeAllowed] = useState(() => {
     try { return window.localStorage.getItem('vitamin_age_gate_v1') === 'accepted'; } catch { return false; }
   });
@@ -162,6 +168,47 @@ export default function App() {
   const recentItems = useMemo(() => recentIds.map((id) => catalog.find((item) => item.id === id)).filter((item): item is MediaItem => Boolean(item)).slice(0, 6), [recentIds, catalog]);
   const upNext = useMemo(() => activeVideo ? catalog.filter((item) => item.id !== activeVideo.id).slice(0, 5) : [], [catalog, activeVideo]);
 
+  const handleHiddenAdminTap = (event: MouseEvent<HTMLDivElement>) => {
+    if (!ageAllowed) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, video, [role="dialog"], [data-no-admin-trigger]')) return;
+    const now = Date.now();
+    const previous = hiddenTapRef.current;
+    const count = now - previous.lastAt <= 1200 ? previous.count + 1 : 1;
+    hiddenTapRef.current = {count, lastAt: now};
+    if (count >= 3) {
+      hiddenTapRef.current = {count: 0, lastAt: 0};
+      setAdminMenuUnlocked(true);
+      setMenuOpen(true);
+    }
+  };
+
+  const submitAdminPassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (adminLoginLoading) return;
+    setAdminLoginLoading(true);
+    setAdminLoginError('');
+    try {
+      const response = await fetch('/api/session/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {'content-type': 'application/json', accept: 'application/json'},
+        cache: 'no-store',
+        body: JSON.stringify({password: adminPassword}),
+      });
+      if (!response.ok) {
+        setAdminLoginError(response.status === 401 ? 'Mật khẩu quản trị không chính xác.' : 'Không thể xác thực quản trị. Hãy thử lại.');
+        return;
+      }
+      setAdminPassword('');
+      window.location.assign('/admin.html');
+    } catch {
+      setAdminLoginError('Không thể kết nối máy chủ xác thực quản trị.');
+    } finally {
+      setAdminLoginLoading(false);
+    }
+  };
+
   const selectTab = (tab: NavTab) => {
     playbackController.current?.abort();
     playbackController.current = null;
@@ -210,7 +257,7 @@ export default function App() {
   const openShare = () => { setShareOpen(true); setShareSignal((value) => value + 1); };
 
   return (
-    <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
+    <div onClick={handleHiddenAdminTap} className="min-h-dvh w-full bg-black text-[#EDEDED]">
       <div inert={!ageAllowed} className="contents">
         <div className="mx-auto min-h-dvh w-full max-w-[420px] border-x border-white/[0.12] bg-black pb-6">
           <header className="vercel-bar sticky top-0 z-40 border-b border-white/[0.12]">
@@ -232,7 +279,7 @@ export default function App() {
                       <Icon className="h-4 w-4" /><span className="flex-1">{label}</span>{activeTab === tab && <span className="h-1.5 w-1.5 bg-white" />}
                     </button>
                   ))}
-                  <a href="/admin.html" className="mt-2 flex min-h-12 items-center gap-3 border border-white/[0.12] px-3 text-sm text-zinc-200 transition-colors hover:bg-white/[0.06]"><ShieldCheck className="h-4 w-4" />Quản trị</a>
+                  {adminMenuUnlocked && <button type="button" onClick={() => { setMenuOpen(false); setAdminPasswordOpen(true); setAdminLoginError(''); }} className="mt-2 flex min-h-12 w-full items-center gap-3 border border-white/[0.12] px-3 text-left text-sm text-zinc-200 transition-colors hover:bg-white/[0.06]"><ShieldCheck className="h-4 w-4" />Quản trị</button>}
                 </nav>
               </>
             )}
@@ -292,6 +339,22 @@ export default function App() {
         <DragShareFloat activeVideoId={activeVideo?.id} isOpen={shareOpen} expandSignal={shareSignal} onDismiss={() => setShareOpen(false)} />
       </div>
 
+      {adminPasswordOpen && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/90 px-5">
+        <section role="dialog" aria-modal="true" aria-labelledby="admin-password-title" className="w-full max-w-[380px] border border-white/20 bg-[#090909] p-5">
+          <p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500">KinoStream · ADMIN</p>
+          <h2 id="admin-password-title" className="mt-3 text-xl font-bold text-white">Xác thực quản trị</h2>
+          <p className="mt-2 text-sm text-zinc-400">Nhập mật khẩu quản trị để tiếp tục.</p>
+          <form onSubmit={submitAdminPassword} className="mt-4 space-y-3">
+            <label htmlFor="admin-entry-password" className="sr-only">Mật khẩu quản trị</label>
+            <input id="admin-entry-password" type="password" autoComplete="current-password" required value={adminPassword} onChange={(event) => setAdminPassword(event.target.value)} placeholder="Mật khẩu quản trị" className="min-h-[46px] w-full border border-white/20 bg-black px-3 text-base text-white placeholder:text-zinc-600" />
+            {adminLoginError && <p role="alert" className="border border-red-500/40 p-3 text-xs text-red-200">{adminLoginError}</p>}
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={adminLoginLoading} onClick={() => { setAdminPasswordOpen(false); setAdminPassword(''); setAdminLoginError(''); }} className="min-h-[44px] border border-white/20 px-3 text-sm text-zinc-300 disabled:opacity-50">Hủy</button>
+              <button type="submit" disabled={adminLoginLoading || !adminPassword} className="min-h-[44px] bg-white px-3 text-sm font-semibold text-black disabled:opacity-50">{adminLoginLoading ? 'Đang xác thực…' : 'Xác nhận'}</button>
+            </div>
+          </form>
+        </section>
+      </div>}
       {!ageAllowed && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 px-5"><section role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title" className="w-full max-w-[380px] border border-white/20 bg-[#100b1c] p-5"><p className="text-[10px] font-semibold tracking-[0.22em] text-violet-200">VITAMIN.LIVE · AGE GATE</p><h2 id="vitamin-age-title" className="mt-3 text-2xl font-bold text-white">Chỉ dành cho người trưởng thành</h2><p className="mt-2 text-sm leading-6 text-zinc-300">Nền tảng dành cho người từ đủ 18 tuổi.</p><label className="mt-4 flex items-start gap-3 border border-white/15 p-3 text-xs text-zinc-200"><input ref={ageCheckboxRef} type="checkbox" checked={ageConfirmed} onChange={(event) => setAgeConfirmed(event.target.checked)} className="mt-1 h-4 w-4" />Tôi xác nhận mình đã đủ 18 tuổi.</label><button type="button" disabled={!ageConfirmed} onClick={() => { try { window.localStorage.setItem('vitamin_age_gate_v1', 'accepted'); } catch { /* storage unavailable */ } setAgeAllowed(true); }} className="mt-4 min-h-[46px] w-full bg-white px-4 text-sm font-bold text-black disabled:opacity-40">XÁC NHẬN VÀ TIẾP TỤC</button></section></div>}
       <Analytics />
       <SpeedInsights />
