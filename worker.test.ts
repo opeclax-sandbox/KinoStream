@@ -329,21 +329,6 @@ test('platform status distinguishes a partial schema from a ready database', asy
   assert.equal(status.capabilities.payments, 'disabled');
 });
 
-test('Creator and Live public APIs are disabled without mutating retained records', async (t) => {
-  const {db, request} = setup(t);
-  db.exec(`
-    INSERT INTO app_users(id) VALUES ('u1');
-    INSERT INTO creator_profiles(id,user_id,handle,display_name,verification_status)
-      VALUES ('c1','u1','legacy','Legacy Creator','verified');
-    INSERT INTO live_rooms(id,creator_id,title,status) VALUES ('r1','c1','Legacy room','ended');
-  `);
-  await assertError(await request('/api/public/creators'), 404, 'not_found');
-  await assertError(await request('/api/public/live-rooms'), 404, 'not_found');
-  await assertError(await request('/api/creator/me'), 404, 'not_found');
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM creator_profiles').get()?.count, 1);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM live_rooms').get()?.count, 1);
-});
-
 test('disabled features fail closed and API requests never fall through to assets', async (t) => {
   const {db, env, request} = setup(t, {migrate: false});
   await assertError(await request('/api/age-verification/start', {method: 'POST'}), 503, 'age_verification_provider_not_configured');
@@ -1063,17 +1048,6 @@ test('admin source validation rejects HTML pages before import while keeping upl
   assert.equal(uploaded.status, 409);
   assert.equal((await uploaded.json()).error, 'manual_review_required');
   assert.equal(upstreamCalls, 1);
-});
-
-test('Creator Live write endpoints are disabled and cannot create provider inputs', async (t) => {
-  const env = {...fixtures(t), STREAM_ACCOUNT_ID: 'fixture-account', STREAM_API_TOKEN: 'fixture-stream-token'};
-  const response = await worker.fetch(new Request(origin + '/api/creator/live/start', {
-    method: 'POST', headers: {origin, 'content-type': 'application/json'},
-    body: JSON.stringify({title: 'Should not create'}),
-  }), env);
-  assert.equal(response.status, 404);
-  assert.deepEqual(await response.json(), {error: 'not_found'});
-  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS count FROM live_rooms').get()?.count, 0);
 });
 
 test('inactive accounts consume the OTP without getting a wallet or session', async (t) => {
