@@ -11,6 +11,7 @@ import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/me
 import {resolveAppUrl} from './utils/assetUrl';
 
 type FilterTab = 'all' | AdminSourceStatus;
+type AdminPage = 'overview' | 'review' | 'posters';
 type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
@@ -237,6 +238,8 @@ export default function AdminApp() {
     }
   };
 
+  const [adminPage, setAdminPage] = useState<AdminPage>('overview');
+  const [posterCandidateIndex, setPosterCandidateIndex] = useState<Record<string, number>>({});
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
@@ -741,6 +744,8 @@ export default function AdminApp() {
     });
   };
 
+  const posterFor = (record: AdminSourceRecord) => posterUrls[record.id] ?? record.posterCandidates?.[posterCandidateIndex[record.id] ?? 0] ?? record.thumbnailUrl ?? '';
+
   const handlePlaySource = (record: AdminSourceRecord) => {
     const previewUrl = record.streamUrl.trim();
     if (!/^https:\/\//i.test(previewUrl)) {
@@ -749,7 +754,7 @@ export default function AdminApp() {
     }
     // This is an authenticated admin-only preview. It deliberately bypasses the
     // public playback endpoint, which must continue to reject hidden/pending records.
-    setActiveVideo({...adminSourceToMediaItem(record), streamUrl: previewUrl});
+    setActiveVideo({...adminSourceToMediaItem(record), thumbnail: posterFor(record) || null, streamUrl: previewUrl});
   };
 
   const upNextForAdmin = useMemo(() => {
@@ -849,6 +854,19 @@ export default function AdminApp() {
             </div>
           </section>
 
+          <nav aria-label="Các trang quản trị" className="grid grid-cols-3 gap-1 border border-white/[0.14] bg-[#080808] p-1">
+            {([
+              ['overview', 'Tổng quan'],
+              ['review', 'Kiểm duyệt'],
+              ['posters', 'Kho ảnh bìa'],
+            ] as const).map(([page, label]) => (
+              <button key={page} type="button" onClick={() => setAdminPage(page)} aria-current={adminPage === page ? 'page' : undefined}
+                className={`min-h-[42px] border px-2 text-[11px] font-semibold ${adminPage === page ? 'border-white bg-white text-black' : 'border-transparent text-zinc-400 hover:border-white/20 hover:text-white'}`}>
+                {label}
+              </button>
+            ))}
+          </nav>
+
           {notice && (
             <div
               role="status"
@@ -873,6 +891,7 @@ export default function AdminApp() {
             </div>
           )}
 
+          {adminPage === 'overview' && <>
           <section aria-label="Tải video lên Cloudflare Stream" className="vercel-gloss rounded-none border border-white/[0.15] p-4 space-y-3">
             <div>
               <h2 className="font-display text-base font-semibold text-white flex items-center gap-2"><Upload className="h-4 w-4"/>Tải video lên Cloudflare Stream</h2>
@@ -1025,7 +1044,10 @@ export default function AdminApp() {
             </form>
           </section>
 
+          </>}
+
           {/* Moderation Queue */}
+          {adminPage === 'review' && <>
           <section aria-label="Danh sách phê duyệt nguồn tích hợp" className="space-y-3">
             <div className="relative">
               <label htmlFor="admin-source-search" className="sr-only">
@@ -1203,8 +1225,13 @@ export default function AdminApp() {
                       </div>
 
                       <div className="space-y-2 border-t border-white/[0.1] pt-3">
-                        {(posterUrls[src.id] ?? src.thumbnailUrl) && !posterImageErrors[src.id] ? (
-                          <img src={posterUrls[src.id] ?? src.thumbnailUrl} alt={'Ảnh bìa ' + src.title} loading="lazy" onError={() => setPosterImageErrors((current) => ({...current, [src.id]: true}))} onLoad={() => setPosterImageErrors((current) => ({...current, [src.id]: false}))} className="aspect-video w-full max-h-44 border border-white/[0.12] object-cover" />
+                        {posterFor(src) && !posterImageErrors[src.id] ? (
+                          <img src={posterFor(src)} alt={'Ảnh bìa ' + src.title} loading="lazy" onError={() => {
+                            const candidates = src.posterCandidates || [];
+                            const index = posterCandidateIndex[src.id] ?? 0;
+                            if (!posterUrls[src.id] && index + 1 < candidates.length) setPosterCandidateIndex((current) => ({...current, [src.id]: index + 1}));
+                            else setPosterImageErrors((current) => ({...current, [src.id]: true}));
+                          }} onLoad={() => setPosterImageErrors((current) => ({...current, [src.id]: false}))} className="aspect-video w-full max-h-44 border border-white/[0.12] object-cover" />
                         ) : (
                           <div className="flex aspect-video w-full max-h-44 items-center justify-center border border-dashed border-white/[0.18] text-xs text-zinc-500">
                             {posterImageErrors[src.id] ? 'Ảnh bìa không tải được · cần thay ảnh' : 'Chưa có ảnh bìa thật'}
@@ -1282,6 +1309,54 @@ export default function AdminApp() {
               </div>
             )}
           </section>
+          </>}
+
+          {adminPage === 'posters' && (
+            <section aria-label="Thư viện ảnh bìa kiểm duyệt" className="space-y-3">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-white">Kho ảnh bìa thật</h2>
+                <p className="mt-1 text-xs text-zinc-400">Ảnh lấy từ metadata nguồn và URL poster đã xác minh. Chạm ảnh để xem video trong trình phát quản trị.</p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {filteredSources.map((record) => {
+                  const candidates = record.posterCandidates || [];
+                  const index = posterCandidateIndex[record.id] ?? 0;
+                  const poster = posterFor(record);
+                  return (
+                    <article key={record.id} className="vercel-card min-w-0 border border-white/[0.14] p-2">
+                      <button type="button" onClick={() => handlePlaySource(record)} disabled={!record.streamUrl}
+                        className="group relative block aspect-[3/4] w-full overflow-hidden border border-white/[0.12] bg-black text-left disabled:cursor-not-allowed">
+                        {poster && !posterImageErrors[record.id] ? (
+                          <img src={poster} alt={'Ảnh bìa ' + record.title} loading="lazy"
+                            onError={() => {
+                              if (!posterUrls[record.id] && index + 1 < candidates.length) setPosterCandidateIndex((current) => ({...current, [record.id]: index + 1}));
+                              else setPosterImageErrors((current) => ({...current, [record.id]: true}));
+                            }}
+                            onLoad={() => setPosterImageErrors((current) => ({...current, [record.id]: false}))}
+                            className="h-full w-full object-cover" />
+                        ) : (
+                          <span className="flex h-full w-full items-center justify-center px-2 text-center text-[11px] text-zinc-500">{posterImageErrors[record.id] ? 'Không tải được ảnh bìa' : 'Chưa có ảnh bìa thật'}</span>
+                        )}
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/45">
+                          <span className="flex h-11 w-11 items-center justify-center border border-white/70 bg-black/75 text-white"><Play className="h-5 w-5 fill-current" /></span>
+                        </span>
+                      </button>
+                      <p className="mt-2 line-clamp-2 min-h-9 text-xs font-semibold text-white">{record.title}</p>
+                      <div className="mt-2 flex items-center justify-between gap-1">
+                        <span className="text-[10px] text-zinc-500">{candidates.length} ảnh nguồn</span>
+                        <span className="text-[10px] text-zinc-400">{STATUS_BADGE[record.status].label}</span>
+                      </div>
+                      {candidates.length > 1 && (
+                        <button type="button" onClick={() => { setPosterImageErrors((current) => ({...current, [record.id]: false})); setPosterCandidateIndex((current) => ({...current, [record.id]: (index + 1) % candidates.length})); }}
+                          className="mt-2 min-h-[34px] w-full border border-white/[0.16] text-[10px] text-zinc-300">Ảnh tiếp theo</button>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+              {filteredSources.length === 0 && <p className="border border-white/15 p-5 text-center text-xs text-zinc-500">Không có nguồn phù hợp bộ lọc.</p>}
+            </section>
+          )}
         </main>
       </div>
 
