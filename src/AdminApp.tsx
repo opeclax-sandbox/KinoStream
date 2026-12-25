@@ -12,6 +12,7 @@ import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/me
 import {resolveAppUrl} from './utils/assetUrl';
 
 type FilterTab = 'all' | AdminSourceStatus;
+type AdminPage = 'overview' | 'review' | 'posters';
 type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
