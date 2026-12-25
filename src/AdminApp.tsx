@@ -804,7 +804,7 @@ export default function AdminApp() {
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="h-4 w-4 text-white shrink-0" aria-hidden="true" />
               <span className="font-display text-base font-bold tracking-tight text-white truncate">
-                VITAMIN.LIVE Admin
+                KinoStream Admin
               </span>
             </div>
 
