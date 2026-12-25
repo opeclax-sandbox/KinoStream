@@ -1,4 +1,4 @@
-import {proxyAdminSources, validateAdminSourceUrl} from "./functions/_lib/adminSourcesProxy";
+import {proxyAdminPoster, proxyAdminSources, validateAdminSourceUrl} from "./functions/_lib/adminSourcesProxy";
 import {onRequestPost as createStreamDirectUpload} from "./functions/api/admin/stream/direct-upload";
 import {onRequestGet as getStreamUploadStatus} from "./functions/api/admin/stream/status";
 import type {Env} from "./functions/_lib/session";
@@ -29,6 +29,8 @@ type WorkerEnv = Env & {
   TELEGRAM_INGEST_WEBHOOK_SECRET?: string;
   STREAM_ACCOUNT_ID?: string;
   STREAM_API_TOKEN?: string;
+  HXX_VIDEO_API_BASE?: string;
+  VERCEL_AUTOMATION_BYPASS_SECRET?: string;
 };
 type UserRow = {id:string; email_normalized:string; display_name:string|null; role:string; account_status:string};
 const encoder = new TextEncoder();
@@ -95,8 +97,8 @@ async function currentUser(request:Request,env:WorkerEnv):Promise<UserRow|null> 
 }
 async function platformStatus(env: WorkerEnv): Promise<Response> {
   try {
-    const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('app_users','age_verifications','creator_profiles','live_rooms','live_events','memberships','wallet_accounts','wallet_ledger','payment_intents','payment_webhook_events','moderation_reports','auth_challenges','user_sessions')").all<{name:string}>();
-    const expected=["app_users","age_verifications","creator_profiles","live_rooms","live_events","memberships","wallet_accounts","wallet_ledger","payment_intents","payment_webhook_events","moderation_reports","auth_challenges","user_sessions"];
+    const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('app_users','age_verifications','memberships','wallet_accounts','wallet_ledger','payment_intents','payment_webhook_events','moderation_reports','auth_challenges','user_sessions')").all<{name:string}>();
+    const expected=["app_users","age_verifications","memberships","wallet_accounts","wallet_ledger","payment_intents","payment_webhook_events","moderation_reports","auth_challenges","user_sessions"];
     const found=new Set(rows.results.map(row=>row.name));
     return json({database:found.size===expected.length?"ready":"schema_incomplete",tablesReady:found.size,tablesExpected:expected.length,capabilities:{
       emailOtp:env.RESEND_API_KEY&&env.AUTH_EMAIL_FROM&&env.AUTH_SESSION_SECRET?"configured":"email_provider_secrets_required",
@@ -112,8 +114,8 @@ async function authStatus(env:WorkerEnv):Promise<Response>{
 async function sendOtpEmail(env:WorkerEnv,email:string,code:string):Promise<boolean>{
   if(!env.RESEND_API_KEY||!env.AUTH_EMAIL_FROM) return false;
   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"authorization":"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({
-    from:env.AUTH_EMAIL_FROM,to:[email],subject:"Mã đăng nhập VITAMIN.LIVE",
-    text:"Mã xác minh email VITAMIN.LIVE của bạn là "+code+". Mã có hiệu lực trong 10 phút. Không chia sẻ mã này với bất kỳ ai.",
+    from:env.AUTH_EMAIL_FROM,to:[email],subject:"Mã đăng nhập KinoStream",
+    text:"Mã xác minh email KinoStream của bạn là "+code+". Mã có hiệu lực trong 10 phút. Không chia sẻ mã này với bất kỳ ai.",
   })});
   return response.ok;
 }
@@ -215,102 +217,186 @@ async function membershipStatus(request:Request,env:WorkerEnv):Promise<Response>
   const rows=await env.DB.prepare("SELECT tier,status,starts_at,ends_at FROM memberships WHERE user_id=? ORDER BY created_at DESC LIMIT 10").bind(user.id).all();
   return json({items:rows.results,purchasesEnabled:false});
 }
-// Public catalog and per-source playback live on the HGXXX admin API. Proxy them
-// through this Worker so the browser only ever talks to one origin and no
-// workers.dev hostname is baked into the bundle.
+function isSafePlaybackUrl(value:unknown):value is string{
+  if(typeof value!=="string"||!value.trim())return false;
+  try{
+    const url=new URL(value.trim());
+    return url.protocol==="https:"&&Boolean(url.hostname)&&!url.username&&!url.password;
+  }catch{return false;}
+}
+function normalizeWorkerPlaybackSources(value:unknown):Array<Record<string,string>>{
+  if(!Array.isArray(value))return [];
+  const seen=new Set<string>();
+  const sources:Array<Record<string,string>>=[];
+  for(const candidate of value){
+    if(!candidate||typeof candidate!=="object"||Array.isArray(candidate))continue;
+    const source=candidate as Record<string,unknown>;
+    if(!isSafePlaybackUrl(source.url))continue;
+    const url=source.url.trim();
+    if(seen.has(url))continue;
+    seen.add(url);
+    sources.push({
+      url,
+      ...(typeof source.type==="string"?{type:source.type.slice(0,80)}:{}),
+      ...(typeof source.label==="string"?{label:source.label.slice(0,120)}:{}),
+    });
+  }
+  return sources;
+}
+function isApprovedPublicVod(item:Record<string,unknown>):boolean{
+  if(String(item.status||item.moderation_status||"").toLowerCase()!=="approved")return false;
+  // Never publish a catalog card unless the upstream has a verified, playable HTTPS source.
+  if(item.playback_available!==true)return false;
+  let metadata:Record<string,unknown>={};
+  if(typeof item.metadata_json==="string"&&item.metadata_json.trim()){
+    try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;else return false;}catch{return false;}
+  }
+  if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata={...metadata,...item.metadata as Record<string,unknown>};
+  const sources=[item,metadata];
+  const truthy=(value:unknown)=>value===true||value===1||value==="1"||value==="true";
+  const liveFlags=["isLive","is_live","live","is_live_stream","isLiveStream","live_enabled"];
+  if(sources.some((source)=>liveFlags.some((key)=>truthy(source[key]))))return false;
+  const liveMarkers=new Set(["live","livestream","live_stream","stream_live","telegram_live","streaming","on_air","đang_live"]);
+  const liveFields=["type","kind","media_type","content_type","stream_type","playback_type","status","category","room_type","live_status"];
+  if(sources.some((source)=>liveFields.some((key)=>{
+    const value=source[key];
+    if(typeof value!=="string")return false;
+    const normalized=value.trim().toLowerCase().replace(/[\s-]+/g,"_");
+    return liveMarkers.has(normalized)||normalized.includes("telegram_live");
+  })))return false;
+  const identityText=[item.title,item.description,metadata.title,metadata.description].filter((value)=>typeof value==="string").join(" ");
+  if(/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(identityText))return false;
+  const sourceUrls=[item.stream_url,item.source_url,item.manifest_url,metadata.stream_url,metadata.source_url,metadata.manifest_url];
+  if(sourceUrls.some((value)=>typeof value==="string"&&/\/live-bvc\/|\/live\//i.test(value)))return false;
+  return true;
+}
+
 async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Response>{
   const path=new URL(request.url).pathname;
   const isCatalog=path==="/api/video-catalog";
   const playbackMatch=new RegExp("^/api/video-sources/([^/]+)/playback$").exec(path);
   if(!isCatalog&&!playbackMatch)return json({error:"not_found"},404);
-  try{if(!env.AI_BOT_API_BASE||new URL(env.AI_BOT_API_BASE).protocol!=="https:")return json({error:"catalog_upstream_not_configured"},503);}catch{return json({error:"catalog_upstream_not_configured"},503);}
-  let upstreamPath="/api/video-catalog";
+
+  // Prefer the HXX API when configured. It owns rights, publication, age,
+  // consent and safe-source verification; the legacy AI Bot API is fallback only.
+  const hxxBase=typeof env.HXX_VIDEO_API_BASE==="string"?env.HXX_VIDEO_API_BASE.trim():"";
+  const useHxx=Boolean(hxxBase);
+  const apiBase=useHxx?hxxBase:env.AI_BOT_API_BASE;
+  try{if(!apiBase||new URL(apiBase).protocol!=="https:")return json({error:"catalog_upstream_not_configured"},503);}catch{return json({error:"catalog_upstream_not_configured"},503);}
   const headers:Record<string,string>={accept:"application/json","user-agent":"KinoStream-Worker/1.0"};
-  if(isCatalog){
-    if(!env.ADMIN_TOKEN)return json({error:"catalog_upstream_not_configured"},503);
-    upstreamPath="/api/admin/video-sources";
-    headers.authorization="Bearer "+env.ADMIN_TOKEN;
-  }else if(playbackMatch){
-    let id:string;
-    try{id=decodeURIComponent(playbackMatch[1]);}catch{return json({error:"invalid_id"},400);}
-    if(!id||id.length>256||id.includes("/")||id.includes("\\")||id==="."||id==="..")return json({error:"invalid_id"},400);
-    upstreamPath="/api/video-sources/"+encodeURIComponent(id)+"/playback";
-  }
+  if(useHxx&&env.VERCEL_AUTOMATION_BYPASS_SECRET)headers["x-vercel-protection-bypass"]=env.VERCEL_AUTOMATION_BYPASS_SECRET;
   try{
-    if(!isCatalog){
-      const upstream=await fetch(new URL(upstreamPath,env.AI_BOT_API_BASE),{method:"GET",redirect:"error",headers});
-      if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath});return json({error:"playback_unavailable"},upstream.status===404?404:502);}
-      return new Response(upstream.body,{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
-    }
-    const sourceRows:Array<Record<string,unknown>>=[];
-    const seenSourceIds=new Set<string>();
-    const pageSize=500;
-    let offset=0;
-    for(let page=0;page<20;page++){
-      const pageUrl=new URL(upstreamPath,env.AI_BOT_API_BASE);
-      pageUrl.searchParams.set("limit",String(pageSize));
-      pageUrl.searchParams.set("offset",String(offset));
-      const upstream=await fetch(pageUrl,{method:"GET",redirect:"error",headers});
-      if(!upstream.ok){console.error("KinoStream upstream API returned non-OK response",{status:upstream.status,path:upstreamPath,offset});return json({error:"catalog_unavailable"},upstream.status===404?404:502);}
-      const payload=await upstream.json() as {items?:Array<Record<string,unknown>>};
-      const pageItems=Array.isArray(payload.items)?payload.items:[];
-      if(pageItems.length===0)break;
-      let added=0;
-      for(const item of pageItems){
-        const sourceId=typeof item.id==="string"?item.id:"";
-        if(!sourceId||seenSourceIds.has(sourceId))continue;
-        seenSourceIds.add(sourceId);
-        sourceRows.push(item);
-        added++;
+    if(isCatalog){
+      const params=new URL(request.url).searchParams;
+      const requestedLimit=Number(params.get("limit")||(useHxx?100:200));
+      const limit=Number.isFinite(requestedLimit)?Math.min(useHxx?100:200,Math.max(1,Math.floor(requestedLimit))):(useHxx?100:200);
+      const requestedOffset=Number(params.get("offset")||0);
+      const offset=Number.isFinite(requestedOffset)?Math.max(0,Math.floor(requestedOffset)):0;
+      const upstreamUrl=useHxx
+        ?new URL("/api/videos",apiBase)
+        :new URL("/api/video-catalog",apiBase);
+      if(useHxx){
+        upstreamUrl.searchParams.set("page",String(Math.floor(offset/limit)+1));
+        upstreamUrl.searchParams.set("limit",String(limit));
+      }else{
+        upstreamUrl.searchParams.set("limit",String(limit));
+        upstreamUrl.searchParams.set("offset",String(offset));
       }
-      if(pageItems.length<pageSize||added===0)break;
-      offset+=pageItems.length;
+      const upstream=await fetch(upstreamUrl,{method:"GET",redirect:"error",headers});
+      if(!upstream.ok){
+        console.error("KinoStream public catalog upstream returned non-OK response",{status:upstream.status,useHxx});
+        return json({error:"catalog_unavailable"},upstream.status===404?404:502);
+      }
+      const payload=await upstream.json() as {items?:Array<Record<string,unknown>>;total?:number;has_more?:boolean};
+      const raw=Array.isArray(payload.items)?payload.items:[];
+      const items=raw.flatMap((source)=>{
+        const item=useHxx?{
+          ...source,
+          status:"approved",
+          playback_available:source.playback_available===true,
+          stream_type:source.playback_type,
+          thumbnail_url:source.poster_url,
+          provider:"HXX",
+        }:source;
+        if(!isApprovedPublicVod(item))return [];
+        const id=typeof item.id==="string"?item.id:"";
+        const title=typeof item.title==="string"?item.title.trim():"";
+        if(!id||!title)return [];
+        const thumbnail=typeof item.thumbnail_url==="string"&&isSafePlaybackUrl(item.thumbnail_url)
+          ?item.thumbnail_url.trim():null;
+        // HXX cards require a real HTTPS poster; never substitute a generated placeholder.
+        if(useHxx&&!thumbnail)return [];
+        // The current player supports MP4 and HLS, not embedded iframe players.
+        if(useHxx&&!["mp4","hls"].includes(String(item.stream_type||"").toLowerCase()))return [];
+        return [{
+          id,title,
+          description:typeof item.description==="string"?item.description:"",
+          category:typeof item.category==="string"?item.category:"cinema",
+          provider:typeof item.provider==="string"?item.provider:"video",
+          stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected VOD",
+          thumbnail_url:thumbnail,
+          status:"approved",
+          created_at:typeof item.created_at==="string"?item.created_at:null,
+        }];
+      });
+      const hasMore=payload.has_more===true;
+      const total=Number.isFinite(Number(payload.total))?Number(payload.total):(useHxx?offset+items.length+(hasMore?limit:0):items.length);
+      return json({items,total,limit,offset,has_more:hasMore},200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
     }
-    const items=sourceRows.flatMap((item)=>{
-      const status=String(item.status||item.moderation_status||"pending_review").toLowerCase();
-      // Public catalog is fail-closed: pending, processing, rejected and unknown
-      // records never appear on the storefront.
-      if(status!=="approved")return [];
-      const id=typeof item.id==="string"?item.id:"";
-      const title=typeof item.title==="string"?item.title.trim():"";
-      if(!id||!title)return [];
-      let metadata:Record<string,unknown>={};
-      if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata=item.metadata as Record<string,unknown>;
-      else if(typeof item.metadata_json==="string"){try{const parsed=JSON.parse(item.metadata_json);if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;}catch{/* Ignore malformed optional metadata. */}}
-      const rightsStatus=String(item.rights_status??metadata.rights_status??"").toLowerCase();
-      const publicationStatus=String(item.publication_status??metadata.publication_status??"").toLowerCase();
-      const evidenceRefs=[item.distribution_evidence_ref??metadata.distribution_evidence_ref,item.age_evidence_ref??metadata.age_evidence_ref,item.consent_evidence_ref??metadata.consent_evidence_ref];
-      const evidenceFlags=[item.distribution_rights_verified??metadata.distribution_rights_verified,item.age_verified??metadata.age_verified,item.consent_verified??metadata.consent_verified];
-      const validUntil=Date.parse(String(item.valid_until??metadata.valid_until??""));
-      const attestationId=item.verification_attestation_id??metadata.verification_attestation_id;
-      const verificationMethod=item.verification_method??metadata.verification_method;
-      if(!["approved","cleared","licensed"].includes(rightsStatus)||
-        !["published","public","active"].includes(publicationStatus)||
-        evidenceRefs.some((value)=>typeof value!=="string"||!value.trim())||
-        evidenceFlags.some((value)=>value!==true)||
-        verificationMethod!=="server_evidence_verifier"||
-        typeof attestationId!=="string"||!attestationId.trim()||
-        !Number.isFinite(validUntil)||validUntil<=Date.now())return [];
-      const safetyStatus=String(item.safety_classification??item.moderation_status??metadata.safety_classification??metadata.moderation_status??"").toUpperCase();
-      if(["BLOCKED_18+","CHILD_SEXUAL_EXPLOITATION","REJECTED","BLOCKED","UNSAFE"].includes(safetyStatus))return [];
-      const provider=typeof item.provider==="string"?item.provider:"video";
-      const streamUrl=typeof item.stream_url==="string"?item.stream_url:"";
-      const imageValues=[item.thumbnail_url,item.thumbnail,item.poster_url,item.poster,item.cover_url,item.cover,item.image_url,item.image,metadata.thumbnail_url,metadata.thumbnail,metadata.poster_url,metadata.poster,metadata.cover_url,metadata.cover,metadata.image_url,metadata.image];
-      const directThumbnail=imageValues.find((value)=>typeof value==="string"&&value.trim().length>0);
-      const streamUid=typeof metadata.stream_uid==="string"?metadata.stream_uid:"";
-      const streamMatch=/^https:\/\/videodelivery\.net\/([a-zA-Z0-9_-]{8,128})\/manifest\/video\.m3u8(?:[?#].*)?$/i.exec(streamUrl);
-      const cloudflareUid=/^[a-zA-Z0-9_-]{8,128}$/.test(streamUid)?streamUid:streamMatch?.[1]||"";
-      const thumbnail=typeof directThumbnail==="string"?directThumbnail.trim():cloudflareUid?"https://videodelivery.net/"+encodeURIComponent(cloudflareUid)+"/thumbnails/thumbnail.jpg?time=1s":null;
-      return [{id,title,description:typeof item.description==="string"?item.description:"",category:typeof item.category==="string"?item.category:"cinema",provider,stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected stream",thumbnail_url:thumbnail,status:"approved",created_at:typeof item.created_at==="string"?item.created_at:null}];
-    });
-    return json({items,total:items.length});
+
+    let id:string;
+    try{id=decodeURIComponent(playbackMatch![1]);}catch{return json({error:"invalid_id"},400);}
+    if(!id||id.length>256||id.includes("/")||id.includes("\\")||id==="."||id==="..")return json({error:"invalid_id"},400);
+
+    const upstreamUrl=useHxx
+      ?new URL("/api/videos/"+encodeURIComponent(id)+"/playback",apiBase)
+      :new URL("/api/video-sources/"+encodeURIComponent(id)+"/playback",apiBase);
+    const upstream=await fetch(upstreamUrl,{method:"GET",redirect:"error",headers});
+    if(!upstream.ok){
+      const status=[403,404,423].includes(upstream.status)?upstream.status:502;
+      const error=upstream.status===403||upstream.status===423?"playback_not_authorized":"playback_unavailable";
+      let reason:string|undefined;
+      try{const body=await upstream.json() as {reason?:unknown};if(typeof body.reason==="string")reason=body.reason;}catch{/* non-JSON error */}
+      console.error("KinoStream upstream playback request was rejected",{status:upstream.status,useHxx,reason});
+      return json({error,...(reason?{reason}:{})},status);
+    }
+
+    const payload=await upstream.json() as Record<string,unknown>;
+    if(useHxx){
+      const player=payload.player&&typeof payload.player==="object"&&!Array.isArray(payload.player)
+        ?payload.player as Record<string,unknown>:null;
+      const kind=typeof player?.kind==="string"?player.kind.toLowerCase():"";
+      const playerUrl=player?.url;
+      if(!player||!["mp4","hls"].includes(kind)||!isSafePlaybackUrl(playerUrl)){
+        return json({error:"playback_source_missing",reason:"unsupported_or_invalid_hxx_player"},502);
+      }
+      const url=playerUrl.trim();
+      const lowerPath=new URL(url).pathname.toLowerCase();
+      if((kind==="hls"&&!lowerPath.endsWith(".m3u8"))||(kind==="mp4"&&!lowerPath.endsWith(".mp4"))){
+        return json({error:"playback_source_missing",reason:"hxx_player_format_mismatch"},502);
+      }
+      return json({
+        video_id:id,
+        stream_url:url,
+        sources:[{url,type:kind==="hls"?"application/vnd.apple.mpegurl":"video/mp4",label:kind.toUpperCase()}],
+      },200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
+    }
+
+    const primary=isSafePlaybackUrl(payload.stream_url)?payload.stream_url.trim():null;
+    const sources=normalizeWorkerPlaybackSources(payload.sources);
+    if(!primary&&sources.length===0)return json({error:"playback_source_missing",message:"No valid HTTPS playback URL was returned by the upstream provider."},502);
+    if(primary)payload.stream_url=primary;
+    else delete payload.stream_url;
+    if(Array.isArray(payload.sources))payload.sources=sources;
+    return json(payload,200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
   }catch(error){
     const errorName=error instanceof Error?error.name:"UnknownError";
     const errorMessage=(error instanceof Error?error.message:"Unknown error").replace(new RegExp("https?://[^ ]+","g"),"<upstream-url>").split(String.fromCharCode(10)).join(" ").split(String.fromCharCode(13)).join(" ").slice(0,160);
-    console.error("KinoStream upstream API request failed",{errorName,errorMessage,path:upstreamPath});
+    console.error("KinoStream upstream API request failed",{errorName,errorMessage,path,useHxx});
     return json({error:isCatalog?"catalog_unavailable":"playback_unavailable"},502);
   }
 }
+
 export default {
  async fetch(request:Request,env:WorkerEnv):Promise<Response>{
   const url=new URL(request.url),context={request,env};
@@ -318,6 +404,7 @@ export default {
   if(url.pathname==="/api/session/login")return request.method==="POST"?adminLogin(context):methodNotAllowed();
   if(url.pathname==="/api/session/logout")return request.method==="POST"?adminLogout(context):methodNotAllowed();
   if(url.pathname==="/api/admin/video-sources/validate")return request.method==="POST"?validateAdminSourceUrl(context):methodNotAllowed();
+  if(url.pathname==="/api/admin/poster")return request.method==="GET"?proxyAdminPoster(context):methodNotAllowed();
   if(url.pathname==="/api/admin/video-sources"||url.pathname.startsWith("/api/admin/video-sources/"))return proxyAdminSources(context);
   if(url.pathname==="/api/admin/videos")return request.method==="GET"?listAdminVideos(context):methodNotAllowed();
   const streamStatusMatch=url.pathname.match(new RegExp("^/api/admin/stream/([^/]+)/status$"));
@@ -338,7 +425,6 @@ export default {
   if(url.pathname==="/api/auth/logout")return request.method==="POST"?logoutUser(request,env):methodNotAllowed();
   if(url.pathname==="/api/auth/profile")return request.method==="PATCH"?updateProfile(request,env):methodNotAllowed();
   if(url.pathname==="/api/me/membership")return request.method==="GET"?membershipStatus(request,env):methodNotAllowed();
-  if(url.pathname==="/api/public/telegram/live")return json({error:"not_found"},404);
    if(url.pathname.startsWith("/api/telegram/")||url.pathname.startsWith("/api/public/telegram/")){
    const telegramContext={request,env};
    if(request.method==="GET")return telegramGet(telegramContext);

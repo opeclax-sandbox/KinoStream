@@ -1,5 +1,6 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowLeft,RefreshCw,Plus,ShieldCheck,Video,ExternalLink} from 'lucide-react';
+import {Analytics} from '@vercel/analytics/react';
 import {SpeedInsights} from '@vercel/speed-insights/react';
 
 type Source={id:string;label:string;source_type:string;telegram_peer_ref:string;ingest_mode:string;enabled:number;status:string;last_seen_at?:string|null};
@@ -67,5 +68,5 @@ export default function TelegramSourceApp(){
  <section className="mt-4 space-y-3 border border-white/15 p-3"><div className="flex items-center justify-between"><h2 className="font-semibold">Ảnh bài đăng ứng viên</h2><span className="text-xs text-zinc-500">{assets.length} liên kết</span></div>{assets.length===0?<p className="text-sm text-zinc-500">Chưa có ảnh tham chiếu. Ảnh gốc chưa được connector cung cấp.</p>:assets.map(a=><article key={a.id} className="flex items-start justify-between gap-3 border-t border-white/10 py-3"><div className="min-w-0"><p className="text-xs text-zinc-400">{a.source_label} · {a.message_date||'Ngày chưa rõ'}</p><p className="mt-1 line-clamp-2 text-sm">{a.caption_text||'Bài ảnh Telegram #'+a.telegram_post_url.split('/').pop()}</p><a href={a.telegram_post_url} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs underline">Mở ảnh gốc trên Telegram <ExternalLink size={12}/></a></div></article>)}</section>
  
  <footer className="flex items-center justify-between py-5 text-xs text-zinc-600"><span>{loading?'Đang tải…':'Preview control plane'}</span><a href="https://github.com/opeclax-sandbox/KinoStream/tree/feature/telegram-video-source" className="flex items-center gap-1">Source <ExternalLink size={12}/></a></footer>
- </div><SpeedInsights /></main>;
+ </div><Analytics /><SpeedInsights /></main>;
 }

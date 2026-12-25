@@ -51,7 +51,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       body: JSON.stringify({
         maxDurationSeconds: 14400,
         requireSignedURLs: false,
-        meta: {name: filename, source: "VITAMIN.LIVE admin upload"},
+        meta: {name: filename, source: "KinoStream admin upload"},
       }),
     },
   );

@@ -110,7 +110,6 @@ async function importTelegramHistory(context:Context,body:Record<string,unknown>
 
 export async function onRequestGet(context:Context):Promise<Response>{
   const path=new URL(context.request.url).pathname;
-  if(path==="/api/telegram/live"||path==="/api/public/telegram/live")return json({error:"not_found"},404);
   if(path==="/api/telegram/connector/sources"||path==="/api/telegram/connector/outputs"){
     if(!(await verifyConnectorRequest(context)))return json({error:"invalid_connector_signature"},401);
     try{
@@ -122,8 +121,10 @@ export async function onRequestGet(context:Context):Promise<Response>{
   }
   try{
     if(path==="/api/public/telegram/media")return publicMedia(context);
+    if(!["/api/telegram/sources","/api/telegram/media","/api/telegram/outputs"].includes(path))return json({error:"not_found"},404);
     const denied=await admin(context);if(denied)return denied;
-    if(path==="/api/telegram/sources"){
+    if(path==="/api/telegram/history/import")return importTelegramHistory(context,body);
+  if(path==="/api/telegram/sources"){
       const rows=await context.env.DB.prepare("SELECT id,label,source_type,telegram_peer_ref,connector_ref,'library' AS ingest_mode,enabled,status,last_seen_at,last_error_code,created_at,updated_at FROM telegram_sources ORDER BY created_at DESC").all();
       return json({items:rows.results});
     }
@@ -145,6 +146,7 @@ export async function onRequestGet(context:Context):Promise<Response>{
 export async function onRequestPost(context:Context):Promise<Response>{
   const path=new URL(context.request.url).pathname;
   if(path==="/api/telegram/ingest/webhook")return ingestWebhook(context);
+  if(path!=="/api/telegram/sources"&&path!=="/api/telegram/outputs")return json({error:"not_found"},404);
   const denied=await admin(context,true);if(denied)return denied;
   let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
   if(path==="/api/telegram/history/import")return importTelegramHistory(context,body);
@@ -171,13 +173,13 @@ export async function onRequestPost(context:Context):Promise<Response>{
   return json({error:"not_found"},404);
 }
 export async function onRequestPatch(context:Context):Promise<Response>{
-  const denied=await admin(context,true);if(denied)return denied;
   const path=new URL(context.request.url).pathname;
-  if(path.startsWith("/api/telegram/live/"))return json({error:"not_found"},404);
-  let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
   const sourceMatch=path.match(/^\/api\/telegram\/sources\/([^/]+)$/);
   const reviewMatch=path.match(/^\/api\/telegram\/media\/([^/]+)\/review$/);
   const outputMatch=path.match(/^\/api\/telegram\/outputs\/([^/]+)$/);
+  if(!sourceMatch&&!reviewMatch&&!outputMatch)return json({error:"not_found"},404);
+  const denied=await admin(context,true);if(denied)return denied;
+  let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
   try{
     if(sourceMatch){
       const id=decodeURIComponent(sourceMatch[1]);if(!ID_RE.test(id))return json({error:"invalid_id"},400);
