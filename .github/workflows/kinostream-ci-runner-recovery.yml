@@ -20,7 +20,7 @@ concurrency:
 jobs:
   verify:
     name: Typecheck, tests and production build (no deploy)
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -31,7 +31,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
       - name: TypeScript typecheck
         run: npm run lint
       - name: Worker and API tests
