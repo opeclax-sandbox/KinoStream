@@ -453,7 +453,7 @@ test('public catalog exposes only approved cards with a verified playable source
         {id: 'missing-playback-1', title: 'Approved without playback URL', status: 'approved', thumbnail_url: 'https://img.example.test/no-playback.jpg'},
         {id: 'missing-poster-1', title: 'Approved without poster', status: 'approved'},
         {id: 'invalid-poster-1', title: 'Approved with invalid poster', status: 'approved', thumbnail_url: 'javascript:alert(1)'},
-      ], total: 6, limit: 200, offset: 0, has_more: false});
+      ], total: 1, limit: 200, offset: 0, has_more: false});
     }
     if (url.pathname === '/api/video-sources/missing-source/playback') return Response.json({message: 'source unavailable'});
     assert.equal(url.pathname, '/api/video-sources/approved-1/playback');
@@ -468,8 +468,7 @@ test('public catalog exposes only approved cards with a verified playable source
   assert.equal(payload.total, 1);
   assert.equal(payload.has_more, false);
   assert.deepEqual(payload.items.map(({id}) => id), ['approved-1']);
-  assert.equal(payload.items.find(item => item.id === 'missing-poster-1')?.thumbnail_url, null);
-  assert.equal(payload.items.find(item => item.id === 'invalid-poster-1')?.thumbnail_url, null);
+  assert.equal(payload.items[0].thumbnail_url, 'https://img.example.test/approved.jpg');
 
   const playback = await request('/api/video-sources/approved-1/playback');
   assert.equal(playback.status, 200);
