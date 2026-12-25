@@ -299,6 +299,65 @@ jobs:
           fi
           echo "Admin login, same-origin poster proxy, image MIME and non-empty image body verified after $ATTEMPT candidate(s)."
 
+      - name: Verify real Preview admin approval tap feedback (read-only)
+        env:
+          ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { chromium, webkit } from '@playwright/test';
+
+          const baseURL = process.env.PREVIEW_URL;
+          const password = process.env.ADMIN_PASSWORD;
+          assert.ok(baseURL && password, 'Preview URL and admin password are required');
+
+          for (const [name, browserType] of [['mobile-chromium', chromium], ['mobile-webkit', webkit]]) {
+            const browser = await browserType.launch({ headless: true });
+            const context = await browser.newContext({
+              viewport: { width: 390, height: 844 },
+              deviceScaleFactor: name === 'mobile-webkit' ? 3 : 1,
+              isMobile: true,
+              hasTouch: true,
+              userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+            });
+            const page = await context.newPage();
+            const errors = [];
+            page.on('pageerror', error => errors.push('pageerror: ' + error.message));
+            page.on('console', message => { if (message.type() === 'error') errors.push('console: ' + message.text()); });
+            try {
+              const response = await page.goto(baseURL + '/admin.html', { waitUntil: 'domcontentloaded' });
+              assert.equal(response?.status(), 200, name + ': admin page must return HTTP 200');
+              await page.locator('#hgxxx-admin-password').fill(password);
+              await page.getByRole('button', { name: 'Đăng nhập' }).tap();
+              const panel = page.locator('section[aria-label^="Duyệt thủ công "]').first();
+              await panel.waitFor({ state: 'visible', timeout: 30000 });
+              const button = panel.getByRole('button', { name: 'PHÊ DUYỆT VIDEO' });
+              await button.scrollIntoViewIfNeeded();
+              const hit = await button.evaluate(el => {
+                const r = el.getBoundingClientRect();
+                const x = Math.max(0, Math.min(innerWidth - 1, r.left + r.width / 2));
+                const y = Math.max(0, Math.min(innerHeight - 1, r.top + r.height / 2));
+                const top = document.elementFromPoint(x, y);
+                return { disabled: el.disabled, tagAtTap: top?.tagName, topClass: top?.getAttribute('class') || '', receivesTap: !!top && el.contains(top) };
+              });
+              assert.equal(hit.disabled, false, name + ': approval button unexpectedly disabled: ' + JSON.stringify(hit));
+              assert.equal(hit.receivesTap, true, name + ': another element intercepts the tap: ' + JSON.stringify(hit));
+              await button.tap();
+              await panel.locator('[role="alert"]').waitFor({ state: 'visible', timeout: 8000 });
+              const feedback = await panel.locator('[role="alert"]').innerText();
+              assert.match(feedback, /tích đủ bốn xác nhận kiểm duyệt/i, name + ': unexpected feedback: ' + feedback);
+              console.log(name + ': real Preview tap received; inline validation feedback shown; no approval write sent.');
+            } catch (error) {
+              console.error(name + ': live tap verification failed: ' + (error?.stack || error));
+              console.error(name + ': browser errors: ' + JSON.stringify(errors));
+              throw error;
+            } finally {
+              await context.close();
+              await browser.close();
+            }
+          }
+          NODE
+
       - name: Verify Worker catalog, real posters and playback proxy
         run: |
           set -euo pipefail
