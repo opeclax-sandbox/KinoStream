@@ -299,42 +299,81 @@ jobs:
           fi
           echo "Admin login, same-origin poster proxy, image MIME and non-empty image body verified after $ATTEMPT candidate(s)."
 
-      - name: Verify Worker catalog, real posters and playback proxy
+      - name: Verify complete Worker catalog, real posters and playback proxy
         run: |
           set -euo pipefail
-          CATALOG_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-catalog-headers.txt --output /tmp/worker-catalog.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog")"
-          echo "Worker catalog HTTP status: $CATALOG_STATUS"
-          if [[ "$CATALOG_STATUS" != "200" ]]; then cat /tmp/worker-catalog-headers.txt; cat /tmp/worker-catalog.json; exit 1; fi
-          jq -e '.items | type == "array" and all(.[]; .status == "approved")' /tmp/worker-catalog.json >/dev/null
-          COUNT="$(jq '.items | length' /tmp/worker-catalog.json)"
-          echo "Preview eligible VOD count: $COUNT"
-          echo "Preview VOD records with HTTPS poster URLs: $(jq '[.items[] | select((.thumbnail_url // "") | startswith("https://"))] | length' /tmp/worker-catalog.json)"
+          mkdir -p /tmp/worker-catalog-pages
+          offset=0
+          page=0
+          while (( page < 20 )); do
+            file="/tmp/worker-catalog-pages/$page.json"
+            status="$(curl --silent --show-error --output "$file" --write-out '%{http_code}' "$PREVIEW_URL/api/video-catalog?limit=200&offset=$offset")"
+            echo "Worker catalog page $page (offset=$offset) HTTP status: $status"
+            if [[ "$status" != "200" ]]; then cat "$file"; exit 1; fi
+            count="$(jq '.items | length' "$file")"
+            echo "Worker public cards on page $page: $count"
+            (( count > 0 )) || break
+            has_more="$(jq -r '.has_more // false' "$file")"
+            [[ "$has_more" == "true" ]] || break
+            offset=$((offset + 200))
+            page=$((page + 1))
+          done
+          jq -s '{items:(map(.items // []) | add | unique_by(.id))}' /tmp/worker-catalog-pages/*.json > /tmp/worker-catalog-all.json
+          jq -e '.items | type == "array" and all(.[]; .status == "approved")' /tmp/worker-catalog-all.json >/dev/null
+          COUNT="$(jq '.items | length' /tmp/worker-catalog-all.json)"
+          POSTER_COUNT="$(jq '[.items[] | select((.thumbnail_url // "") | startswith("https://"))] | length' /tmp/worker-catalog-all.json)"
+          echo "Complete public approved-card count: $COUNT"
+          echo "Public cards with HTTPS poster URLs: $POSTER_COUNT"
           if [[ "$COUNT" == "0" ]]; then
-            echo "No source currently meets all publication, rights and safety gates. Preview is deployed safely, but no VOD playback or poster can be verified yet."
-            exit 0
+            echo "No approved records are currently public. Preview deployment is not considered complete."
+            exit 1
           fi
-          SOURCE_ID="$(jq -r '.items[0].id' /tmp/worker-catalog.json)"
-          COVER_URL="$(jq -r '[.items[].thumbnail_url | select(type == "string" and startswith("https://"))][0] // empty' /tmp/worker-catalog.json)"
-          if [[ -n "$COVER_URL" ]]; then
-            COVER_RESULT="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 20 "$COVER_URL")"
-            echo "Real poster fetch result: $COVER_RESULT"
-            COVER_TYPE="${COVER_RESULT#* }"
-            if [[ "$COVER_TYPE" != image/* ]]; then echo "Poster URL did not return an image content type."; exit 1; fi
-          else
-            echo "No real HTTPS poster URL exists in the eligible public catalog."
+
+          COVER_VERIFIED=0
+          ATTEMPT=0
+          while IFS= read -r COVER_URL; do
+            ATTEMPT=$((ATTEMPT + 1))
+            result="$(curl --location --silent --show-error --range 0-0 --output /dev/null --write-out '%{http_code}|%{content_type}' --max-time 20 "$COVER_URL" 2>/dev/null || true)"
+            code="${result%%|*}"
+            mime="${result#*|}"
+            if [[ "$code" == 2?? && "$mime" == image/* ]]; then
+              COVER_VERIFIED=1
+              echo "Real public poster verified: $mime (candidate $ATTEMPT)"
+              break
+            fi
+            if (( ATTEMPT >= 20 )); then break; fi
+          done < <(jq -r '.items[].thumbnail_url | select(type == "string" and startswith("https://"))' /tmp/worker-catalog-all.json)
+          if [[ "$POSTER_COUNT" -gt 0 && "$COVER_VERIFIED" != "1" ]]; then
+            echo "No reachable image was found in the first $ATTEMPT public poster candidates."
+            exit 1
           fi
-          PLAYBACK_STATUS="$(curl --silent --show-error --dump-header /tmp/worker-playback-headers.txt --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback")"
-          echo "Worker playback HTTP status: $PLAYBACK_STATUS"
-          if [[ "$PLAYBACK_STATUS" != "200" ]]; then cat /tmp/worker-playback-headers.txt; cat /tmp/worker-playback.json; exit 1; fi
-          STREAM_URL="$(jq -r '.stream_url // empty' /tmp/worker-playback.json)"
-          if [[ "$STREAM_URL" != https://* ]]; then echo "Worker playback did not return a verified HTTPS stream URL."; exit 1; fi
-          STREAM_RESULT="$(curl --location --silent --show-error --range 0-4095 --output /dev/null --write-out '%{http_code} %{content_type}' --max-time 30 "$STREAM_URL")"
-          echo "Verified stream fetch result: $STREAM_RESULT"
-          STREAM_STATUS="${STREAM_RESULT%% *}"
-          STREAM_TYPE="${STREAM_RESULT#* }"
-          if [[ "$STREAM_STATUS" != 200 && "$STREAM_STATUS" != 206 ]]; then echo "Playback URL did not return a successful media response."; exit 1; fi
-          case "$STREAM_TYPE" in
-            video/*|application/vnd.apple.mpegurl|application/x-mpegURL|application/octet-stream) ;;
-            *) echo "Playback URL did not return a supported video or HLS content type."; exit 1 ;;
-          esac
-          echo "Worker catalog, real poster and playback proxy verified."
+
+          if [[ ! -s /tmp/admin-source-catalog-all.json ]]; then echo "Admin catalog artifact missing; cannot select a playback source."; exit 1; fi
+          PLAYBACK_VERIFIED=0
+          ATTEMPT=0
+          while IFS= read -r SOURCE_ID; do
+            ATTEMPT=$((ATTEMPT + 1))
+            playback_status="$(curl --silent --show-error --output /tmp/worker-playback.json --write-out '%{http_code}' "$PREVIEW_URL/api/video-sources/$SOURCE_ID/playback" || true)"
+            echo "Playback candidate $ATTEMPT ($SOURCE_ID) HTTP status: $playback_status"
+            if [[ "$playback_status" == "200" ]] && jq -e '.stream_url | type == "string" and startswith("https://")' /tmp/worker-playback.json >/dev/null; then
+              STREAM_URL="$(jq -r '.stream_url' /tmp/worker-playback.json)"
+              stream_result="$(curl --location --silent --show-error --range 0-4095 --output /dev/null --write-out '%{http_code}|%{content_type}' --max-time 30 "$STREAM_URL" 2>/dev/null || true)"
+              stream_code="${stream_result%%|*}"
+              stream_type="${stream_result#*|}"
+              if [[ "$stream_code" == "200" || "$stream_code" == "206" ]]; then
+                case "$stream_type" in
+                  video/*|application/vnd.apple.mpegurl|application/x-mpegURL|application/octet-stream)
+                    PLAYBACK_VERIFIED=1
+                    echo "Real VOD playback verified: $stream_type"
+                    break
+                    ;;
+                esac
+              fi
+            fi
+            if (( ATTEMPT >= 50 )); then break; fi
+          done < <(jq -r '[.items[] | select((.status // .moderation_status // "") == "approved" and ((.stream_url // "") | startswith("https://")))] | .[].id' /tmp/admin-source-catalog-all.json)
+          if [[ "$PLAYBACK_VERIFIED" != "1" ]]; then
+            echo "No approved HTTPS VOD source passed the public playback proxy in the first $ATTEMPT candidates."
+            exit 1
+          fi
+          echo "Complete public catalog, real poster and real VOD playback proxy verified."
