@@ -49,10 +49,16 @@ test('admin approval uses the inline manual panel and persists rights before rev
   await expect(checks).toHaveCount(4);
   const confirm = reviewPanel.getByRole('button', {name: 'PHÊ DUYỆT VIDEO'});
   await expect(confirm).toBeEnabled();
-  await confirm.click();
+  await confirm.tap();
   await expect(reviewPanel.getByRole('alert')).toContainText('Hãy tích đủ bốn xác nhận kiểm duyệt');
   for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
-  await confirm.click();
+  const hitTarget = await confirm.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return Boolean(hit && button.contains(hit));
+  });
+  expect(hitTarget).toBe(true);
+  await confirm.tap();
 
   await expect(reviewPanel).toHaveCount(0);
   await expect(page.getByText('Đã duyệt', {exact: true}).first()).toBeVisible();
@@ -96,7 +102,7 @@ test('manual approval keeps a metadata-incomplete record pending and shows the b
   for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
   const confirm = reviewPanel.getByRole('button', {name: 'PHÊ DUYỆT VIDEO'});
   await expect(confirm).toBeEnabled();
-  await confirm.click();
+  await confirm.tap();
   await expect(reviewPanel).toBeVisible();
   await expect(reviewPanel.getByRole('alert')).toContainText('Thiếu nguồn VOD hoặc ảnh bìa hợp lệ.');
   expect(writes).toEqual([
