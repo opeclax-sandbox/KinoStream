@@ -30,6 +30,7 @@ type WorkerEnv = Env & {
   STREAM_ACCOUNT_ID?: string;
   STREAM_API_TOKEN?: string;
   HXX_VIDEO_API_BASE?: string;
+  VERCEL_AUTOMATION_BYPASS_SECRET?: string;
 };
 type UserRow = {id:string; email_normalized:string; display_name:string|null; role:string; account_status:string};
 const encoder = new TextEncoder();
