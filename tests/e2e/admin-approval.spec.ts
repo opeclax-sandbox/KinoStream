@@ -1,6 +1,6 @@
 import {expect, test} from '@playwright/test';
 
-test('admin approval uses a tappable in-app dialog and confirms one VOD record', async ({page}) => {
+test('admin approval uses the inline manual panel and persists rights before review', async ({page}) => {
   let status = 'pending_review';
   const writes: string[] = [];
 
@@ -29,6 +29,9 @@ test('admin approval uses a tappable in-app dialog and confirms one VOD record',
     if (method === 'PATCH' && url.pathname.endsWith('/rights')) {
       return route.fulfill({json: {ok: true, rights_status: 'verified'}});
     }
+    if (method === 'PATCH' && url.pathname.endsWith('/rights')) {
+      return route.fulfill({json: {ok: true}});
+    }
     if (method === 'PATCH' && url.pathname.endsWith('/review')) {
       status = 'approved';
       return route.fulfill({json: {ok: true, status: 'approved'}});
@@ -56,7 +59,10 @@ test('admin approval uses a tappable in-app dialog and confirms one VOD record',
 
   await expect(reviewPanel).toHaveCount(0);
   await expect(page.getByText('Đã duyệt', {exact: true}).first()).toBeVisible();
-  expect(writes).toEqual(['PATCH /api/admin/video-sources/approval-ui-vod-1/review']);
+  expect(writes).toEqual([
+    'PATCH /api/admin/video-sources/approval-ui-vod-1/rights',
+    'PATCH /api/admin/video-sources/approval-ui-vod-1/review',
+  ]);
 });
 
 
@@ -76,6 +82,7 @@ test('admin approval remains actionable without media metadata; public publicati
     const url = new URL(route.request().url());
     const method = route.request().method();
     writes.push(method + ' ' + url.pathname);
+    if (method === 'PATCH' && url.pathname.endsWith('/rights')) return route.fulfill({json: {ok: true}});
     if (method === 'PATCH' && url.pathname.endsWith('/rights')) return route.fulfill({json: {ok: true}});
     if (method === 'PATCH' && url.pathname.endsWith('/review')) {
       status = 'approved';
@@ -97,5 +104,8 @@ test('admin approval remains actionable without media metadata; public publicati
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(reviewPanel).toHaveCount(0);
-  expect(writes).toEqual(['PATCH /api/admin/video-sources/approval-ui-missing-stream/review']);
+  expect(writes).toEqual([
+    'PATCH /api/admin/video-sources/approval-ui-missing-stream/rights',
+    'PATCH /api/admin/video-sources/approval-ui-missing-stream/review',
+  ]);
 });
