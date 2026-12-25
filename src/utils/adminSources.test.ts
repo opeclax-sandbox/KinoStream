@@ -107,3 +107,14 @@ test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pendi
   assert.equal(parsed.records[0].streamUrl, 'https://example.com/rehearsal.m3u8');
   assert.equal(parsed.records[0].status, 'pending');
 });
+
+test('parseAdminCandidateImport rejects raw source lists and recruitment spreadsheets', () => {
+  const csv = 'title,url\\nExample,https://example.com/video.mp4';
+  const txt = 'https://example.com/watch?id=123';
+  const xlsxPlaceholder = 'PK\\u0003\\u0004binary workbook payload';
+
+  assert.throws(() => parseAdminCandidateImport(csv, 'nguon-video-51fuli-Csn.csv'), /CSV\/Excel/);
+  assert.throws(() => parseAdminCandidateImport(txt, 'nguon-video-51fuli-Csn.txt'), /Tệp TXT/);
+  assert.throws(() => parseAdminCandidateImport(xlsxPlaceholder, '最新原创岗位合集.xlsx'), /CSV\/Excel/);
+});
+
