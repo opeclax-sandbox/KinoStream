@@ -22,10 +22,14 @@ test('storefront renders a VOD-only mobile shell without sample media or Live UI
   setup(t, 'accepted');
   const {default: App} = await import('./App');
   const html = renderToStaticMarkup(<App />);
-  assert.match(html, /VITAMIN\.LIVE/);
-  assert.match(html, /Trang chủ/);
+  assert.ok(html.includes('VITAMIN.LIVE'));
+  assert.doesNotMatch(html, /Trang chủ video/);
+  assert.match(html, /DISCOVER · CHỦ ĐỀ/);
+  assert.doesNotMatch(html, /TẤT CẢ/);
+  assert.doesNotMatch(html, /Chỉ video đã duyệt, đủ bằng chứng quyền phân phối và xác minh an toàn mới xuất hiện/);
   assert.match(html, /Video/);
   assert.match(html, /video-feed/);
+  assert.ok(!html.includes('Quản trị') && !html.includes('admin.html'));
   assert.doesNotMatch(html, /Trực tiếp|Live|livestream|M3U|Creator đang phát|Telegram Live/);
   assert.doesNotMatch(html, /Đêm Mưa Phố Đèn Lồng|Hải Trình Vịnh Băng Bắc Âu|Phiên Thu Âm Băng Từ Mộc/);
 });
