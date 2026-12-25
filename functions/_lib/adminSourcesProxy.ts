@@ -244,6 +244,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   const base = '/api/admin/video-sources';
   const auditPath = path === base + '/audit';
   const recordAction = path.match(/^\/api\/admin\/video-sources\/([^/]+)\/(rights|review)$/);
+  const bulkReview = path === base + '/review-bulk';
   const sourceUpdate = request.method === 'PATCH' && path !== base + '/import' && !auditPath
     ? path.match(/^\/api\/admin\/video-sources\/([^/]+)$/) : null;
   let upstreamPath: string;
@@ -254,7 +255,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   } else if (path === base) {
     upstreamPath = base + new URL(request.url).search;
     method = 'GET';
-  } else if (path === base + '/import') {
+  } else if (path === base + '/import' || bulkReview) {
     upstreamPath = path;
     method = 'POST';
   } else if (recordAction || sourceUpdate) {
@@ -290,12 +291,43 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
 
   let bodyText: string | undefined;
   let auditId: string | null = null;
+  const auditIds: string[] = [];
   if (method !== 'GET') {
     bodyText = await request.text();
     if (bodyText.length > MAX_IMPORT_BODY_BYTES) return json({error: 'payload_too_large'}, 413);
     if (path === base + '/import') {
       const rejection = await validateImportPayload(bodyText);
       if (rejection) return rejection;
+    }
+    if (bulkReview) {
+      let payload: unknown;
+      try { payload = JSON.parse(bodyText); } catch { return json({error: 'invalid_json'}, 400); }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
+      const item = payload as Record<string, unknown>;
+      const action = item.action === 'approve' || item.action === 'reject' ? item.action : '';
+      const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
+      const ids = Array.isArray(item.source_ids) ? [...new Set(item.source_ids.filter((value): value is string => typeof value === 'string' && value.length > 0))] : [];
+      const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
+        ? item.manual_attestation as Record<string, unknown> : {};
+      const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
+      if (!action || !reason || reason.length > 2000 || !ids.length || ids.length > 50 ||
+          (action === 'approve' && requiredChecks.some((key) => supplied[key] !== true))) {
+        return json({error: 'bulk_review_requires_action_reason_ids_and_complete_attestation'}, 400);
+      }
+      if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
+      const auditDb = env.DB;
+      try {
+        for (const sourceId of ids) {
+          const id = crypto.randomUUID();
+          auditIds.push(id);
+          const inserted = await auditDb.prepare(
+            'INSERT INTO admin_review_audit (id, source_id, action, reviewer_id, reason, attestation_json, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          ).bind(id, sourceId, action, 'kinostream-admin', reason, JSON.stringify(action === 'approve' ? supplied : {}), 'pending').run();
+          if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
+        }
+      } catch {
+        return json({error: 'admin_audit_write_failed'}, 503);
+      }
     }
     if (recordAction || sourceUpdate) {
       let payload: unknown;
@@ -388,6 +420,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           'pending',
         ).run();
         if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
+        auditIds.push(auditId);
       } catch {
         return json({error: 'admin_audit_write_failed'}, 503);
       }
@@ -395,13 +428,16 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
   }
 
   const finishAudit = async (outcome: 'succeeded' | 'failed', status: number) => {
-    if (!auditId || !env.DB) return;
+    const ids = auditIds.length ? auditIds : auditId ? [auditId] : [];
+    if (!ids.length || !env.DB) return;
     try {
-      await env.DB.prepare(
-        'UPDATE admin_review_audit SET outcome = ?, upstream_status = ?, completed_at = strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\') WHERE id = ?',
-      ).bind(outcome, status, auditId).run();
+      for (const id of ids) {
+        await env.DB.prepare(
+          'UPDATE admin_review_audit SET outcome = ?, upstream_status = ?, completed_at = strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\') WHERE id = ?',
+        ).bind(outcome, status, id).run();
+      }
     } catch {
-      // The pending audit row remains visible if completion recording fails.
+      // Pending audit rows remain visible if completion recording fails.
     }
   };
 
