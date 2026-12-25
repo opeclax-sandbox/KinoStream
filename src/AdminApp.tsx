@@ -636,12 +636,20 @@ export default function AdminApp() {
         reviewer_id: 'kinostream-admin',
         reviewed_at: new Date().toISOString(),
       };
+      // HGXXX stores the manual rights attestation in video_rights first.
+      // Its /review endpoint checks rightsEligible() and returns 423 until this row exists.
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          reason: 'Manual review and attestation by authenticated KinoStream admin.',
+          manual_attestation: manualAttestation,
+        }),
+      });
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
         method: 'PATCH',
         body: JSON.stringify({
           action: 'approve',
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: manualAttestation,
         }),
       });
       await reloadSources();
@@ -734,12 +742,18 @@ export default function AdminApp() {
           const manualAttestation = {
             distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
           };
+          await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
+            method: 'PATCH',
+            body: JSON.stringify({
+              reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+              manual_attestation: manualAttestation,
+            }),
+          });
           await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
             method: 'PATCH',
             body: JSON.stringify({
               action: 'approve',
               reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-              manual_attestation: manualAttestation,
             }),
           });
           approved += 1;
