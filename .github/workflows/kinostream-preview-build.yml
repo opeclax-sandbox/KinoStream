@@ -5,6 +5,7 @@ on:
     branches:
       - feature/hgxxx-backend-integration
       - feat/ai-bot-admin-api-client
+      - feat/manual-admin-attestation-preview
     paths:
       - "src/**"
       - "functions/**"

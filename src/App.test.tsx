@@ -22,7 +22,7 @@ test('storefront renders a VOD-only mobile shell without sample media or Live UI
   setup(t, 'accepted');
   const {default: App} = await import('./App');
   const html = renderToStaticMarkup(<App />);
-  assert.ok(html.includes('VITAMIN.LIVE'));
+  assert.ok(html.includes('KinoStream'));
   assert.doesNotMatch(html, /Trang chủ video/);
   assert.match(html, /DISCOVER · CHỦ ĐỀ/);
   assert.doesNotMatch(html, /TẤT CẢ/);
@@ -38,7 +38,7 @@ test('storefront blocks content until age-gate consent is accepted', async (t) =
   setup(t, null);
   const {default: App} = await import('./App');
   const html = renderToStaticMarkup(<App />);
-  assert.match(html, /aria-labelledby="vitamin-age-title"/);
+  assert.match(html, /aria-labelledby="kinostream-age-title"/);
   assert.match(html, /Chỉ dành cho người trưởng thành/);
   assert.match(html, /XÁC NHẬN VÀ TIẾP TỤC/);
 });
