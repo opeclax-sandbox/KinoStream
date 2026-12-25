@@ -16,6 +16,7 @@ export interface AdminSourceRecord {
   autoPosterNeedsSave?: boolean;
   autoPlaybackNeedsSave?: boolean;
   publicationBlockers?: string[];
+  evidenceRefs?: {distribution: string; age: string; consent: string};
   isLive?: boolean;
   resolution: StreamQuality;
   durationSec: number;
