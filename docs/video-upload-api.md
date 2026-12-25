@@ -205,28 +205,50 @@ Returns the upstream `{ ok, items, total }` through the authenticated Worker pro
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-### Verify rights evidence
+### Record manual rights attestation
 
 `PATCH /api/admin/video-sources/{id}/rights`
 
-Required JSON fields:
-- `distribution_rights_verified: true`
-- `age_verified: true`
-- `consent_verified: true`
-- non-empty `distribution_evidence_ref`, `age_evidence_ref`, `consent_evidence_ref`
-- `valid_until`: future ISO-8601 timestamp
+The authenticated Admin must submit an explicit per-video attestation:
 
-Success: `{ "ok": true, "rights_id": "...", "rights_status": "verified" }`.
+```json
+{
+  "reason": "Reviewed rights, adult age, consent and safety for this video.",
+  "manual_attestation": {
+    "distribution_rights": true,
+    "adult_age": true,
+    "informed_consent": true,
+    "content_safety": true
+  }
+}
+```
+
+The Worker stamps the authenticated Admin identity, timestamp and audit ID. Browser-provided verification flags are not accepted as standalone proof. This is a human administrative attestation, not independent evidence verification.
 
 ### Review a source
 
 `PATCH /api/admin/video-sources/{id}/review`
 
 ```json
-{ "action": "approve", "reason": "Evidence checked" }
+{
+  "action": "approve",
+  "reason": "Reviewed rights, adult age, consent and safety for this video.",
+  "manual_attestation": {
+    "distribution_rights": true,
+    "adult_age": true,
+    "informed_consent": true,
+    "content_safety": true
+  }
+}
 ```
 
-Allowed actions: `approve`, `reject`, `request_changes`, `block`. A reason is required. Approval is rejected unless current rights evidence is complete, valid and verified. The Admin UI's compatibility status endpoint may instead accept `approved` or `rejected` at `PATCH /api/admin/videos/{id}/status`; prefer the upstream review contract for new integrations.
+Allowed actions: `approve`, `reject`, `request_changes`, `block`. A reason is required. Approval fails unless all four per-video manual checks are true. Incomplete videos remain pending and cannot enter the public VOD catalog.
+
+### Read the moderation audit log
+
+`GET /api/admin/video-sources/audit`
+
+Returns the latest 100 moderation records from the isolated Preview D1 database, including source ID, action, reviewer ID, reason, attestation JSON, upstream HTTP status, outcome and timestamps. Every rights update and review action creates an audit row. A failed upstream request remains visible as a failed audit record; an interrupted completion update may remain marked pending.
 
 ## 8. Playback
 
@@ -236,7 +258,7 @@ Allowed actions: `approve`, `reject`, `request_changes`, `block`. A reason is re
 
 <!-- coderabbit-ai-generated-section:v1:0f6aa1a7037d5061df1976c14843defd4b236834af2dd962c665a95b5fb2f0c3 -->
 
-The public Worker proxies this endpoint. Upstream playback is returned only for approved, safe records with current verified rights evidence. Pending/rejected/blocked records must not receive a playback URL. The upstream returns HTTP 423 `playback_locked` for a locked item. The Worker returns HTTP 502 `playback_unavailable` in that case, so clients cannot distinguish a lock from other upstream failures using this response.
+The public Worker proxies this endpoint. Upstream playback is returned only for approved, safe records with either a current server evidence attestation or a persisted manual Admin attestation and audit ID. Pending/rejected/blocked records must not receive a playback URL. The upstream returns HTTP 423 `playback_locked` for a locked item. The Worker returns HTTP 502 `playback_unavailable` in that case, so clients cannot distinguish a lock from other upstream failures using this response.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -3,6 +3,8 @@ name: KinoStream CI
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [feat/manual-admin-attestation-preview]
   workflow_dispatch:
 
 permissions:
