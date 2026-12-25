@@ -433,7 +433,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
     try {
       for (const id of ids) {
         await env.DB.prepare(
-          'UPDATE admin_review_audit SET outcome = ?, upstream_status = ?, completed_at = strftime(\\'%Y-%m-%dT%H:%M:%fZ\\',\\'now\\') WHERE id = ?',
+          'UPDATE admin_review_audit SET outcome = ?, upstream_status = ?, completed_at = strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\') WHERE id = ?',
         ).bind(outcome, status, id).run();
       }
     } catch {
