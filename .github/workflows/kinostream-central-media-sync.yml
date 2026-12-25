@@ -1,6 +1,11 @@
 name: KinoStream Central Media Sync
 
 on:
+  push:
+    branches:
+      - integration/kinostream-media-central
+    paths-ignore:
+      - "central/**"
   workflow_dispatch:
   schedule:
     - cron: "17 2 * * *"
