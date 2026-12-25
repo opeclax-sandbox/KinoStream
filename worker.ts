@@ -283,6 +283,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
   const apiBase=useHxx?hxxBase:env.AI_BOT_API_BASE;
   try{if(!apiBase||new URL(apiBase).protocol!=="https:")return json({error:"catalog_upstream_not_configured"},503);}catch{return json({error:"catalog_upstream_not_configured"},503);}
   const headers:Record<string,string>={accept:"application/json","user-agent":"KinoStream-Worker/1.0"};
+  if(useHxx&&env.VERCEL_AUTOMATION_BYPASS_SECRET)headers["x-vercel-protection-bypass"]=env.VERCEL_AUTOMATION_BYPASS_SECRET;
   try{
     if(isCatalog){
       const params=new URL(request.url).searchParams;
