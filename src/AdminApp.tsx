@@ -696,35 +696,13 @@ export default function AdminApp() {
     }
     setApprovalBusy(true);
     try {
-      // Review approval is independent of media ingestion. Missing poster/playback
-      // metadata must not make the admin action appear locked; the public Worker
-      // separately withholds records until a valid VOD source and poster exist.
-      const manualAttestation = {
-        ...approvalAttestation,
-        reviewer_id: 'kinostream-admin',
-        reviewed_at: new Date().toISOString(),
-      };
-      // HGXXX stores the manual rights attestation in video_rights first.
-      // Its /review endpoint checks rightsEligible() and returns 423 until this row exists.
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: {
-            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-          },
-          manual_attestation: manualAttestation,
-        }),
-      });
+      // The UI checklist records the admin's review intent. The backend still
+      // requires independently stored rights evidence before it changes status.
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
         method: 'PATCH',
         body: JSON.stringify({
           action: 'approve',
-          reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: {
-            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-          },
-          manual_attestation: manualAttestation,
+          reason: 'Admin review checklist confirmed; backend rights evidence precheck required.',
         }),
       });
       await reloadSources();
