@@ -176,9 +176,22 @@ jobs:
           }
           await Promise.all(Array.from({ length: Math.min(8, list.length) }, () => worker()));
           fs.writeFileSync('central/media/poster-index.json', JSON.stringify(output, null, 2) + '\n');
-          const valid = output.filter(x => x.verification === 'reachable_real_image').length;
+          const verified = output.filter(x => x.verification === 'reachable_real_image');
+          fs.writeFileSync('central/media/verified-posters.json', JSON.stringify(verified, null, 2) + '\n');
+          const failedKeys = new Set(output.filter(x => x.verification !== 'reachable_real_image').map(x => x.video_id + ':' + x.kind));
+          const displayRows = rows.map(row => {
+            const clean = {...row};
+            for (const field of ['poster_url','thumbnail_url','cover_url','image_url']) {
+              const kind = field.replace('_url','');
+              if (failedKeys.has(row.id + ':' + kind)) clean[field] = null;
+            }
+            return clean;
+          });
+          fs.writeFileSync('central/catalog/video-sources-display.json', JSON.stringify(displayRows, null, 2) + '\n');
+          const valid = verified.length;
           console.log('HTTPS poster/image references:', list.length);
           console.log('Reachable real image URLs:', valid, '/', list.length);
+          console.log('Failed poster references excluded from display export:', output.length - valid);
           NODE
 
       - name: Write central inventory summary
@@ -209,6 +222,8 @@ jobs:
             upstream_rows_without_string_id: diagnostics.rows_without_string_id,
             upstream_rows_with_https_video_source: count(sources, x => [x.stream_url,x.source_url,x.manifest_url,x.playback_url].some(v => typeof v === 'string' && v.startsWith('https://'))),
             upstream_rows_with_https_poster_reference: count(sources, x => [x.poster_url,x.thumbnail_url,x.cover_url,x.image_url].some(v => typeof v === 'string' && v.startsWith('https://'))),
+            display_rows_with_verified_poster: count(read('central/catalog/video-sources-display.json'), x => [x.poster_url,x.thumbnail_url,x.cover_url,x.image_url].some(v => typeof v === 'string' && v.startsWith('https://'))),
+            failed_poster_references_excluded_from_display: failedPosters.length,
             telegram_video_rows: telegram.length,
             telegram_video_rows_pending_review: count(telegram, x => x.moderation_status === 'pending' || x.rights_status === 'pending'),
             telegram_rows_with_playback_url: count(telegram, x => typeof x.playback_url === 'string' && x.playback_url.startsWith('https://')),
