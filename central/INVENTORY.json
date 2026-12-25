@@ -12,5 +12,10 @@
   "telegram_rows_with_playback_url": 0,
   "telegram_photo_post_references": 547,
   "verified_real_image_urls": 411,
-  "note": "This branch stores source metadata and verified poster URL references. Original video/image binaries remain at their source storage; Telegram post references are not downloaded image files. Nothing is auto-approved or published."
+  "note": "This branch stores source metadata and verified poster URL references. Original video/image binaries remain at their source storage; Telegram post references are not downloaded image files. Nothing is auto-approved or published.",
+  "display_rows_with_verified_poster": 411,
+  "failed_poster_references_excluded_from_display": 2,
+  "expected_reference_rows": 560,
+  "difference_from_reference": 2,
+  "discrepancy_note": "The live Admin API reports total=558 and returns 558 raw rows with 558 unique IDs and no missing/duplicate IDs. No two rows are missing from pagination. The 560 reference is not backed by an authoritative ID list in this branch, so the two specific records cannot yet be identified without a historical 560-ID snapshot."
 }
