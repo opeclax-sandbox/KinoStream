@@ -154,33 +154,33 @@ jobs:
           ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
         run: |
           python - <<'PY'
-          import glob, json, os, pathlib, urllib.request, urllib.error
+          import glob, json, os, pathlib, subprocess, tempfile
 
           root = os.environ['PREVIEW_URL'].rstrip('/')
-          origin = root
-          def request(path, payload=None, cookie=None):
-              data = None if payload is None else json.dumps(payload).encode()
-              headers = {'Origin': origin, 'Accept': 'application/json'}
-              if data is not None:
-                  headers['Content-Type'] = 'application/json'
-              if cookie:
-                  headers['Cookie'] = cookie
-              req = urllib.request.Request(root + path, data=data, headers=headers, method='GET' if data is None else 'POST')
-              try:
-                  with urllib.request.urlopen(req, timeout=30) as response:
-                      return json.loads(response.read().decode()), response.headers
-              except urllib.error.HTTPError as error:
-                  detail = error.read().decode(errors='replace')[:300]
-                  raise SystemExit(f'{path} returned HTTP {error.code}: {detail}')
+          cookie_file = tempfile.mktemp(prefix='kinostream-preview-cookie-')
 
-          login, headers = request('/api/session/login', {'password': os.environ['ADMIN_PASSWORD']})
-          set_cookie = headers.get('Set-Cookie')
-          if not set_cookie:
-              raise SystemExit('Preview admin login did not return a session cookie')
-          cookie = set_cookie.split(';', 1)[0]
-          if not cookie.startswith('__Host-kinostream_admin='):
-              raise SystemExit('Preview login returned an unexpected session cookie name')
-          print('Preview admin session established; importing metadata only')
+          def curl_json(path, payload=None, save_cookie=False):
+              command = ['curl', '--silent', '--show-error', '--fail-with-body', '--max-time', '30']
+              if save_cookie:
+                  command += ['--cookie-jar', cookie_file]
+              else:
+                  command += ['--cookie', cookie_file]
+              command += ['-H', 'Origin: ' + root]
+              if payload is not None:
+                  command += ['-H', 'Content-Type: application/json', '--data-binary', '@-']
+              command += [root + path]
+              result = subprocess.run(command, input=None if payload is None else json.dumps(payload), text=True, capture_output=True)
+              if result.returncode:
+                  detail = (result.stdout or result.stderr).strip()[:400]
+                  raise SystemExit(path + ' failed: ' + detail)
+              try:
+                  return json.loads(result.stdout)
+              except json.JSONDecodeError:
+                  raise SystemExit(path + ' returned invalid JSON')
+
+          curl_json('/api/session/login', {'password': os.environ['ADMIN_PASSWORD']}, save_cookie=True)
+          if not pathlib.Path(cookie_file).exists() or '__Host-kinostream_admin' not in pathlib.Path(cookie_file).read_text():
+              raise SystemExit('Preview admin login did not create the expected session cookie')
 
           def load(prefix):
               rows = []
@@ -195,16 +195,16 @@ jobs:
 
           video_done = photo_done = rejected = 0
           for offset in range(0, len(videos), 50):
-              result, _ = request('/api/telegram/history/import', {'channel': 'hcclip', 'items': videos[offset:offset+50]}, cookie)
+              result = curl_json('/api/telegram/history/import', {'channel': 'hcclip', 'items': videos[offset:offset+50]})
               video_done += int(result.get('processedVideos', 0))
               rejected += int(result.get('rejected', 0))
           for offset in range(0, len(photos), 50):
-              result, _ = request('/api/telegram/history/import', {'channel': 'hcclip', 'photos': photos[offset:offset+50]}, cookie)
+              result = curl_json('/api/telegram/history/import', {'channel': 'hcclip', 'photos': photos[offset:offset+50]})
               photo_done += int(result.get('processedPhotos', 0))
               rejected += int(result.get('rejected', 0))
 
-          media, _ = request('/api/telegram/media', cookie=cookie)
-          assets, _ = request('/api/telegram/history/assets', cookie=cookie)
+          media = curl_json('/api/telegram/media')
+          assets = curl_json('/api/telegram/history/assets')
           video_rows = sum(1 for row in media.get('items', []) if row.get('source_label') == '@hcclip')
           photo_rows = sum(1 for row in assets.get('items', []) if row.get('source_label') == '@hcclip')
           if rejected or video_done != 1020 or photo_done != 547 or video_rows < 1020 or photo_rows < 547:
