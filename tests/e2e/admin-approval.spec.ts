@@ -48,9 +48,9 @@ test('admin approval uses a tappable in-app dialog and confirms one VOD record',
 
   const checks = dialog.getByRole('checkbox');
   await expect(checks).toHaveCount(4);
-  for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
-
   const confirm = dialog.getByRole('button', {name: 'XÁC NHẬN PHÊ DUYỆT VIDEO'});
+  await expect(confirm).toBeEnabled();
+  for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
   await expect(confirm).toBeEnabled();
   await confirm.click();
 
