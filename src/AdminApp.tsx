@@ -6,6 +6,8 @@ import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
   createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
+  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl,
+  normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
 } from './utils/adminSources';
 import {MediaCategory, MediaItem, StreamQuality, toggleSavedId} from './utils/mediaCatalog';
 import {resolveAppUrl} from './utils/assetUrl';
@@ -283,7 +285,6 @@ export default function AdminApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeVideo, setActiveVideo] = useState<MediaItem | null>(null);
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
-  const [bulkEvidence, setBulkEvidence] = useState<Record<string, ManualAttestation>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
   const [bulkAttestation, setBulkAttestation] = useState<ManualAttestation>({
@@ -636,18 +637,14 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.'});
       return;
     }
+    const streamUrl = (record.streamUrl || '').trim();
+    if (!/^https:\/\//i.test(streamUrl) || /\/live-bvc\/|\/live\//i.test(streamUrl) ||
+        /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
+      setNotice({type: 'error', message: 'Nguồn phải là video VOD HTTPS hợp lệ; Live không được công khai.'});
+      return;
+    }
     setApprovalBusy(true);
     try {
-      // Review approval is independent of media ingestion. Missing poster/playback
-      // metadata must not make the admin action appear locked; the public Worker
-      // separately withholds records until a valid VOD source and poster exist.
-      const manualAttestation = {
-        ...approvalAttestation,
-        reviewer_id: 'kinostream-admin',
-        reviewed_at: new Date().toISOString(),
-      };
-      // HGXXX stores the manual rights attestation in video_rights first.
-      // Its /review endpoint checks rightsEligible() and returns 423 until this row exists.
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -665,7 +662,6 @@ export default function AdminApp() {
       });
       await reloadSources();
       if (signal.aborted) return;
-      setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt thủ công và nhật ký cho ' + record.title + '.'});
       setApprovalTarget(null);
       setApprovalFeedback((current) => ({...current, [record.id]: ''}));
     } catch (error) {
@@ -712,28 +708,14 @@ export default function AdminApp() {
     const targets = selectedPendingSources;
     if (!targets.length || bulkBusy) return;
 
-    if (!Object.values(bulkAttestation).every(Boolean)) {
-      setNotice({type: 'error', message: 'Hãy xác nhận đủ bốn điều kiện kiểm duyệt cho toàn bộ video đã chọn.'});
-      return;
-    }
-    const ready = targets.filter((record) => {
-      const posterUrl = posterFor(record).trim();
-      const streamUrl = (record.streamUrl || '').trim();
-      const isVOD = /^https:\/\//i.test(streamUrl) && !/\/live-bvc\/|\/live\//i.test(streamUrl) &&
-        !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title);
-      return Boolean(isVOD && !posterImageErrors[record.id] && /^https:\/\//i.test(posterUrl));
-    });
-    const missing = targets.length - ready.length;
-    if (!ready.length) {
-      setNotice({type: 'error', message: 'Không có video nào trong danh sách có đủ nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ. Hãy sửa các video bị thiếu trước khi duyệt.'});
-      return;
-    }
-    // The four explicit attestations above are the confirmation. Execute on the first tap.
+    const manualAttestation = {
+      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+    };
     setBulkBusy(true);
     setBulkProgress({done: 0, total: ready.length});
     let approved = 0;
     let completed = 0;
-    const failedIds: string[] = [];
+    const failedIds: string[] = skipped.map((record) => record.id);
     const failureMessages: string[] = [];
     const concurrency = 5;
     for (let offset = 0; offset < ready.length; offset += concurrency) {
@@ -745,56 +727,42 @@ export default function AdminApp() {
             await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
               method: 'PATCH',
               body: JSON.stringify({
-                thumbnail_url: posterUrl,
-                ...(record.streamUrl ? {stream_url: record.streamUrl} : {}),
-                reason: 'Admin saved automatically resolved VOD playback and poster URLs before bulk approval.',
+                reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+                manual_attestation: manualAttestation,
               }),
             });
+            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+              method: 'PATCH',
+              body: JSON.stringify({
+                action: 'approve',
+                reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+                manual_attestation: manualAttestation,
+              }),
+            });
+            approved += 1;
+          } catch (error) {
+            failedIds.push(record.id);
+            failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
+          } finally {
+            completed += 1;
           }
-          const manualAttestation = {
-            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-          };
-          await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
-            method: 'PATCH',
-            body: JSON.stringify({
-              reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-              manual_attestation: manualAttestation,
-            }),
-          });
-          await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
-            method: 'PATCH',
-            body: JSON.stringify({
-              action: 'approve',
-              reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-              manual_attestation: manualAttestation,
-            }),
-          });
-          approved += 1;
-        } catch (error) {
-          failedIds.push(record.id);
-          failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
-        } finally {
-          completed += 1;
-        }
-      }));
-      setBulkProgress({done: completed, total: ready.length});
+        }));
+        setBulkProgress({done: completed, total: ready.length});
+      }
+      await reloadSources().catch(() => undefined);
+      if (signal.aborted) return;
+      setSelectedSourceIds(failedIds);
+      setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
+      setNotice({
+        type: approved > 0 ? 'success' : 'error',
+        message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
+          (failedIds.length ? failedIds.length + ' video vẫn được giữ lại để xử lý; ' : '') +
+          (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
+      });
+    } finally {
+      setBulkBusy(false);
+      setBulkProgress({done: 0, total: 0});
     }
-
-    await reloadSources().catch(() => undefined);
-    if (signal.aborted) return;
-    const missingIds = targets.filter((record) => !ready.some((candidate) => candidate.id === record.id)).map((record) => record.id);
-    setSelectedSourceIds([...missingIds, ...failedIds]);
-    setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
-    setBulkBusy(false);
-    setBulkProgress({done: 0, total: 0});
-    setNotice({
-      type: approved > 0 ? 'success' : 'error',
-      message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
-        (missing ? missing + ' video thiếu nguồn VOD HTTPS, xác nhận hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
-        (missing ? missing + ' video thiếu nguồn VOD HTTPS hoặc ảnh bìa thật vẫn chờ duyệt. ' : '') +
-        (failedIds.length ? failedIds.length + ' video chưa hoàn tất thao tác duyệt, vẫn được giữ lại. ' : '') +
-        (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
-    });
   };
 
   const posterCandidatesFor = (record: AdminSourceRecord) => Array.from(new Set([
@@ -1243,7 +1211,7 @@ export default function AdminApp() {
                   </div>
                   <div className="space-y-2 border border-amber-400/50 bg-amber-400/[0.06] p-3">
                     <p className="text-xs font-semibold text-amber-100">Đã xác nhận 4 điều kiện kiểm duyệt cho {selectedPendingSources.length} video</p>
-                    <p className="text-[11px] text-zinc-300">Nhấn một lần để gửi duyệt các video đủ nguồn VOD HTTPS và ảnh bìa HTTPS hợp lệ. Video không đạt điều kiện sẽ được giữ lại.</p>
+                    <p className="text-[11px] text-zinc-300">Nhấn một lần để gửi duyệt các video có nguồn VOD HTTPS hợp lệ. Video thiếu ảnh bìa sẽ hiển thị khung mặc định; nguồn không an toàn hoặc thiếu URL phát sẽ được giữ lại.</p>
                     <button type="button" onClick={() => void handleApproveAll()}
                       disabled={bulkBusy || !selectedPendingSources.length || !Object.values(bulkAttestation).every(Boolean)}
                       className="inline-flex min-h-[60px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-base font-bold text-black disabled:opacity-40" style={{WebkitTapHighlightColor: "transparent", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none"}}>
