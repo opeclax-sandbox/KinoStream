@@ -150,6 +150,7 @@ export default function AdminApp() {
                 image.src = record.thumbnailUrl as string;
               });
               if (imageLoaded) payload.thumbnail_url = record.thumbnailUrl;
+            }
             if (record.autoPosterNeedsSave && record.posterCandidates?.length) {
               for (const candidate of record.posterCandidates) {
                 const imageLoaded = await new Promise<boolean>((resolve) => {
@@ -1148,48 +1149,6 @@ export default function AdminApp() {
                   Bỏ chọn
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Với từng video, Admin phải tự xác nhận đủ bốn mục; video thiếu xác nhận vẫn nằm trong hàng chờ.</p>
-              {selectedPendingSources.length > 0 && (
-                <div className="space-y-3 border-t border-white/[0.1] pt-3">
-                  {selectedPendingSources.map((record) => (
-                    <div key={record.id} className="space-y-2 border border-white/[0.1] p-2.5">
-                      <p className="text-xs font-semibold text-white">{record.title}</p>
-                      {([
-                        ['distribution_rights', 'Đã kiểm tra quyền phân phối'],
-                        ['adult_age', 'Đã xác nhận tất cả người xuất hiện là người trưởng thành'],
-                        ['informed_consent', 'Đã kiểm tra sự đồng ý phù hợp'],
-                        ['content_safety', 'Đã xem nội dung và xác nhận an toàn'],
-                      ] as const).map(([key, label]) => (
-                        <label key={key} className="flex min-h-[34px] items-center gap-2 text-[11px] text-zinc-300">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(bulkEvidence[record.id]?.[key])}
-                            onChange={(event) => setBulkEvidence((current) => ({
-                              ...current,
-                              [record.id]: {
-                                distribution_rights: current[record.id]?.distribution_rights || false,
-                                adult_age: current[record.id]?.adult_age || false,
-                                informed_consent: current[record.id]?.informed_consent || false,
-                                content_safety: current[record.id]?.content_safety || false,
-                                [key]: event.target.checked,
-                              },
-                            }))}
-                            className="h-4 w-4 accent-white"
-                          />
-                          {label}
-                        </label>
-                      ))}
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => void handleApproveAll()}
-                    disabled={bulkBusy || !selectedPendingSources.length}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40"
-                  >
-                    <Check className="h-4 w-4" />
-                    {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Duyệt thủ công hàng loạt'}
-                  </button>
               <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Xác nhận một lần cho toàn bộ danh sách đã chọn; video thiếu nguồn VOD HTTPS hoặc ảnh bìa hợp lệ sẽ không được duyệt.</p>
               {selectedPendingSources.length > 0 && (
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
