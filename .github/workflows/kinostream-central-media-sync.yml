@@ -191,10 +191,22 @@ jobs:
           const telegram = read('central/catalog/telegram_media_items.json');
           const assets = read('central/catalog/telegram_history_assets.json');
           const posters = read('central/media/poster-index.json');
+          const diagnostics = read('central/catalog/video-source-sync-diagnostics.json');
           const count = (rows, fn) => rows.filter(fn).length;
+          const failedPosters = posters.filter(x => x.verification !== 'reachable_real_image');
+          fs.writeFileSync('central/media/poster-audit.json', JSON.stringify({
+            generated_at: new Date().toISOString(),
+            checked_references: posters.length,
+            verified_real_image_urls: count(posters, x => x.verification === 'reachable_real_image'),
+            failed_references: failedPosters
+          }, null, 2) + '\\n');
           const summary = {
             generated_at: new Date().toISOString(),
             upstream_video_source_rows: sources.length,
+            upstream_api_reported_total: diagnostics.reported_total,
+            upstream_api_raw_rows: diagnostics.raw_rows,
+            upstream_duplicate_id_rows: diagnostics.duplicate_id_rows,
+            upstream_rows_without_string_id: diagnostics.rows_without_string_id,
             upstream_rows_with_https_video_source: count(sources, x => [x.stream_url,x.source_url,x.manifest_url,x.playback_url].some(v => typeof v === 'string' && v.startsWith('https://'))),
             upstream_rows_with_https_poster_reference: count(sources, x => [x.poster_url,x.thumbnail_url,x.cover_url,x.image_url].some(v => typeof v === 'string' && v.startsWith('https://'))),
             telegram_video_rows: telegram.length,
