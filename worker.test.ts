@@ -1126,6 +1126,41 @@ test('manual admin attestations require all four checks and are written to the P
   assert.ok(auditItems.every((item) => typeof item.completed_at === 'string'));
 });
 
+test('bulk manual approval is proxied and audited per selected video', async (t) => {
+  const env = fixtures(t);
+  const token = await issueSession(env);
+  env.AI_BOT_API_BASE = 'https://ai-bot-preview.opeclax-ai.workers.dev';
+  env.ADMIN_TOKEN = 'preview-admin-token';
+  const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
+  const calls: Array<{url: string; body: Record<string, unknown>}> = [];
+  t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, init?: RequestInit) => {
+    calls.push({url: String(input), body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>});
+    return Response.json({ok: true, action: 'approve', applied: 2, source_ids: ['source-1', 'source-2'], status: 'approved'});
+  });
+  const body = {
+    action: 'approve',
+    reason: 'Admin completed the four-point review for each selected VOD.',
+    source_ids: ['source-1', 'source-2'],
+    manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true},
+  };
+  const response = await worker.fetch(new Request(origin + adminPath + '/review-bulk', {
+    method: 'POST', headers, body: JSON.stringify(body),
+  }), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {ok: true, action: 'approve', applied: 2, source_ids: ['source-1', 'source-2'], status: 'approved'});
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0].url).pathname, '/api/admin/video-sources/review-bulk');
+  assert.deepEqual(calls[0].body.source_ids, ['source-1', 'source-2']);
+  assert.deepEqual(calls[0].body.manual_attestation, body.manual_attestation);
+
+  const audit = await worker.fetch(new Request(origin + adminPath + '/audit', {headers}), env);
+  assert.equal(audit.status, 200);
+  const items = (await audit.json() as {items: Array<Record<string, unknown>>}).items;
+  assert.equal(items.length, 2);
+  assert.deepEqual(items.map((item) => item.source_id).sort(), ['source-1', 'source-2']);
+  assert.ok(items.every((item) => item.action === 'approve' && item.outcome === 'succeeded'));
+});
+
 test('admin import blocks child-safety signals before calling the catalog upstream', async (t) => {
   const env = fixtures(t);
   const token = await issueSession(env);
