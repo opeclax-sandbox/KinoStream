@@ -661,7 +661,6 @@ export default function AdminApp() {
       });
       await reloadSources();
       if (signal.aborted) return;
-      setNotice({type: 'success', message: 'HGXXX đã ghi nhận duyệt thủ công và nhật ký cho ' + record.title + '.'});
       setApprovalTarget(null);
       setApprovalFeedback((current) => ({...current, [record.id]: ''}));
       setNotice({type: 'success', message: 'Đã duyệt thủ công video ' + record.title + ' và tải lại hàng chờ.'});
@@ -720,44 +719,55 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Không có video nào đủ xác nhận kiểm duyệt và nguồn VOD HTTPS. Video thiếu ảnh bìa vẫn có thể hiện thẻ với khung mặc định.'});
       return;
     }
-    if (!window.confirm('Gửi ' + ready.length + ' video VOD đã chọn theo từng lô tối đa 50. Hệ thống sẽ lưu xác nhận thủ công của Admin cho từng video và loại các nguồn không an toàn hoặc không có URL VOD. Tiếp tục?')) return;
+    if (!window.confirm('Ghi nhận xác nhận thủ công cho ' + ready.length + ' video VOD đã chọn. Mỗi video sẽ được lưu quyền và quyết định duyệt vào nhật ký quản trị. Tiếp tục?')) return;
 
+    const manualAttestation = {
+      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+    };
     setBulkBusy(true);
     setBulkProgress({done: 0, total: ready.length});
     let approved = 0;
+    let completed = 0;
     const failedIds: string[] = skipped.map((record) => record.id);
     const failureMessages: string[] = [];
+    const concurrency = 5;
     try {
-      for (let offset = 0; offset < ready.length; offset += 50) {
-        const batch = ready.slice(offset, offset + 50);
-        try {
-          const result = await apiRequest('/api/admin/video-sources/review-bulk', {
-            method: 'POST',
-            body: JSON.stringify({
-              action: 'approve',
-              reason: 'Authenticated KinoStream admin completed the four-point manual attestation for this batch.',
-              manual_attestation: bulkAttestation,
-              source_ids: batch.map((record) => record.id),
-            }),
-          });
-          const applied = Number(result.applied || 0);
-          approved += applied;
-          if (applied !== batch.length) {
-            const accepted = new Set<string>(Array.isArray(result.source_ids) ? result.source_ids : []);
-            for (const record of batch) if (!accepted.has(record.id)) failedIds.push(record.id);
+      for (let offset = 0; offset < ready.length; offset += concurrency) {
+        const batch = ready.slice(offset, offset + concurrency);
+        await Promise.all(batch.map(async (record) => {
+          try {
+            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
+              method: 'PATCH',
+              body: JSON.stringify({
+                reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+                manual_attestation: manualAttestation,
+              }),
+            });
+            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+              method: 'PATCH',
+              body: JSON.stringify({
+                action: 'approve',
+                reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
+                manual_attestation: manualAttestation,
+              }),
+            });
+            approved += 1;
+          } catch (error) {
+            failedIds.push(record.id);
+            failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
+          } finally {
+            completed += 1;
           }
-        } catch (error) {
-          failedIds.push(...batch.map((record) => record.id));
-          failureMessages.push(error instanceof Error ? error.message : 'bulk_review_failed');
-        }
-        setBulkProgress({done: Math.min(offset + batch.length, ready.length), total: ready.length});
+        }));
+        setBulkProgress({done: completed, total: ready.length});
       }
-      await reloadSources();
+      await reloadSources().catch(() => undefined);
       if (signal.aborted) return;
       setSelectedSourceIds(failedIds);
+      setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
       setNotice({
         type: approved > 0 ? 'success' : 'error',
-        message: 'Backend xác nhận đã duyệt ' + approved + '/' + ready.length + ' video. ' +
+        message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
           (failedIds.length ? failedIds.length + ' video vẫn được giữ lại để xử lý; ' : '') +
           (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
       });
