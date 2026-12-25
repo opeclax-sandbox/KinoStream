@@ -279,9 +279,8 @@ export default function AdminApp() {
   });
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
-  const [approvalTarget, setApprovalTarget] = useState<AdminSourceRecord | null>(null);
-  const [approvalAttestation, setApprovalAttestation] = useState<ManualAttestation>({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
-  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalAttestations, setApprovalAttestations] = useState<Record<string, ManualAttestation>>({});
+  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
   const [approvalFeedback, setApprovalFeedback] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -610,34 +609,23 @@ export default function AdminApp() {
     }
   };
 
-  const handleApprove = (record: AdminSourceRecord) => {
-    // Always open the confirmation sheet. Data validation belongs to the
-    // confirmation action, not the card tap; otherwise the card looks dead.
-    setApprovalFeedback((current) => ({...current, [record.id]: ''}));
-    setApprovalAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
-    setApprovalTarget(record);
-    setNotice(null);
-  };
-
-  const handleConfirmApproval = async () => {
-    const record = approvalTarget;
-    if (!record || approvalBusy) return;
-    if (!Object.values(approvalAttestation).every(Boolean)) {
-      setNotice({type: 'error', message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.'});
+  const handleConfirmApproval = async (record: AdminSourceRecord) => {
+    if (approvalBusyId) return;
+    const attestation = approvalAttestations[record.id] || {
+      distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
+    };
+    if (!Object.values(attestation).every(Boolean)) {
+      setApprovalFeedback((current) => ({...current, [record.id]: 'Hãy tích đủ bốn xác nhận kiểm duyệt rồi bấm PHÊ DUYỆT.'}));
       return;
     }
-    setApprovalBusy(true);
+    setApprovalFeedback((current) => ({...current, [record.id]: ''}));
+    setApprovalBusyId(record.id);
     try {
-      // Review approval is independent of media ingestion. Missing poster/playback
-      // metadata must not make the admin action appear locked; the public Worker
-      // separately withholds records until a valid VOD source and poster exist.
       const manualAttestation = {
-        ...approvalAttestation,
+        ...attestation,
         reviewer_id: 'kinostream-admin',
         reviewed_at: new Date().toISOString(),
       };
-      // HGXXX stores the manual rights attestation in video_rights first.
-      // Its /review endpoint checks rightsEligible() and returns 423 until this row exists.
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -655,16 +643,20 @@ export default function AdminApp() {
       });
       await reloadSources();
       if (signal.aborted) return;
-      setApprovalTarget(null);
+      setApprovalAttestations((current) => {
+        const next = {...current};
+        delete next[record.id];
+        return next;
+      });
       setApprovalFeedback((current) => ({...current, [record.id]: ''}));
-      setNotice({type: 'success', message: 'Đã duyệt thủ công video ' + record.title + ' và tải lại hàng chờ.'});
+      setNotice({type: 'success', message: 'Đã duyệt video ' + record.title + ' và tải lại hàng chờ.'});
     } catch (error) {
       if (signal.aborted) return;
       const message = error instanceof Error ? error.message : 'Không thể ghi nhận duyệt video.';
-      setApprovalFeedback((current) => ({...current, [record.id]: message}));
+      setApprovalFeedback((current) => ({...current, [record.id]: message + ' · Video vẫn được giữ trong hàng chờ.'}));
       setNotice({type: 'error', message: message + ' · Video vẫn được giữ trong hàng chờ.'});
     } finally {
-      setApprovalBusy(false);
+      setApprovalBusyId(null);
     }
   };
 
@@ -1350,16 +1342,10 @@ export default function AdminApp() {
                           <span>{src.streamUrl ? 'Phát thử' : 'Chưa có URL phát'}</span>
                         </button>
 
-                        {src.status !== 'approved' && (
-                          <button
-                            type="button"
-                            onClick={() => handleApprove(src)}
-                            aria-label={'Mở duyệt thủ công ' + src.title}
-                            className="inline-flex min-h-[48px] touch-manipulation select-none items-center justify-center gap-1.5 rounded-none border border-emerald-400 bg-emerald-600/30 px-4 py-2 text-sm font-bold text-emerald-100 hover:bg-emerald-600/50 whitespace-nowrap active:scale-[0.98]"
-                          >
-                            <Check className="h-4 w-4" />
-                            <span>Phê duyệt</span>
-                          </button>
+                        {src.status === 'pending' && (
+                          <span className="inline-flex min-h-[48px] items-center border border-emerald-400/50 px-3 text-xs font-semibold text-emerald-200">
+                            Xác nhận 4 mục bên dưới để duyệt
+                          </span>
                         )}
 
                         {src.status !== 'rejected' && (
@@ -1374,33 +1360,40 @@ export default function AdminApp() {
                         )}
 
                       </div>
-                      {approvalTarget?.id === src.id && (
-                        <section aria-label={'Duyệt thủ công ' + src.title} className="space-y-3 border border-emerald-400/40 bg-emerald-500/[0.04] p-3">
+                      {src.status === 'pending' && (
+                        <section aria-label={'Duyệt thủ công ' + src.title} className="relative z-10 space-y-3 border border-emerald-400/40 bg-emerald-500/[0.04] p-3">
                           <div>
-                            <h4 className="text-sm font-bold text-emerald-100">Duyệt thủ công</h4>
-                            <p className="mt-1 text-[11px] leading-4 text-zinc-400">Kiểm tra trực tiếp video và đánh dấu đủ bốn điều kiện trước khi ghi nhận.</p>
+                            <h4 className="text-sm font-bold text-emerald-100">Xác nhận kiểm duyệt</h4>
+                            <p className="mt-1 text-[11px] leading-4 text-zinc-400">Tích đủ bốn mục sau khi đã trực tiếp kiểm tra video. Nút PHÊ DUYỆT bên dưới sẽ ghi nhận ngay.</p>
                           </div>
-                          {approvalFeedback[src.id] && <p role="alert" className="border border-amber-400/40 p-2 text-xs text-amber-100">{approvalFeedback[src.id]}</p>}
+                          {approvalFeedback[src.id] && <p role="alert" aria-live="polite" className="border border-amber-400/40 p-2 text-xs text-amber-100">{approvalFeedback[src.id]}</p>}
                           {([
                             ['distribution_rights', 'Đã xác minh quyền phân phối'],
                             ['adult_age', 'Đã xác minh người trưởng thành'],
                             ['informed_consent', 'Đã xác minh sự đồng ý'],
                             ['content_safety', 'Đã kiểm tra an toàn nội dung'],
                           ] as const).map(([key, label]) => (
-                            <label key={key} className="flex min-h-[44px] items-center gap-3 border border-white/10 px-2.5 text-xs text-zinc-200">
-                              <input type="checkbox" checked={approvalAttestation[key]} disabled={approvalBusy}
-                                onChange={(event) => setApprovalAttestation((current) => ({...current, [key]: event.target.checked}))}
-                                className="h-5 w-5 shrink-0 accent-white" />
+                            <label key={key} className="relative z-10 flex min-h-[48px] touch-manipulation items-center gap-3 border border-white/10 px-2.5 text-xs text-zinc-200">
+                              <input type="checkbox"
+                                checked={Boolean(approvalAttestations[src.id]?.[key])}
+                                disabled={approvalBusyId === src.id}
+                                onChange={(event) => setApprovalAttestations((current) => ({
+                                  ...current,
+                                  [src.id]: {
+                                    distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
+                                    ...current[src.id], [key]: event.target.checked,
+                                  },
+                                }))}
+                                className="h-6 w-6 shrink-0 accent-white" />
                               <span>{label}</span>
                             </label>
                           ))}
-                          <button type="button" onClick={() => void handleConfirmApproval()}
-                            disabled={approvalBusy || !Object.values(approvalAttestation).every(Boolean)}
-                            className="min-h-[50px] w-full touch-manipulation border border-emerald-300 bg-emerald-500 px-3 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">
-                            {approvalBusy ? 'ĐANG GHI NHẬN…' : 'XÁC NHẬN DUYỆT VIDEO'}
+                          <button type="button"
+                            onClick={() => void handleConfirmApproval(src)}
+                            disabled={approvalBusyId === src.id}
+                            className="relative z-20 min-h-[54px] w-full touch-manipulation select-none border border-emerald-300 bg-emerald-500 px-3 text-base font-bold text-black disabled:cursor-wait disabled:opacity-60">
+                            {approvalBusyId === src.id ? 'ĐANG GHI NHẬN…' : 'PHÊ DUYỆT VIDEO'}
                           </button>
-                          <button type="button" disabled={approvalBusy} onClick={() => setApprovalTarget(null)}
-                            className="min-h-[42px] w-full border border-white/20 text-xs text-zinc-300 disabled:opacity-40">Hủy</button>
                         </section>
                       )}
                     </article>
