@@ -17,7 +17,7 @@ export function MediaCard({item, isSaved, onPlay, onToggleSave}: MediaCardProps)
   return (
     <article className="group vercel-card flex min-w-0 flex-col overflow-hidden border border-white/[0.12] transition-colors hover:border-white/35">
       <div className="relative aspect-[6/9] w-full overflow-hidden bg-black">
-        <button type="button" onClick={() => item.streamUrl ? onPlay(item) : undefined} disabled={!item.streamUrl} aria-label={item.streamUrl ? `Phát ${item.title}` : `Nguồn phát chưa có cho ${item.title}`} className="relative block h-full w-full text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-white disabled:cursor-not-allowed">
+        <button type="button" onClick={() => item.streamUrl ? onPlay(item) : undefined} disabled={!item.streamUrl} aria-label={`Phát ${item.title}`} className="relative block h-full w-full text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-white disabled:cursor-not-allowed">
           {showImage ? (
             <img src={resolveAppUrl(item.thumbnail!)} alt={`Ảnh bìa: ${item.title}`} referrerPolicy="strict-origin-when-cross-origin" loading="lazy" decoding="async" sizes="(max-width: 420px) 50vw, 210px" onError={() => setImgFailed(true)} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
           ) : (
