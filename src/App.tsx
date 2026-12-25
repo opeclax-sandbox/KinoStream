@@ -6,8 +6,7 @@ import {DragShareFloat} from './components/DragShareFloat';
 import {MediaCard} from './components/MediaCard';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {DiscoveryCategoryHub} from './components/DiscoveryCategoryHub';
-import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, getMediaThumbnail, isLiveMediaRecord, toggleSavedId} from './utils/mediaCatalog';
-import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, isLiveMediaRecord, normalizePlaybackSources, toggleSavedId} from './utils/mediaCatalog';
+import {MediaCategory, MediaItem, SortMode, filterAndSortMedia, getMediaThumbnail, isLiveMediaRecord, normalizePlaybackSources, toggleSavedId} from './utils/mediaCatalog';
 
 type NavTab = 'home' | 'videos' | 'discover' | 'saved' | 'profile' | 'player';
 type Member = {email: string; displayName?: string | null};
