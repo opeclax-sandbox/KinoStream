@@ -77,26 +77,47 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/video-catalog', {headers: {accept: 'application/json'}, cache: 'no-store'})
-      .then((response) => {
+    let inFlight = false;
+    const loadCatalog = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const response = await fetch('/api/video-catalog', {
+          headers: {accept: 'application/json'},
+          cache: 'no-store',
+        });
         if (!response.ok) throw new Error('catalog_unavailable');
-        return response.json();
-      })
-      .then((payload: {items?: CatalogRecord[]}) => {
+        const payload = await response.json() as {items?: CatalogRecord[]};
         if (cancelled) return;
-        const items = Array.isArray(payload.items) ? payload.items.map(toMediaItem).filter((item): item is MediaItem => Boolean(item)) : [];
+        const items = Array.isArray(payload.items)
+          ? payload.items.map(toMediaItem).filter((item): item is MediaItem => Boolean(item))
+          : [];
         setCatalog(items);
         setCatalogLoaded(true);
         setCatalogError('');
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) {
-          setCatalog([]);
+          // Keep the last verified catalog visible during a temporary refresh failure.
           setCatalogLoaded(true);
-          setCatalogError('Không thể tải danh mục video đã được xác minh.');
+          setCatalogError('Không thể làm mới danh mục video đã được xác minh.');
         }
-      });
-    return () => { cancelled = true; };
+      } finally {
+        inFlight = false;
+      }
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void loadCatalog();
+    };
+    void loadCatalog();
+    const refreshTimer = window.setInterval(refreshWhenVisible, 10000);
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(refreshTimer);
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, []);
 
   useEffect(() => {

@@ -1,10 +1,20 @@
+export interface AdminAuditStatement {
+  bind(...values: unknown[]): AdminAuditStatement;
+  all<T = Record<string, unknown>>(): Promise<{results: T[]; success: boolean}>;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  run(): Promise<{success: boolean; meta?: {changes?: number}}>;
+}
+
+export interface AdminAuditDatabase {
+  prepare(query: string): AdminAuditStatement;
+}
+
 export interface Env {
+  DB?: AdminAuditDatabase;
   KINOSTREAM_ADMIN_PASSWORD: string;
   KINOSTREAM_SESSION_SECRET: string;
   AI_BOT_API_BASE: string;
   ADMIN_TOKEN: string;
-  EVIDENCE_VERIFIER_URL?: string;
-  EVIDENCE_VERIFIER_TOKEN?: string;
 }
 
 export interface PagesContext {
