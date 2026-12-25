@@ -744,7 +744,7 @@ export default function AdminApp() {
     let completed = 0;
     const failedIds: string[] = [];
     const failureMessages: string[] = [];
-    const batchSize = 50;
+    const batchSize = 25;
     for (let offset = 0; offset < ready.length; offset += batchSize) {
       const batch = ready.slice(offset, offset + batchSize);
       try {
