@@ -470,7 +470,6 @@ export function parseAdminCandidateImport(
   blockedCount: number;
   invalidCount: number;
 } {
-
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
@@ -478,18 +477,45 @@ export function parseAdminCandidateImport(
     throw new Error('Tệp nguồn không đúng định dạng JSON.');
   }
 
-  const rawList = Array.isArray(parsed)
-    ? parsed
-    : parsed && typeof parsed === 'object'
-      ? ((parsed as Record<string, unknown>).items ??
-         (parsed as Record<string, unknown>).videos ??
-         (parsed as Record<string, unknown>).catalog ??
-         (parsed as Record<string, unknown>).data)
-      : null;
+  const root = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown> : {};
+  const nestedData = root.data && typeof root.data === 'object' && !Array.isArray(root.data)
+    ? root.data as Record<string, unknown> : {};
+  const rawList = Array.isArray(parsed) ? parsed
+    : Array.isArray(root.items) ? root.items
+    : Array.isArray(root.videos) ? root.videos
+    : Array.isArray(root.catalog) ? root.catalog
+    : Array.isArray(root.results) ? root.results
+    : Array.isArray(root.list) ? root.list
+    : Array.isArray(root.records) ? root.records
+    : Array.isArray(root.data) ? root.data
+    : Array.isArray(nestedData.items) ? nestedData.items
+    : Array.isArray(nestedData.videos) ? nestedData.videos
+    : Array.isArray(nestedData.results) ? nestedData.results
+    : null;
 
   if (!Array.isArray(rawList)) {
-    throw new Error('Tệp JSON cần là mảng hoặc đối tượng chứa trường "items".');
+    throw new Error('Tệp JSON cần là mảng hoặc chứa items, videos, results, list, records hoặc data.items.');
   }
+
+  const readText = (obj: Record<string, unknown>, keys: string[]): string => {
+    for (const key of keys) {
+      const value = obj[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+      if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    }
+    return '';
+  };
+  const safeHttps = (value: string): string => {
+    if (!/^https:\/\//i.test(value)) return '';
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password
+        ? url.toString() : '';
+    } catch {
+      return '';
+    }
+  };
 
   const records: AdminSourceRecord[] = [];
   let blockedCount = 0;
@@ -501,54 +527,60 @@ export function parseAdminCandidateImport(
       return;
     }
     const obj = entry as Record<string, unknown>;
-    const rawTitle = typeof obj.title === 'string' ? obj.title : obj.name;
-    const title = typeof rawTitle === 'string' ? rawTitle.trim() : '';
-    const rawUrl = obj.playback_url ?? obj.manifest_url ?? obj.streamUrl ?? obj.url;
-    const streamUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
-
-    if (!title || !/^https?:\/\//i.test(streamUrl)) {
+    const title = readText(obj, ['title', 'name', 'vod_name', 'video_title', 'subject']);
+    if (!title) {
       invalidCount += 1;
       return;
     }
 
-    const textCheck = [title, obj.subtitle, obj.description, obj.category, streamUrl, obj.tags]
-      .filter((v): v is string => typeof v === 'string')
-      .join(' ');
+    const description = readText(obj, ['description', 'vod_content', 'content', 'desc', 'summary']);
+    const subtitle = readText(obj, ['subtitle', 'sub_title', 'tagline']);
+    const rawCategory = readText(obj, ['category', 'category_name', 'type_name', 'vod_class', 'genre', 'type']);
+    const category = normalizeCategory(rawCategory);
+    const rawUrl = readText(obj, [
+      'playback_url', 'stream_url', 'streamUrl', 'manifest_url', 'source_url', 'video_url', 'videoUrl', 'url',
+    ]);
+    const streamUrl = safeHttps(rawUrl);
+    const rawPoster = readText(obj, [
+      'thumbnail_url', 'thumbnailUrl', 'poster_url', 'posterUrl', 'cover_url', 'coverUrl',
+      'image_url', 'imageUrl', 'vod_pic', 'poster', 'cover', 'thumbnail',
+    ]);
+    const thumbnailUrl = safeHttps(rawPoster);
+    const textCheck = [
+      title, subtitle, description, rawCategory, rawUrl,
+      readText(obj, ['tags', 'tag', 'keywords', 'vod_tag']),
+    ].join(' ');
     if (BLOCKED_TERMS_PATTERN.test(textCheck)) {
       blockedCount += 1;
       return;
     }
 
-    const rawCategory = typeof obj.category === 'string' ? obj.category.trim().toLowerCase() : '';
-    const knownCategory = ['cinema', 'documentary', 'music', 'sports', 'culture'].includes(rawCategory) ||
-      ['doc', 'tài liệu', 'music', 'âm nhạc', 'sport', 'thể thao', 'culture', 'văn hóa'].some((term) => rawCategory.includes(term));
-    if (!knownCategory) {
-      invalidCount += 1;
-      return;
-    }
-    const category = normalizeCategory(obj.category);
-    const idRaw = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `import-${Date.now()}-${idx}`;
+    const idRaw = readText(obj, ['id', 'external_id', 'vod_id', 'source_id', 'uuid']) ||
+      `import-${fileName.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 32)}-${idx}`;
+    const resolutionRaw = readText(obj, ['resolution', 'quality']).toLowerCase();
     const resolution: StreamQuality =
-      obj.resolution === '720p' || obj.resolution === '480p' ? obj.resolution : '1080p';
+      resolutionRaw === '720p' || resolutionRaw === '480p' ? resolutionRaw : '1080p';
+    const durationRaw = readText(obj, ['duration_seconds', 'durationSec', 'duration', 'vod_duration', 'time_length']);
+    const durationNumber = Number(durationRaw);
+    const provider = readText(obj, ['provider', 'source', 'origin', 'source_name']) || fileName;
+    const liveText = [title, subtitle, provider, rawCategory].join(' ');
+    const isLive = /\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(liveText) ||
+      /\\/live-bvc\\/|\\/live\\//i.test(streamUrl);
 
     records.push({
       id: `admin-${idRaw}`,
       title,
-      subtitle:
-        typeof obj.subtitle === 'string' && obj.subtitle.trim()
-          ? obj.subtitle.trim()
-          : `${CATEGORY_LABELS[category]} · ${inferStreamTag(streamUrl)}`,
-      description:
-        typeof obj.description === 'string' && obj.description.trim()
-          ? obj.description.trim()
-          : `Nguồn nhập từ ${fileName} đang chờ kiểm duyệt.`,
+      subtitle: subtitle || `${CATEGORY_LABELS[category]} · ${streamUrl ? inferStreamTag(streamUrl) : 'Metadata chờ nguồn phát'}`,
+      description: description || `Metadata nhập từ ${fileName}; nguồn phát cần được bổ sung riêng nếu chưa có.`,
       category,
       categoryLabel: CATEGORY_LABELS[category],
       streamUrl,
+      ...(thumbnailUrl ? {thumbnailUrl, storedThumbnailUrl: thumbnailUrl} : {}),
       resolution,
-      durationSec: Number(obj.durationSec ?? obj.duration ?? 600) || 600,
-      origin: fileName,
+      durationSec: Number.isFinite(durationNumber) && durationNumber > 0 ? durationNumber : 0,
+      origin: provider,
       status: 'pending',
+      isLive,
       createdAt: new Date().toISOString(),
     });
   });
