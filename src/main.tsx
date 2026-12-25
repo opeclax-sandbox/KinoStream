@@ -11,7 +11,7 @@ class AppErrorBoundary extends Component<{children: ReactNode}, {hasError: boole
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('VITAMIN.LIVE storefront failed to render', error, info.componentStack);
+    console.error('KinoStream storefront failed to render', error, info.componentStack);
   }
 
   render() {
@@ -19,7 +19,7 @@ class AppErrorBoundary extends Component<{children: ReactNode}, {hasError: boole
       return (
         <main role="alert" style={{minHeight: '100dvh', background: '#000', color: '#ededed', padding: '32px 20px', display: 'grid', placeContent: 'center', fontFamily: 'system-ui, sans-serif'}}>
           <section style={{width: 'min(100%, 360px)', border: '1px solid #444', padding: 24}}>
-            <p style={{fontSize: 11, letterSpacing: '0.18em', color: '#999'}}>VITAMIN.LIVE</p>
+            <p style={{fontSize: 11, letterSpacing: '0.18em', color: '#999'}}>KinoStream</p>
             <h1 style={{fontSize: 22, margin: '12px 0'}}>Không thể tải giao diện</h1>
             <p style={{fontSize: 14, lineHeight: 1.6, color: '#aaa'}}>Ứng dụng gặp lỗi khi hiển thị. Tải lại trang để thử khởi động lại.</p>
             <button type="button" onClick={() => window.location.reload()} style={{marginTop: 20, width: '100%', minHeight: 44, background: '#fff', color: '#000', border: 0, fontWeight: 700}}>TẢI LẠI TRANG</button>

@@ -63,7 +63,7 @@ function captionYear(caption:string,provided:unknown):number|null{
 }
 function captionTitle(caption:string,messageId:string,provided:unknown):string{
   const explicit=text(provided,240);if(explicit)return explicit;
-  const first=caption.split(/\r?\n/).map(v=>v.replace(/<[^>]*>/g,"").replace(/[*_~`]/g,"").trim()).find(Boolean);
+  const first=caption.split(/\r?\n/).map(v=>v.replace(/[<>]/g,"").replace(/[*_~`]/g,"").trim()).find(Boolean);
   return first?first.slice(0,240):"Telegram video #"+messageId;
 }
 async function historySource(context:Context,channel:string):Promise<string>{
@@ -149,6 +149,7 @@ export async function onRequestPost(context:Context):Promise<Response>{
   if(path!=="/api/telegram/sources"&&path!=="/api/telegram/outputs")return json({error:"not_found"},404);
   const denied=await admin(context,true);if(denied)return denied;
   let body:Record<string,unknown>;try{body=await context.request.json() as Record<string,unknown>;}catch{return json({error:"invalid_json"},400);}
+  if(path==="/api/telegram/history/import")return importTelegramHistory(context,body);
   if(path==="/api/telegram/sources"){
     const label=text(body.label,100),peer=text(body.telegramPeerRef,180);
     const sourceType=body.sourceType as SourceType;

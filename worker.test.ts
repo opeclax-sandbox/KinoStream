@@ -604,7 +604,7 @@ test('playback rejects malformed HTTPS URLs and URLs containing embedded credent
     });
     const response = await worker.fetch(new Request(origin + '/api/video-sources/approved-1/playback'), env);
     assert.equal(response.status, 502);
-    assert.deepEqual(await response.json(), {error: 'playback_unavailable'});
+    assert.deepEqual(await response.json(), {error: 'playback_source_missing', message: 'No valid HTTPS playback URL was returned by the upstream provider.'});
     t.mock.reset();
   }
 });
@@ -647,7 +647,7 @@ test('playback rejects a response with no safe primary or backup source', async 
   });
   const response = await worker.fetch(new Request(origin + '/api/video-sources/approved-1/playback'), env);
   assert.equal(response.status, 502);
-  assert.deepEqual(await response.json(), {error: 'playback_unavailable'});
+  assert.deepEqual(await response.json(), {error: 'playback_source_missing', message: 'No valid HTTPS playback URL was returned by the upstream provider.'});
 });
 
 test('playback forwards the backend authorization rejection for a pending source', async (t) => {

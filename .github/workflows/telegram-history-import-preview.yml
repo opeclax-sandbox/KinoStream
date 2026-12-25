@@ -3,10 +3,10 @@ name: Telegram History Import Preview
 on:
   push:
     branches:
-      - feat/telegram-history-import-preview-clean
+      - feat/telegram-history-import-preview-v2
   pull_request:
     branches:
-      - preview/kinostream-vod-only
+      - fix/vod-only-catalog-integrity-preview
     paths:
       - 'functions/api/telegram/**'
       - 'migrations/**'

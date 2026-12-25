@@ -1,4 +1,4 @@
-# VITAMIN.LIVE
+# KinoStream
 
 Mobile-first, video-only discovery and playback application.
 
