@@ -281,6 +281,8 @@ export default function AdminApp() {
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
   const [approvalAttestations, setApprovalAttestations] = useState<Record<string, ManualAttestation>>({});
   const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
+  // Synchronous guard prevents iOS pointerup + click from submitting twice.
+  const approvalInFlightRef = useRef(new Set<string>());
   const [approvalFeedback, setApprovalFeedback] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -610,7 +612,7 @@ export default function AdminApp() {
   };
 
   const handleConfirmApproval = async (record: AdminSourceRecord) => {
-    if (approvalBusyId) return;
+    if (approvalInFlightRef.current.has(record.id) || approvalBusyId) return;
     const attestation = approvalAttestations[record.id] || {
       distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
     };
@@ -618,6 +620,7 @@ export default function AdminApp() {
       setApprovalFeedback((current) => ({...current, [record.id]: 'Hãy tích đủ bốn xác nhận kiểm duyệt rồi bấm PHÊ DUYỆT.'}));
       return;
     }
+    approvalInFlightRef.current.add(record.id);
     setApprovalFeedback((current) => ({...current, [record.id]: ''}));
     setApprovalBusyId(record.id);
     try {
@@ -656,6 +659,7 @@ export default function AdminApp() {
       setApprovalFeedback((current) => ({...current, [record.id]: message + ' · Video vẫn được giữ trong hàng chờ.'}));
       setNotice({type: 'error', message: message + ' · Video vẫn được giữ trong hàng chờ.'});
     } finally {
+      approvalInFlightRef.current.delete(record.id);
       setApprovalBusyId(null);
     }
   };
@@ -1389,9 +1393,16 @@ export default function AdminApp() {
                             </label>
                           ))}
                           <button type="button"
+                            onPointerUp={(event) => {
+                              if (event.pointerType === 'touch' || event.pointerType === 'pen') {
+                                event.preventDefault();
+                                void handleConfirmApproval(src);
+                              }
+                            }}
                             onClick={() => void handleConfirmApproval(src)}
                             disabled={approvalBusyId === src.id}
-                            className="relative z-20 min-h-[54px] w-full touch-manipulation select-none border border-emerald-300 bg-emerald-500 px-3 text-base font-bold text-black disabled:cursor-wait disabled:opacity-60">
+                            style={{position: 'relative', zIndex: 9999, display: 'flex', width: '100%', minHeight: 64, touchAction: 'manipulation', pointerEvents: 'auto', WebkitTapHighlightColor: 'rgba(16,185,129,0.25)', WebkitTouchCallout: 'none'}}
+                            className="relative z-[9999] min-h-[64px] w-full touch-manipulation select-none border-2 border-emerald-300 bg-emerald-500 px-3 text-base font-bold text-black disabled:cursor-wait disabled:opacity-60">
                             {approvalBusyId === src.id ? 'ĐANG GHI NHẬN…' : 'PHÊ DUYỆT VIDEO'}
                           </button>
                         </section>
