@@ -1101,6 +1101,11 @@ test('manual admin attestations require all four checks and are written to the P
   assert.equal(rightsBody?.verification_method, 'manual_admin_attestation');
   assert.equal(rightsBody?.distribution_rights_verified, true);
   assert.equal(rightsBody?.safety_status, 'ADMIN_REVIEWED_SAFE');
+  assert.equal(rightsBody?.rights_status, 'verified');
+  assert.equal(rightsBody?.publication_status, 'published');
+  const rightsMetadata = rightsBody?.metadata as Record<string, unknown>;
+  assert.equal(rightsMetadata.rights_status, 'verified');
+  assert.equal(rightsMetadata.publication_status, 'published');
   assert.equal((rightsBody?.manual_attestation as Record<string, unknown>).reviewer_id, 'kinostream-admin');
 
   const review = await request(adminPath + '/source-1/review', 'PATCH', {
@@ -1111,6 +1116,11 @@ test('manual admin attestations require all four checks and are written to the P
   const reviewBody = calls.find((call) => call.url.endsWith('/source-1/review'))?.body;
   assert.equal(reviewBody?.action, 'approve');
   assert.equal(reviewBody?.verification_method, 'manual_admin_attestation');
+  assert.equal(reviewBody?.rights_status, 'verified');
+  assert.equal(reviewBody?.publication_status, 'published');
+  const reviewMetadata = reviewBody?.metadata as Record<string, unknown>;
+  assert.equal(reviewMetadata.rights_status, 'verified');
+  assert.equal(reviewMetadata.publication_status, 'published');
 
   const audit = await request(adminPath + '/audit', 'GET');
   assert.equal(audit.status, 200);
