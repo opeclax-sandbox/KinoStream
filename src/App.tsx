@@ -284,7 +284,7 @@ export default function App() {
             <div className="flex h-12 items-center justify-between gap-3 px-4">
               <button type="button" onClick={() => selectTab('home')} className="inline-flex items-center gap-2 font-display text-base font-bold tracking-tight text-white">
                 <svg viewBox="0 0 16 14" className="h-3.5 w-3.5 fill-white" aria-hidden="true"><polygon points="8,0 16,14 0,14" /></svg>
-                VITAMIN.LIVE
+                KinoStream
               </button>
               <button type="button" aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'} aria-expanded={menuOpen} aria-controls="mobile-navigation-menu" onClick={() => setMenuOpen((open) => !open)} className="inline-flex h-9 w-9 items-center justify-center border border-white/[0.18] bg-white/[0.04] text-white transition-colors hover:bg-white/[0.09]">
                 {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -376,7 +376,7 @@ export default function App() {
           </form>
         </section>
       </div>}
-      {!ageAllowed && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 px-5"><section role="dialog" aria-modal="true" aria-labelledby="vitamin-age-title" className="w-full max-w-[380px] border border-white/20 bg-[#100b1c] p-5"><p className="text-[10px] font-semibold tracking-[0.22em] text-violet-200">VITAMIN.LIVE · AGE GATE</p><h2 id="vitamin-age-title" className="mt-3 text-2xl font-bold text-white">Chỉ dành cho người trưởng thành</h2><p className="mt-2 text-sm leading-6 text-zinc-300">Nền tảng dành cho người từ đủ 18 tuổi.</p><label className="mt-4 flex items-start gap-3 border border-white/15 p-3 text-xs text-zinc-200"><input ref={ageCheckboxRef} type="checkbox" checked={ageConfirmed} onChange={(event) => setAgeConfirmed(event.target.checked)} className="mt-1 h-4 w-4" />Tôi xác nhận mình đã đủ 18 tuổi.</label><button type="button" disabled={!ageConfirmed} onClick={() => { try { window.localStorage.setItem('vitamin_age_gate_v1', 'accepted'); } catch { /* storage unavailable */ } setAgeAllowed(true); }} className="mt-4 min-h-[46px] w-full bg-white px-4 text-sm font-bold text-black disabled:opacity-40">XÁC NHẬN VÀ TIẾP TỤC</button></section></div>}
+      {!ageAllowed && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 px-5"><section role="dialog" aria-modal="true" aria-labelledby="kinostream-age-title" className="w-full max-w-[380px] border border-white/20 bg-[#100b1c] p-5"><p className="text-[10px] font-semibold tracking-[0.22em] text-violet-200">KinoStream · AGE GATE</p><h2 id="kinostream-age-title" className="mt-3 text-2xl font-bold text-white">Chỉ dành cho người trưởng thành</h2><p className="mt-2 text-sm leading-6 text-zinc-300">Nền tảng dành cho người từ đủ 18 tuổi.</p><label className="mt-4 flex items-start gap-3 border border-white/15 p-3 text-xs text-zinc-200"><input ref={ageCheckboxRef} type="checkbox" checked={ageConfirmed} onChange={(event) => setAgeConfirmed(event.target.checked)} className="mt-1 h-4 w-4" />Tôi xác nhận mình đã đủ 18 tuổi.</label><button type="button" disabled={!ageConfirmed} onClick={() => { try { window.localStorage.setItem('vitamin_age_gate_v1', 'accepted'); } catch { /* storage unavailable */ } setAgeAllowed(true); }} className="mt-4 min-h-[46px] w-full bg-white px-4 text-sm font-bold text-black disabled:opacity-40">XÁC NHẬN VÀ TIẾP TỤC</button></section></div>}
       <Analytics />
       <SpeedInsights />
     </div>

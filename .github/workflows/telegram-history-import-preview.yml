@@ -7,6 +7,10 @@ on:
   pull_request:
     branches:
       - preview/kinostream-vod-only
+      - feat/telegram-history-import-preview
+  pull_request:
+    branches:
+      - fix/vod-only-catalog-integrity-preview
     paths:
       - 'functions/api/telegram/**'
       - 'migrations/**'
