@@ -96,8 +96,8 @@ async function currentUser(request:Request,env:WorkerEnv):Promise<UserRow|null> 
 }
 async function platformStatus(env: WorkerEnv): Promise<Response> {
   try {
-    const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('app_users','age_verifications','creator_profiles','live_rooms','live_events','memberships','wallet_accounts','wallet_ledger','payment_intents','payment_webhook_events','moderation_reports','auth_challenges','user_sessions')").all<{name:string}>();
-    const expected=["app_users","age_verifications","creator_profiles","live_rooms","live_events","memberships","wallet_accounts","wallet_ledger","payment_intents","payment_webhook_events","moderation_reports","auth_challenges","user_sessions"];
+    const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('app_users','age_verifications','memberships','wallet_accounts','wallet_ledger','payment_intents','payment_webhook_events','moderation_reports','auth_challenges','user_sessions')").all<{name:string}>();
+    const expected=["app_users","age_verifications","memberships","wallet_accounts","wallet_ledger","payment_intents","payment_webhook_events","moderation_reports","auth_challenges","user_sessions"];
     const found=new Set(rows.results.map(row=>row.name));
     return json({database:found.size===expected.length?"ready":"schema_incomplete",tablesReady:found.size,tablesExpected:expected.length,capabilities:{
       emailOtp:env.RESEND_API_KEY&&env.AUTH_EMAIL_FROM&&env.AUTH_SESSION_SECRET?"configured":"email_provider_secrets_required",
@@ -113,8 +113,8 @@ async function authStatus(env:WorkerEnv):Promise<Response>{
 async function sendOtpEmail(env:WorkerEnv,email:string,code:string):Promise<boolean>{
   if(!env.RESEND_API_KEY||!env.AUTH_EMAIL_FROM) return false;
   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"authorization":"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({
-    from:env.AUTH_EMAIL_FROM,to:[email],subject:"Mã đăng nhập VITAMIN.LIVE",
-    text:"Mã xác minh email VITAMIN.LIVE của bạn là "+code+". Mã có hiệu lực trong 10 phút. Không chia sẻ mã này với bất kỳ ai.",
+    from:env.AUTH_EMAIL_FROM,to:[email],subject:"Mã đăng nhập KinoStream",
+    text:"Mã xác minh email KinoStream của bạn là "+code+". Mã có hiệu lực trong 10 phút. Không chia sẻ mã này với bất kỳ ai.",
   })});
   return response.ok;
 }
