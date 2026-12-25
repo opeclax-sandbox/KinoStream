@@ -83,8 +83,8 @@ jobs:
 
       - name: Run admin approval browser regression test
         run: |
-          npx playwright install --with-deps chromium
-          npx playwright test tests/e2e/admin-approval.spec.ts --project=mobile-chromium
+          npx playwright install --with-deps chromium webkit
+          npx playwright test tests/e2e/admin-approval.spec.ts --project=mobile-chromium --project=mobile-webkit
 
       - name: Build application
         run: npm run build
