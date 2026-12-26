@@ -366,25 +366,35 @@ export default function AdminApp() {
       });
       const endpoint = String(session.uploadURL || '');
       if (!/^https:\/\//i.test(endpoint)) throw new Error('Cloudflare không trả về URL tải hợp lệ.');
-      const metadata = 'name ' + btoa(unescape(encodeURIComponent(title))) + ',filetype ' + btoa(vodFile.type || 'video/mp4');
-      const created = await fetch(endpoint, {method:'POST',headers:{
-        'Tus-Resumable':'1.0.0','Upload-Length':String(vodFile.size),'Upload-Metadata':metadata,
-      }});
-      if (!created.ok) throw new Error('Không tạo được phiên TUS ('+created.status+').');
-      const location = created.headers.get('Location');
-      if (!location) throw new Error('Cloudflare không trả về địa chỉ TUS.');
-      const uploadUrl = new URL(location, endpoint).toString();
-      let offset = 0;
-      const chunkSize = 8 * 1024 * 1024;
-      while (offset < vodFile.size) {
-        const chunk = vodFile.slice(offset, Math.min(offset + chunkSize, vodFile.size));
-        const response = await fetch(uploadUrl,{method:'PATCH',headers:{
-          'Tus-Resumable':'1.0.0','Upload-Offset':String(offset),'Content-Type':'application/offset+octet-stream',
-        },body:chunk});
-        if (!response.ok) throw new Error('Tải video lỗi tại '+Math.round(offset/vodFile.size*100)+'% (HTTP '+response.status+').');
-        const next = Number(response.headers.get('Upload-Offset'));
-        if (!Number.isSafeInteger(next) || next <= offset) throw new Error('Cloudflare trả offset TUS không hợp lệ.');
-        offset = next; setVodProgress(Math.min(100,Math.round(offset/vodFile.size*100)));
+      const uploadProtocol = String(session.uploadProtocol || 'tus');
+      if (uploadProtocol === 'basic-post') {
+        if (vodFile.size > 200 * 1024 * 1024) throw new Error('Cloudflare Stream Binding chỉ hỗ trợ tải trực tiếp tối đa 200 MB.');
+        const form = new FormData();
+        form.append('file', vodFile, vodFile.name);
+        const uploaded = await fetch(endpoint, {method:'POST', body:form});
+        if (!uploaded.ok) throw new Error('Tải video lên Cloudflare Stream thất bại (HTTP '+uploaded.status+').');
+        setVodProgress(100);
+      } else {
+        const metadata = 'name ' + btoa(unescape(encodeURIComponent(title))) + ',filetype ' + btoa(vodFile.type || 'video/mp4');
+        const created = await fetch(endpoint, {method:'POST',headers:{
+          'Tus-Resumable':'1.0.0','Upload-Length':String(vodFile.size),'Upload-Metadata':metadata,
+        }});
+        if (!created.ok) throw new Error('Không tạo được phiên TUS ('+created.status+').');
+        const location = created.headers.get('Location');
+        if (!location) throw new Error('Cloudflare không trả về địa chỉ TUS.');
+        const uploadUrl = new URL(location, endpoint).toString();
+        let offset = 0;
+        const chunkSize = 8 * 1024 * 1024;
+        while (offset < vodFile.size) {
+          const chunk = vodFile.slice(offset, Math.min(offset + chunkSize, vodFile.size));
+          const response = await fetch(uploadUrl,{method:'PATCH',headers:{
+            'Tus-Resumable':'1.0.0','Upload-Offset':String(offset),'Content-Type':'application/offset+octet-stream',
+          },body:chunk});
+          if (!response.ok) throw new Error('Tải video lỗi tại '+Math.round(offset/vodFile.size*100)+'% (HTTP '+response.status+').');
+          const next = Number(response.headers.get('Upload-Offset'));
+          if (!Number.isSafeInteger(next) || next <= offset) throw new Error('Cloudflare trả offset TUS không hợp lệ.');
+          offset = next; setVodProgress(Math.min(100,Math.round(offset/vodFile.size*100)));
+        }
       }
       const uid = String(session.uid || '');
       if (!uid) throw new Error('Thiếu Cloudflare Stream UID sau khi tải.');
