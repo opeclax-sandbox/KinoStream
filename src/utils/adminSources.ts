@@ -595,7 +595,7 @@ function parseCsnCsvCandidates(rawText: string, fileName: string): {
       category: 'cinema',
       categoryLabel: 'Chờ phân loại',
       streamUrl: checked.normalizedUrl as string,
-      sourcePageUrl: /^https:\\/\\//i.test(sourcePageUrl) ? sourcePageUrl : undefined,
+      sourcePageUrl: /^https:\/\/\//i.test(sourcePageUrl) ? sourcePageUrl : undefined,
       resolution: '1080p',
       durationSec: 0,
       origin: fileName,
