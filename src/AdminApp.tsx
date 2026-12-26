@@ -1476,7 +1476,7 @@ export default function AdminApp() {
                           <span>{src.streamUrl ? 'Phát thử' : 'Chưa có URL phát'}</span>
                         </button>
 
-                        {src.status !== 'approved' && (
+                        {(src.status !== 'approved' || Boolean(src.publicationBlockers?.length)) && (
                           <button
                             type="button"
                             onClick={() => handleApprove(src)}
