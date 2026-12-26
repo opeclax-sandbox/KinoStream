@@ -35,6 +35,8 @@ jobs:
           CF_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
           API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
           ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+          ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+          SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
           STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
         run: |
           set -euo pipefail
@@ -43,6 +45,12 @@ jobs:
           [[ -n "$CF_ACCOUNT_ID" ]] || missing+=(CLOUDFLARE_ACCOUNT_ID)
           [[ -n "$API_BASE" ]] || missing+=(KINOSTREAM_AI_BOT_API_BASE)
           [[ -n "$ADMIN_TOKEN" ]] || missing+=(KINOSTREAM_ADMIN_TOKEN)
+          [[ -n "$ADMIN_PASSWORD" ]] || missing+=(KINOSTREAM_ADMIN_PASSWORD)
+          [[ -n "$SESSION_SECRET" ]] || missing+=(KINOSTREAM_SESSION_SECRET)
+          if [[ -n "$SESSION_SECRET" && ${#SESSION_SECRET} -lt 32 ]]; then
+            echo "KINOSTREAM_SESSION_SECRET must contain at least 32 characters."
+            exit 1
+          fi
           if (( ${#missing[@]} )); then
             printf 'Missing GitHub Actions secrets: %s\n' "${missing[*]}"
             exit 1
@@ -112,11 +120,15 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ee993067bd4da71941f80f7bee8b9793
           AI_BOT_API_BASE: ${{ secrets.KINOSTREAM_AI_BOT_API_BASE }}
           ADMIN_TOKEN: ${{ secrets.KINOSTREAM_ADMIN_TOKEN }}
+          ADMIN_PASSWORD: ${{ secrets.KINOSTREAM_ADMIN_PASSWORD }}
+          SESSION_SECRET: ${{ secrets.KINOSTREAM_SESSION_SECRET }}
           STREAM_API_TOKEN: ${{ secrets.STREAM_API_TOKEN }}
         run: |
           set -euo pipefail
           printf '%s' "$AI_BOT_API_BASE" | npx --yes wrangler@4 secret put AI_BOT_API_BASE --name kinostream-preview
           printf '%s' "$ADMIN_TOKEN" | npx --yes wrangler@4 secret put ADMIN_TOKEN --name kinostream-preview
+          printf '%s' "$ADMIN_PASSWORD" | npx --yes wrangler@4 secret put KINOSTREAM_ADMIN_PASSWORD --name kinostream-preview
+          printf '%s' "$SESSION_SECRET" | npx --yes wrangler@4 secret put KINOSTREAM_SESSION_SECRET --name kinostream-preview
           if [[ -n "$STREAM_API_TOKEN" ]]; then
             printf '%s' "$STREAM_API_TOKEN" | npx --yes wrangler@4 secret put STREAM_API_TOKEN --name kinostream-preview
           fi
