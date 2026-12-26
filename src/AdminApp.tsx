@@ -146,6 +146,34 @@ export default function AdminApp() {
       };
     });
     setSources(mappedSources);
+    // Automatically create one idempotent remediation request for every pending
+    // source with blockers. The backend deduplicates identical blocker sets.
+    void Promise.all(mappedSources
+      .filter((record) => record.status === 'pending' && (record.publicationBlockers?.length ?? 0) > 0)
+      .map(async (record) => {
+        const blockers = [...(record.publicationBlockers || [])].sort();
+        const reason = 'Yêu cầu bổ sung tự động cho video "' + record.title +
+          '". Các điều kiện còn thiếu: ' + blockers.join('; ') +
+          '. Vui lòng cập nhật dữ liệu và bằng chứng hợp lệ trên nguồn quản lý; không tự xác nhận thay.';
+        try {
+          const result = await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+            method: 'PATCH',
+            body: JSON.stringify({action: 'request_changes', reason}),
+          });
+          if (!signal.aborted) setApprovalFeedback((current) => ({
+            ...current,
+            [record.id]: result.request_created
+              ? 'Đã tự động tạo yêu cầu bổ sung và ghi nhật ký cho nguồn video này.'
+              : 'Yêu cầu bổ sung này đã được gửi trước đó; hệ thống đang chờ dữ liệu cập nhật.',
+          }));
+        } catch (error) {
+          if (!signal.aborted) setApprovalFeedback((current) => ({
+            ...current,
+            [record.id]: 'Chưa tạo được yêu cầu bổ sung tự động: ' +
+              (error instanceof Error ? error.message : 'request_failed'),
+          }));
+        }
+      }));
     const [telegramPayload, photoPayload] = await Promise.all([
       apiRequest('/api/telegram/media').catch(() => ({items: []})),
       apiRequest('/api/telegram/history/assets').catch(() => ({items: []})),
@@ -686,81 +714,58 @@ export default function AdminApp() {
     if (!targets.length || bulkBusy) return;
 
     const ready = targets.filter((record) =>
+      (record.publicationBlockers?.length ?? 0) === 0 &&
       /^https:\/\//i.test((record.streamUrl || '').trim()) &&
       !isLiveSourceRecord(record) &&
       /^https:\/\//i.test(posterFor(record).trim())
     );
     const skipped = targets.filter((record) => !ready.some((item) => item.id === record.id));
     if (!ready.length) {
-      const diagnostics = targets.map((record) => {
-        const issues: string[] = [];
-        const stream = (record.streamUrl || '').trim();
-        if (!/^https:\/\//i.test(stream) || isLiveSourceRecord(record)) issues.push('URL VOD HTTPS hợp lệ');
-        if (!/^https:\/\//i.test(posterFor(record).trim())) issues.push('ảnh bìa HTTPS');
-        return record.title + ': thiếu ' + (issues.length ? issues.join(', ') : 'kiểm tra lại dữ liệu');
-      });
+      setSelectedSourceIds(skipped.map((record) => record.id));
       setNotice({
         type: 'error',
-        message: 'Chưa có video đủ điều kiện. ' + diagnostics.slice(0, 4).join(' · ') +
-          (diagnostics.length > 4 ? ' · Và ' + (diagnostics.length - 4) + ' video khác.' : ''),
+        message: 'Không có video đủ điều kiện duyệt. Hệ thống đã tự tạo yêu cầu bổ sung cho ' +
+          skipped.length + ' video chưa đạt; các video vẫn được giữ lại trong hàng chờ.',
       });
       return;
     }
-    const manualAttestation: ManualAttestation = {
-      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-    };
+
     setBulkBusy(true);
     setBulkProgress({done: 0, total: ready.length});
     let approved = 0;
     let completed = 0;
     const failedIds: string[] = skipped.map((record) => record.id);
     const failureMessages: string[] = [];
-    const concurrency = 5;
     try {
-      for (let offset = 0; offset < ready.length; offset += concurrency) {
-        const batch = ready.slice(offset, offset + concurrency);
-        await Promise.all(batch.map(async (record) => {
-          try {
-            const posterUrl = posterFor(record).trim();
-            const reason = 'Manual batch review and attestation by authenticated KinoStream admin.';
-            if (record.autoPlaybackNeedsSave) {
-              await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-                method: 'PATCH',
-                body: JSON.stringify({stream_url: record.streamUrl.trim(), reason: 'Admin saved the verified HTTPS VOD playback URL before approval.'}),
-              });
-            }
-            if (posterUrl !== (record.storedThumbnailUrl || '')) {
-              await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-                method: 'PATCH',
-                body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin saved a verified HTTPS poster before approval.'}),
-              });
-            }
-            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
-              method: 'PATCH',
-              body: JSON.stringify({reason, manual_attestation: manualAttestation}),
-            });
-            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
-              method: 'PATCH',
-              body: JSON.stringify({action: 'approve', reason, manual_attestation: manualAttestation}),
-            });
-            approved += 1;
-          } catch (error) {
-            failedIds.push(record.id);
-            failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
-          } finally {
-            completed += 1;
-          }
-        }));
-        setBulkProgress({done: completed, total: ready.length});
+      for (let offset = 0; offset < ready.length; offset += 50) {
+        const batch = ready.slice(offset, offset + 50);
+        try {
+          const result = await apiRequest('/api/admin/video-sources/review-bulk', {
+            method: 'POST',
+            body: JSON.stringify({
+              action: 'approve',
+              reason: 'Bulk approval by authenticated KinoStream admin after automated eligibility checks.',
+              source_ids: batch.map((record) => record.id),
+            }),
+          });
+          approved += Number(result.applied || batch.length);
+        } catch (error) {
+          failedIds.push(...batch.map((record) => record.id));
+          failureMessages.push(error instanceof Error ? error.message : 'bulk_approval_failed');
+        } finally {
+          completed += batch.length;
+          setBulkProgress({done: completed, total: ready.length});
+        }
       }
       await reloadSources().catch(() => undefined);
       if (signal.aborted) return;
       setSelectedSourceIds(failedIds);
       setNotice({
         type: approved > 0 ? 'success' : 'error',
-        message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
-          (failedIds.length ? failedIds.length + ' video vẫn được giữ lại để xử lý; ' : '') +
-          (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
+        message: 'Đã duyệt ' + approved + '/' + ready.length +
+          ' video đủ điều kiện. ' +
+          (skipped.length ? skipped.length + ' video chưa đủ điều kiện đã được giữ lại và có yêu cầu bổ sung tự động; ' : '') +
+          (failureMessages.length ? 'Lỗi: ' + failureMessages.slice(0, 3).join(' · ') : ''),
       });
     } finally {
       setBulkBusy(false);
