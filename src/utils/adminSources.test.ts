@@ -203,13 +203,32 @@ test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pendi
   assert.equal(parsed.records[0].status, 'pending');
 });
 
-test('parseAdminCandidateImport rejects raw source lists and recruitment spreadsheets', () => {
-  const csv = 'title,url\\nExample,https://example.com/video.mp4';
+test('parseAdminCandidateImport safely filters Csn CSV and still rejects raw TXT and Excel', () => {
+  const csv = 'Mục,Tiêu đề,URL gốc,Link phát trực tiếp\\n1,Landing page,https://example.test/watch,\\n2,Video thật,https://example.test/page,https://cdn.example.test/video.mp4';
   const txt = 'https://example.com/watch?id=123';
   const xlsxPlaceholder = 'PK\\u0003\\u0004binary workbook payload';
 
-  assert.throws(() => parseAdminCandidateImport(csv, 'nguon-video-51fuli-Csn.csv'), /CSV\/Excel/);
+  const parsed = parseAdminCandidateImport(csv, 'nguon-video-51fuli-Csn.csv');
+  assert.equal(parsed.records.length, 1);
+  assert.equal(parsed.records[0].title, 'Video thật');
+  assert.equal(parsed.records[0].streamUrl, 'https://cdn.example.test/video.mp4');
+  assert.equal(parsed.records[0].sourcePageUrl, 'https://example.test/page');
+  assert.equal(parsed.records[0].status, 'pending');
+  assert.equal(parsed.invalidCount, 1);
   assert.throws(() => parseAdminCandidateImport(txt, 'nguon-video-51fuli-Csn.txt'), /Tệp TXT/);
-  assert.throws(() => parseAdminCandidateImport(xlsxPlaceholder, '最新原创岗位合集.xlsx'), /CSV\/Excel/);
+  assert.throws(() => parseAdminCandidateImport(xlsxPlaceholder, '最新原创岗位合集.xlsx'), /Excel/);
 });
 
+test('parseAdminCandidateImport ignores Csn landing pages and imports only direct HTTPS media URLs', () => {
+  const csv = [
+    'Mục,Nhóm,Tiêu đề,Mô tả,URL gốc,URL cuối,HTTP,Tiêu đề trang,Link phát trực tiếp',
+    '1,,Landing A,,https://source.example/a,https://source.example/a,200,Loading...,',
+    '2,,Clip thật,,https://source.example/game/2,https://source.example/game/2,200,Game page,https://cdn.example.test/assets/clip.mp4',
+  ].join('\\n');
+  const parsed = parseAdminCandidateImport(csv, 'nguon-video-51fuli-Csn.csv');
+  assert.equal(parsed.records.length, 1);
+  assert.equal(parsed.records[0].streamUrl, 'https://cdn.example.test/assets/clip.mp4');
+  assert.equal(parsed.records[0].sourcePageUrl, 'https://source.example/game/2');
+  assert.equal(parsed.records[0].status, 'pending');
+  assert.equal(parsed.invalidCount, 1);
+});
