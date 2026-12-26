@@ -442,6 +442,9 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           age_evidence_ref: typeof item.age_evidence_ref === 'string' ? item.age_evidence_ref.trim() : '',
           consent_evidence_ref: typeof item.consent_evidence_ref === 'string' ? item.consent_evidence_ref.trim() : '',
         };
+        if (!references.distribution_evidence_ref || !references.age_evidence_ref || !references.consent_evidence_ref) {
+          return json({error: 'complete_rights_evidence_required'}, 400);
+        }
         if (![references.distribution_evidence_ref, references.age_evidence_ref, references.consent_evidence_ref].every(isSafeHttps)) {
           return json({error: 'complete_https_rights_evidence_required'}, 400);
         }
