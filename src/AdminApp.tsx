@@ -1496,10 +1496,13 @@ export default function AdminApp() {
                         <button type="button" disabled={!item.playback_url} onClick={() => {
                           if (!item.playback_url) return;
                           const candidate = {
-                            id: item.id, title: item.title, description: item.description || '',
-                            category: 'cinema' as const, thumbnail: item.thumbnail_url || null,
-                            streamUrl: item.playback_url, resolution: '1080p' as const, durationSec: 0,
-                            origin: 'Telegram @hcclip',
+                            id: item.id, title: item.title, subtitle: 'Telegram @hcclip',
+                            description: item.description || '', category: 'cinema' as const,
+                            categoryLabel: 'Telegram', durationSec: item.duration_seconds || 0,
+                            views: 0, year: item.release_year || (item.message_date ? new Date(item.message_date).getFullYear() : 0),
+                            resolution: '1080p' as const, hlsTag: item.playback_type || 'VOD',
+                            director: '', thumbnail: item.thumbnail_url || null,
+                            accentGradient: 'from-zinc-900 to-black', streamUrl: item.playback_url,
                           } as MediaItem;
                           setActiveVideo(candidate);
                         }} className="relative flex aspect-[3/4] items-center justify-center border border-white/15 bg-[#080808] disabled:cursor-not-allowed">
