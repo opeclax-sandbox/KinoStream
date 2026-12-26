@@ -1443,7 +1443,7 @@ export default function AdminApp() {
                             {label}
                             <input type="url" value={rightsEvidence[src.id]?.[key] || ''}
                               onChange={(event) => setRightsEvidence((current) => ({
-                                ...current, [src.id]: {...(current[src.id] || {distribution: '', age: '', consent: ''}), [key]: event.target.value},
+                                ...current, [src.id]: {...(current[src.id] || {distribution: '', age: '', consent: '', rightsHolder: '', licenseReference: ''}), [key]: event.target.value},
                               }))}
                               placeholder="https://evidence.example.com/document.pdf"
                               className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[10px] text-white" />
