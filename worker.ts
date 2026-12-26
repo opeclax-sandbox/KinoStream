@@ -275,7 +275,7 @@ function isApprovedPublicVod(item:Record<string,unknown>):boolean{
   const hxxEvidence=typeof evidenceUrl==="string"&&/^https:\/\//i.test(evidenceUrl.trim())&&
     typeof rightsHolder==="string"&&Boolean(rightsHolder.trim())&&
     typeof licenseReference==="string"&&Boolean(licenseReference.trim());
-  const attestedEvidence=legacyEvidence&&typeof attestationId==="string"&&Boolean(attestationId.trim())&&expiryOk;
+  const attestedEvidence=legacyEvidence&&typeof attestationId==="string"&&Boolean(attestationId.trim())&&Boolean(expiryValue)&&expiryOk;
   if(!(hxxEvidence||attestedEvidence)||!expiryOk)return false;
   const safety=String(get("safety_status","safety_classification")||"").toUpperCase();
   if(!["SAFE","APPROVED","CLEARED","LOW_RISK","ADMIN_REVIEWED_SAFE"].includes(safety))return false;
