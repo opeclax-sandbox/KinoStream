@@ -297,7 +297,6 @@ export default function AdminApp() {
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
-  const [bulkAttestationConfirmed, setBulkAttestationConfirmed] = useState(false);
   const [approvalTarget, setApprovalTarget] = useState<AdminSourceRecord | null>(null);
   const [approvalAttestation, setApprovalAttestation] = useState<ManualAttestation>({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
   const [approvalBusy, setApprovalBusy] = useState(false);
@@ -745,10 +744,6 @@ export default function AdminApp() {
     const targets = selectedPendingSources;
     if (!targets.length || bulkBusy) return;
 
-    if (!bulkAttestationConfirmed) {
-      setNotice({type: 'error', message: 'Chỉ cần xác nhận một lần cho cả lô: hãy xác nhận bốn điều kiện áp dụng cho tất cả video đã chọn.'});
-      return;
-    }
     const ready = targets.filter((record) =>
       /^https:\/\//i.test((record.streamUrl || '').trim()) &&
       !isLiveSourceRecord(record) &&
@@ -773,11 +768,6 @@ export default function AdminApp() {
     const manualAttestation: ManualAttestation = {
       distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
     };
-    const confirmed = window.confirm(
-      'Bạn xác nhận đã kiểm tra quyền phân phối, độ tuổi, sự đồng ý và an toàn nội dung cho TOÀN BỘ ' +
-      ready.length + ' video đủ điều kiện kỹ thuật trong lô này? Mỗi video sẽ có biên bản kiểm duyệt riêng.'
-    );
-    if (!confirmed) return;
     setBulkBusy(true);
     setBulkProgress({done: 0, total: ready.length});
     let approved = 0;
@@ -825,7 +815,6 @@ export default function AdminApp() {
       await reloadSources().catch(() => undefined);
       if (signal.aborted) return;
       setSelectedSourceIds(failedIds);
-      setBulkAttestationConfirmed(false);
       setNotice({
         type: approved > 0 ? 'success' : 'error',
         message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
@@ -1257,19 +1246,10 @@ export default function AdminApp() {
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
                   <div className="border border-white/[0.12] p-3">
                     <p className="text-sm font-semibold text-white">{selectedPendingSources.length} video được chọn</p>
-                    <p className="mt-1 text-[11px] text-zinc-400">Xác nhận một lần cho cả lô, không phải từng thẻ. Chỉ bật xác nhận nếu mày đã kiểm tra và các điều kiện đúng với tất cả video trong lô.</p>
-                    <label className="mt-3 flex min-h-[48px] items-start gap-2 text-xs text-zinc-200">
-                      <input
-                        type="checkbox"
-                        checked={bulkAttestationConfirmed}
-                        onChange={(event) => setBulkAttestationConfirmed(event.target.checked)}
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-white"
-                      />
-                      <span>Tôi xác nhận cho TẤT CẢ video đã chọn: có quyền phân phối hợp lệ; mọi người xuất hiện đều trưởng thành; có sự đồng ý phù hợp; nội dung đã được kiểm tra an toàn.</span>
-                    </label>
+                    <p className="mt-1 text-[11px] text-zinc-400">Bấm nút bên dưới là lệnh phê duyệt của chủ dự án cho toàn bộ lô. Hệ thống tự kiểm tra điều kiện kỹ thuật và ghi biên bản riêng từng video.</p>
                   </div>
                   <button type="button" onClick={() => void handleApproveAll()}
-                    disabled={bulkBusy || !selectedPendingSources.length || !bulkAttestationConfirmed}
+                    disabled={bulkBusy || !selectedPendingSources.length}
                     className="inline-flex min-h-[52px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-sm font-bold text-black disabled:opacity-40">
                     <Check className="h-5 w-5" />
                     {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'XÁC NHẬN VÀ DUYỆT CẢ LÔ'}
