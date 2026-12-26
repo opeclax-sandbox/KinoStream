@@ -325,7 +325,7 @@ export default function AdminApp() {
   const [directPosterUrl, setDirectPosterUrl] = useState('');
   const [posterUrls, setPosterUrls] = useState<Record<string, string>>({});
   const [playbackUrls, setPlaybackUrls] = useState<Record<string, string>>({});
-  const [rightsEvidence, setRightsEvidence] = useState<Record<string, {distribution: string; age: string; consent: string}>>({});
+  const [rightsEvidence, setRightsEvidence] = useState<Record<string, {distribution: string; age: string; consent: string; rightsHolder: string; licenseReference: string}>>({});
   const [manualChecks, setManualChecks] = useState<Record<string, {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean}>>({});
   const [safetyNotes, setSafetyNotes] = useState<Record<string, string>>({});
   const [recordActionBusy, setRecordActionBusy] = useState<Record<string, boolean>>({});
@@ -761,10 +761,11 @@ export default function AdminApp() {
   };
 
   const handleVerifyRights = async (record: AdminSourceRecord) => {
-    const evidence = rightsEvidence[record.id] || {distribution: '', age: '', consent: ''};
+    const evidence = rightsEvidence[record.id] || {distribution: '', age: '', consent: '', rightsHolder: '', licenseReference: ''};
     const checks = manualChecks[record.id] || {distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false};
-    if (![evidence.distribution, evidence.age, evidence.consent].every((value) => /^https:\/\//i.test(value.trim()))) {
-      setNotice({type: 'error', message: 'Cần nhập đủ 3 URL HTTPS dẫn tới hồ sơ quyền phân phối, xác minh độ tuổi và sự đồng ý.'});
+    if (![evidence.distribution, evidence.age, evidence.consent].every((value) => /^https:\/\//i.test(value.trim())) ||
+        !evidence.rightsHolder.trim() || !evidence.licenseReference.trim()) {
+      setNotice({type: 'error', message: 'Cần nhập đủ 3 URL hồ sơ HTTPS, tên chủ thể quyền và mã/số giấy phép thực tế.'});
       return;
     }
     if (Object.values(checks).some((checked) => checked !== true) || (safetyNotes[record.id] || '').trim().length < 12) {
@@ -779,6 +780,9 @@ export default function AdminApp() {
           distribution_evidence_ref: evidence.distribution.trim(),
           age_evidence_ref: evidence.age.trim(),
           consent_evidence_ref: evidence.consent.trim(),
+          rights_holder: evidence.rightsHolder.trim(),
+          license_reference: evidence.licenseReference.trim(),
+          rights_evidence_url: evidence.distribution.trim(),
           verification_mode: 'manual_admin_attestation',
           manual_attestation: checks,
           safety_review_notes: safetyNotes[record.id].trim(),
@@ -1445,6 +1449,24 @@ export default function AdminApp() {
                               className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[10px] text-white" />
                           </label>
                         ))}
+                        <label className="block space-y-1 text-[10px] text-zinc-400">
+                          Chủ thể nắm giữ quyền phân phối
+                          <input type="text" value={rightsEvidence[src.id]?.rightsHolder || ''}
+                            onChange={(event) => setRightsEvidence((current) => ({
+                              ...current, [src.id]: {...(current[src.id] || {distribution: '', age: '', consent: '', rightsHolder: '', licenseReference: ''}), rightsHolder: event.target.value},
+                            }))}
+                            placeholder="Tên pháp nhân / chủ sở hữu quyền"
+                            className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 text-[11px] text-white" />
+                        </label>
+                        <label className="block space-y-1 text-[10px] text-zinc-400">
+                          Mã giấy phép / hợp đồng phân phối
+                          <input type="text" value={rightsEvidence[src.id]?.licenseReference || ''}
+                            onChange={(event) => setRightsEvidence((current) => ({
+                              ...current, [src.id]: {...(current[src.id] || {distribution: '', age: '', consent: '', rightsHolder: '', licenseReference: ''}), licenseReference: event.target.value},
+                            }))}
+                            placeholder="Số hợp đồng hoặc mã giấy phép"
+                            className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 text-[11px] text-white" />
+                        </label>
                         {([
                           ['distribution_rights', 'Tôi đã kiểm tra giấy phép và quyền phân phối hợp lệ.'],
                           ['adult_age', 'Tôi đã kiểm tra hồ sơ và xác nhận tất cả người xuất hiện đều là người trưởng thành.'],
@@ -1463,7 +1485,7 @@ export default function AdminApp() {
                         <button type="button" disabled={recordActionBusy[src.id] ||
                           Object.values(manualChecks[src.id] || {}).filter(Boolean).length !== 4 ||
                           (safetyNotes[src.id] || '').trim().length < 12 ||
-                          ![rightsEvidence[src.id]?.distribution, rightsEvidence[src.id]?.age, rightsEvidence[src.id]?.consent].every((value) => /^https:\/\//i.test((value || '').trim()))}
+                          (![rightsEvidence[src.id]?.distribution, rightsEvidence[src.id]?.age, rightsEvidence[src.id]?.consent].every((value) => /^https:\/\//i.test((value || '').trim())) || !rightsEvidence[src.id]?.rightsHolder?.trim() || !rightsEvidence[src.id]?.licenseReference?.trim())}
                           onClick={() => void handleVerifyRights(src)}
                           className="min-h-[40px] w-full border border-white/[0.2] px-3 text-[11px] text-white disabled:opacity-40">
                           Lập biên bản xác nhận đủ 4 mục
