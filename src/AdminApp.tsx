@@ -1497,26 +1497,6 @@ export default function AdminApp() {
                       )}
 
                       <div className="space-y-2 border-t border-white/[0.1] pt-3">
-                        <label className="block text-[11px] text-zinc-400" htmlFor={'poster-url-' + src.id}>URL ảnh bìa thật (HTTPS)</label>
-                        <input
-                          id={'poster-url-' + src.id}
-                          type="url"
-                          value={posterUrls[src.id] ?? src.thumbnailUrl ?? ''}
-                          onChange={(event) => { setPosterImageErrors((current) => ({...current, [src.id]: false})); setPosterCandidateIndex((current) => ({...current, [src.id]: 0})); setPosterUrls((current) => ({...current, [src.id]: event.target.value})); }}
-                          placeholder="https://cdn.example.com/poster.jpg"
-                          className="min-h-[40px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[11px] text-white placeholder:text-zinc-500"
-                        />
-                        <button
-                          type="button"
-                          disabled={posterSavingId === src.id || !/^https:\/\//i.test(posterFor(src).trim())}
-                          onClick={() => void handleSavePoster(src)}
-                          className="min-h-[36px] border border-white/[0.16] px-3 text-[11px] text-zinc-200 disabled:opacity-40"
-                        >
-                          {posterSavingId === src.id ? 'Đang lưu ảnh bìa…' : 'Lưu ảnh bìa'}
-                        </button>
-                      </div>
-
-                      <div className="space-y-2 border-t border-white/[0.1] pt-3">
                         {(posterUrls[src.id] ?? src.thumbnailUrl) && !posterImageErrors[src.id] ? (
                           <img src={posterUrls[src.id] ?? src.thumbnailUrl} alt={'Ảnh bìa ' + src.title} loading="lazy" onError={() => setPosterImageErrors((current) => ({...current, [src.id]: true}))} onLoad={() => setPosterImageErrors((current) => ({...current, [src.id]: false}))} className="aspect-video w-full max-h-44 border border-white/[0.12] object-cover" />
                         ) : (
