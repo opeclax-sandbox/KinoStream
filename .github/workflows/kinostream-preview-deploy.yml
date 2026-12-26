@@ -43,7 +43,6 @@ jobs:
           [[ -n "$CF_ACCOUNT_ID" ]] || missing+=(CLOUDFLARE_ACCOUNT_ID)
           [[ -n "$API_BASE" ]] || missing+=(KINOSTREAM_AI_BOT_API_BASE)
           [[ -n "$ADMIN_TOKEN" ]] || missing+=(KINOSTREAM_ADMIN_TOKEN)
-          fi
           if (( ${#missing[@]} )); then
             printf 'Missing GitHub Actions secrets: %s\n' "${missing[*]}"
             exit 1
