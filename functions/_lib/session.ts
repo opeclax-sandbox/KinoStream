@@ -15,6 +15,8 @@ export interface Env {
   KINOSTREAM_SESSION_SECRET: string;
   AI_BOT_API_BASE: string;
   ADMIN_TOKEN: string;
+  EVIDENCE_VERIFIER_URL?: string;
+  EVIDENCE_VERIFIER_TOKEN?: string;
 }
 
 export interface PagesContext {
