@@ -156,7 +156,7 @@ test('bulk approval requires one batch attestation, not per-video checkboxes', a
       thumbnail_url: 'https://images.example.test/' + id + '.jpg', metadata: {},
     }))},
   }));
-  await page.route('**/api/admin/video-sources/bulk-*', async route => {
+  await page.route('**/api/admin/video-sources/bulk-**', async route => {
     const url = new URL(route.request().url());
     writes.push(route.request().method() + ' ' + url.pathname);
     if (url.pathname.endsWith('/rights')) return route.fulfill({json: {ok: true}});
@@ -168,6 +168,7 @@ test('bulk approval requires one batch attestation, not per-video checkboxes', a
   await page.locator('#hgxxx-admin-password').fill('preview-test-password');
   await page.getByRole('button', {name: 'Đăng nhập'}).click();
   await expect(page.getByText('Bulk VOD one')).toBeVisible();
+  await expect(page.getByText(/Cách bổ sung:/).first()).toBeVisible();
   await page.getByRole('checkbox', {name: /Chọn tất cả video cần xác minh/}).check();
   await page.getByRole('button', {name: 'XÁC NHẬN VÀ DUYỆT CẢ LÔ'}).click();
   await expect.poll(() => writes.length).toBe(4);
