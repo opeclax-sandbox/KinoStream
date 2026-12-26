@@ -1,0 +1,11 @@
+{
+  "generated_at": "2026-12-25T18:03:28.198Z",
+  "reference_count": 560,
+  "live_api_total": 558,
+  "raw_rows": 558,
+  "unique_ids": 558,
+  "missing_id_rows": 0,
+  "duplicate_id_rows": 0,
+  "difference": 2,
+  "conclusion": "No pagination loss detected. The two-record difference is between the historical/reference count and the current live API total. Specific missing records require the authoritative historical 560-ID manifest."
+}

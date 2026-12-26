@@ -1,4 +1,5 @@
 name: KinoStream Central Media Sync
+# Central metadata-only sync; does not deploy or publish.
 
 on:
   push:

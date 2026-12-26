@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T18:03:28.198Z",
+  "generated_at": "2026-12-26T08:37:21.444Z",
   "upstream_video_source_rows": 558,
   "upstream_api_reported_total": 558,
   "upstream_api_raw_rows": 558,
@@ -7,6 +7,8 @@
   "upstream_rows_without_string_id": 0,
   "upstream_rows_with_https_video_source": 146,
   "upstream_rows_with_https_poster_reference": 413,
+  "display_rows_with_verified_poster": 411,
+  "failed_poster_references_excluded_from_display": 2,
   "telegram_video_rows": 1020,
   "telegram_video_rows_pending_review": 1020,
   "telegram_rows_with_playback_url": 0,
