@@ -395,21 +395,42 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       try { payload = JSON.parse(bodyText); } catch { return json({error: 'invalid_json'}, 400); }
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
       const item = payload as Record<string, unknown>;
-      const action = sourceUpdate ? 'poster_update' : recordAction![2] === 'rights' ? 'rights' : String(item.action || 'review');
+      const action = sourceUpdate
+        ? (item.safety_status !== undefined ? 'safety_review' : 'media_update')
+        : recordAction![2] === 'rights' ? 'rights' : String(item.action || 'review');
       const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
       if (!reason || reason.length > 2000) return json({error: 'invalid_review_reason'}, 400);
 
       if (sourceUpdate) {
         const hasPoster = item.thumbnail_url !== undefined;
-        const hasPlayback = item.stream_url !== undefined;
-        if (!hasPoster && !hasPlayback) return json({error: 'media_url_required'}, 400);
+        const hasPlayback = item.stream_url !== undefined || item.playback_url !== undefined;
+        const hasSafety = item.safety_status !== undefined;
+        if (!hasPoster && !hasPlayback && !hasSafety) return json({error: 'media_or_safety_update_required'}, 400);
         if (hasPoster && !isSafeHttps(item.thumbnail_url)) return json({error: 'valid_https_thumbnail_required'}, 400);
-        if (hasPlayback && !isSafeHttps(item.stream_url)) {
+        const playbackValue = item.playback_url !== undefined ? item.playback_url : item.stream_url;
+        if (hasPlayback && !isSafeHttps(playbackValue)) {
           return json({error: 'valid_https_stream_url_required'}, 400);
         }
-        if (typeof item.stream_url === 'string' && /\/live-bvc\/|\/live\//i.test(item.stream_url)) {
+        if (typeof playbackValue === 'string' && /\/live-bvc\/|\/live\//i.test(playbackValue)) {
           return json({error: 'vod_stream_url_required'}, 400);
         }
+        if (hasPlayback) {
+          item.playback_url = playbackValue;
+          item.stream_url = playbackValue;
+        }
+        if (hasSafety) {
+          const safetyStatus = String(item.safety_status || '').toUpperCase();
+          const safetyNotes = typeof item.safety_review_notes === 'string' ? item.safety_review_notes.trim() : '';
+          if (!['SAFE', 'REVIEW_REQUIRED', 'BLOCKED'].includes(safetyStatus)) {
+            return json({error: 'invalid_safety_status'}, 400);
+          }
+          if (safetyStatus === 'SAFE' && safetyNotes.length < 12) {
+            return json({error: 'safety_review_notes_required'}, 400);
+          }
+          item.safety_status = safetyStatus;
+          item.safety_review_notes = safetyNotes;
+        }
+        bodyText = JSON.stringify(item);
       } else if (recordAction && recordAction[2] === 'review' && item.action === 'approve') {
         return json({
           error: 'bulk_approval_required',
@@ -454,7 +475,11 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           'kinostream-admin',
           reason,
           JSON.stringify(sourceUpdate
-            ? {changed_fields: [...(typeof item.thumbnail_url === 'string' ? ['thumbnail_url'] : []), ...(typeof item.stream_url === 'string' ? ['stream_url'] : [])]}
+            ? {changed_fields: [
+                ...(typeof item.thumbnail_url === 'string' ? ['thumbnail_url'] : []),
+                ...(typeof item.playback_url === 'string' ? ['playback_url', 'stream_url'] : typeof item.stream_url === 'string' ? ['stream_url'] : []),
+                ...(typeof item.safety_status === 'string' ? ['safety_status', 'safety_review_notes'] : []),
+              ]}
             : recordAction?.[2] === 'rights'
               ? {verification_method: 'server_evidence_verifier', evidence_refs_present: true}
               : {review_action: action}),
