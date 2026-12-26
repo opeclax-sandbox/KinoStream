@@ -31,6 +31,8 @@ jobs:
         run: npm ci
       - name: TypeScript check
         run: npm run lint
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
       - name: Worker tests
         run: npm run test:worker
       - name: UI tests
