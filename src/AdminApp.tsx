@@ -14,7 +14,7 @@ import {resolveAppUrl} from './utils/assetUrl';
 type FilterTab = 'all' | AdminSourceStatus;
 type AdminPage = 'overview' | 'review' | 'posters';
 type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean};
-type TelegramQueueRecord = {id:string;title:string;description?:string;thumbnail_url?:string|null;playback_url?:string|null;playback_type?:string|null;moderation_status:string;rights_status:string;ingest_status:string;telegram_post_url?:string|null;caption_text?:string;message_date?:string|null;source_label?:string;release_year?:number|null};
+type TelegramQueueRecord = {id:string;title:string;description?:string;duration_seconds?:number|null;thumbnail_url?:string|null;playback_url?:string|null;playback_type?:string|null;moderation_status:string;rights_status:string;ingest_status:string;telegram_post_url?:string|null;caption_text?:string;message_date?:string|null;source_label?:string;release_year?:number|null};
 type TelegramPhotoCandidate = {id:string;telegram_post_url:string;caption_text?:string;message_date?:string|null;thumbnail_url?:string|null;source_label?:string};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
