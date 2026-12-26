@@ -605,22 +605,28 @@ export default function AdminApp() {
             provider: 'kinostream',
             records: parsed.records.map((record) => ({
               external_id: record.id, title: record.title, description: record.description,
-              category: record.category, source_url: record.streamUrl, playback_url: record.streamUrl, stream_url: record.streamUrl,
+              category: record.category, source_url: record.sourcePageUrl || record.streamUrl,
+              playback_url: record.streamUrl, stream_url: record.streamUrl,
               stream_type: inferStreamTag(record.streamUrl),
               metadata: {
                 origin: record.origin,
                 imported_from: file.name,
+                source_page_url: record.sourcePageUrl || '',
                 resolution: record.resolution,
                 source_manifest_url: record.streamUrl,
                 rights_status: 'pending_review',
                 publication_status: 'hidden',
+                distribution_rights_verified: false,
+                age_verified: false,
+                consent_verified: false,
+                safety_status: 'PENDING_REVIEW',
               },
             })),
           }),
         });
         await reloadSources();
         if (signal.aborted) return;
-        setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' nguồn vào hàng chờ HGXXX. Trạng thái hidden / pending_review được giữ nguyên; xem thử chỉ dành cho quản trị.'});
+        setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' URL media trực tiếp vào hàng chờ HGXXX; bỏ qua ' + parsed.invalidCount + ' dòng không có URL phát thật và chặn ' + parsed.blockedCount + ' mục theo bộ lọc an toàn. Bản ghi giữ hidden / pending_review, thiếu xác minh hoặc ảnh bìa thì không thể công khai.'});
       }
     } catch (error) {
       if (signal.aborted) return;
