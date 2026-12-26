@@ -161,7 +161,9 @@ export default function AdminApp() {
                   ? 'Đã lập yêu cầu bổ sung; Bot Telegram chưa được cấu hình để gửi thông báo.'
                   : result.delivery_status === 'failed'
                     ? 'Đã lưu yêu cầu bổ sung nhưng gửi Telegram thất bại: ' + (result.delivery_error || 'lỗi không xác định')
-                    : 'Yêu cầu bổ sung đã được tạo trước đó; hệ thống đang chờ dữ liệu cập nhật.',
+                    : result.request_created
+                      ? 'Đã ghi yêu cầu bổ sung, nhưng backend chưa xác nhận gửi thông báo ra ngoài.'
+                      : 'Yêu cầu bổ sung đã có trước đó; hệ thống đang chờ dữ liệu cập nhật.',
           }));
         } catch (error) {
           if (!signal.aborted) setApprovalFeedback((current) => ({
