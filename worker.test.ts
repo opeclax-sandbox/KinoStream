@@ -460,6 +460,40 @@ test('HXX catalog adapter exposes only playable MP4/HLS cards and converts appro
   assert.equal(upstream.mock.callCount(), 2);
 });
 
+test('HXX sparse catalog pages keep pagination alive when poster filtering removes a full page', async (t) => {
+  const env = {...fixtures(t), HXX_VIDEO_API_BASE: 'https://hxx-api.example.test'};
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo) => {
+    const url = new URL(String(input));
+    calls.push(url.searchParams.get('page') || '');
+    if (url.pathname !== '/api/videos') return Response.json({error: 'unexpected_path'}, {status: 404});
+    if (url.searchParams.get('page') === '1') {
+      return Response.json({
+        items: [{id: 'filtered-without-poster', title: 'No poster', playback_available: true, playback_type: 'hls'}],
+        has_more: true,
+      });
+    }
+    return Response.json({
+      items: [{id: 'later-valid-video', title: 'Later page video', playback_available: true, playback_type: 'mp4', poster_url: 'https://img.example.test/later.jpg'}],
+      has_more: false,
+    });
+  });
+
+  const first = await worker.fetch(new Request(origin + '/api/video-catalog?limit=100&offset=0'), env);
+  assert.equal(first.status, 200);
+  const firstPayload = await first.json() as {items: unknown[]; total: number; has_more: boolean};
+  assert.equal(firstPayload.items.length, 0);
+  assert.equal(firstPayload.has_more, true);
+  assert.ok(firstPayload.total > 100);
+
+  const second = await worker.fetch(new Request(origin + '/api/video-catalog?limit=100&offset=100'), env);
+  assert.equal(second.status, 200);
+  const secondPayload = await second.json() as {items: Array<{id: string}>; has_more: boolean};
+  assert.deepEqual(secondPayload.items.map((item) => item.id), ['later-valid-video']);
+  assert.equal(secondPayload.has_more, false);
+  assert.deepEqual(calls, ['1', '2']);
+});
+
 test('public catalog exposes only approved cards with a verified playable source', async (t) => {
   const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, options: RequestInit) => {
