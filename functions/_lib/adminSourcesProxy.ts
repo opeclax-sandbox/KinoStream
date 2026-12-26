@@ -442,16 +442,16 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           age_evidence_ref: typeof item.age_evidence_ref === 'string' ? item.age_evidence_ref.trim() : '',
           consent_evidence_ref: typeof item.consent_evidence_ref === 'string' ? item.consent_evidence_ref.trim() : '',
         };
-        const rightsHolder = typeof item.rights_holder === 'string' ? item.rights_holder.trim() : '';
-        const licenseReference = typeof item.license_reference === 'string' ? item.license_reference.trim() : '';
-        if (!rightsHolder || rightsHolder.length > 300 || !licenseReference || licenseReference.length > 300) {
-          return json({error: 'rights_holder_and_license_reference_required', message: 'Cần ghi rõ chủ thể nắm giữ quyền và mã/số giấy phép hoặc hợp đồng.'}, 400);
-        }
         if (!references.distribution_evidence_ref || !references.age_evidence_ref || !references.consent_evidence_ref) {
           return json({error: 'complete_rights_evidence_required'}, 400);
         }
         if (![references.distribution_evidence_ref, references.age_evidence_ref, references.consent_evidence_ref].every(isSafeHttps)) {
           return json({error: 'complete_https_rights_evidence_required'}, 400);
+        }
+        const rightsHolder = typeof item.rights_holder === 'string' ? item.rights_holder.trim() : '';
+        const licenseReference = typeof item.license_reference === 'string' ? item.license_reference.trim() : '';
+        if (!rightsHolder || rightsHolder.length > 300 || !licenseReference || licenseReference.length > 300) {
+          return json({error: 'rights_holder_and_license_reference_required', message: 'Cần ghi rõ chủ thể nắm giữ quyền và mã/số giấy phép hoặc hợp đồng.'}, 400);
         }
         let sourceId: string;
         try { sourceId = decodeURIComponent(recordAction[1]); }
