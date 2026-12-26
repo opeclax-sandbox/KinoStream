@@ -64,6 +64,17 @@ jobs:
       - name: Type-check
         run: npm run lint
 
+      - name: Enforce bulk-only review and automatic remediation UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          ! grep -q 'Mở duyệt thủ công' src/AdminApp.tsx
+          ! grep -q 'XÁC NHẬN DUYỆT VIDEO' src/AdminApp.tsx
+          grep -q 'request_changes' src/AdminApp.tsx
+          grep -q 'notification_sent' src/AdminApp.tsx
+          grep -q 'Chọn tất cả video cần xác minh' src/AdminApp.tsx
+          grep -q 'XÁC NHẬN VÀ DUYỆT CẢ LÔ' src/AdminApp.tsx
+
       - name: Run Worker and Preview tests
         run: npm run test:worker
 
