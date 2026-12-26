@@ -73,7 +73,7 @@ jobs:
           grep -q 'request_changes' src/AdminApp.tsx
           grep -q 'notification_sent' src/AdminApp.tsx
           grep -q 'Chọn tất cả video cần xác minh' src/AdminApp.tsx
-          grep -q 'XÁC NHẬN VÀ DUYỆT CẢ LÔ' src/AdminApp.tsx
+          grep -q 'KIỂM TRA VÀ DUYỆT VIDEO ĐỦ ĐIỀU KIỆN' src/AdminApp.tsx
 
       - name: Run Worker and Preview tests
         run: npm run test:worker
