@@ -337,21 +337,9 @@ export function resolveAdminPlaybackUrl(
   source: Record<string, unknown>,
   metadata: Record<string, unknown> = {},
 ): string {
-  const candidates: unknown[] = [
-    source.stream_url, source.playback_url, source.manifest_url, source.source_url, source.url,
-    metadata.stream_url, metadata.playback_url, metadata.manifest_url, metadata.source_manifest_url,
-    metadata.source_url, metadata.url,
-  ];
-  for (const collection of [source.sources, metadata.sources]) {
-    if (!Array.isArray(collection)) continue;
-    for (const entry of collection) {
-      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-        const candidate = entry as Record<string, unknown>;
-        candidates.push(candidate.url, candidate.playback_url, candidate.manifest_url);
-      }
-    }
-  }
-  const direct = candidates.find((value): value is string => {
+  // playback_url is the canonical player target. source_url is provenance and
+  // often points to a landing page, redirect, or app download rather than media.
+  const isHttps = (value: unknown): value is string => {
     if (typeof value !== 'string' || !/^https:\/\//i.test(value.trim())) return false;
     try {
       const parsed = new URL(value.trim());
@@ -359,7 +347,40 @@ export function resolveAdminPlaybackUrl(
     } catch {
       return false;
     }
-  });
+  };
+  const directMediaPath = (value: unknown): value is string => {
+    if (!isHttps(value)) return false;
+    try {
+      return /\.(m3u8?|mp4|m4v|webm|mov|mpd)(?:$|[?#])/i.test(new URL(value.trim()).pathname + new URL(value.trim()).search);
+    } catch {
+      return false;
+    }
+  };
+
+  // Explicit playback/manifest fields may contain signed URLs without a file
+  // extension. Generic source_url/url fields are accepted only when their path
+  // identifies a media resource; a normal webpage is never a playback target.
+  const explicitCandidates: unknown[] = [
+    source.playback_url, metadata.playback_url,
+    source.stream_url, metadata.stream_url,
+    source.manifest_url, metadata.manifest_url, metadata.source_manifest_url,
+  ];
+  for (const collection of [source.sources, metadata.sources]) {
+    if (!Array.isArray(collection)) continue;
+    for (const entry of collection) {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const candidate = entry as Record<string, unknown>;
+        explicitCandidates.push(candidate.playback_url, candidate.manifest_url, candidate.url);
+      }
+    }
+  }
+  const explicit = explicitCandidates.find(isHttps);
+  if (explicit) return explicit.trim();
+
+  const pageOrGenericCandidates = [
+    source.source_url, source.url, metadata.source_url, metadata.url,
+  ];
+  const direct = pageOrGenericCandidates.find(directMediaPath);
   if (direct) return direct.trim();
 
   const provider = String(source.provider ?? metadata.provider ?? metadata.origin ?? '').toLowerCase();
