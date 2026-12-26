@@ -15,7 +15,7 @@ const verifiedMetadata = {
   safety_status: 'SAFE',
 };
 
-test('review cards have no per-video checkboxes or individual approval controls', async ({page}) => {
+test('review cards collect four evidence attestations but keep approval bulk-only', async ({page}) => {
   await page.route('**/api/session', route => route.fulfill({json: {authenticated: false, configured: true}}));
   await page.route('**/api/session/login', route => route.fulfill({json: {authenticated: true}}));
   await page.route('**/api/admin/video-sources/audit', route => route.fulfill({json: {items: []}}));
@@ -35,7 +35,7 @@ test('review cards have no per-video checkboxes or individual approval controls'
   await page.getByRole('button', {name: 'Đăng nhập'}).click();
   const card = page.locator('article').filter({hasText: 'One bulk-only VOD'});
   await expect(card).toBeVisible();
-  await expect(card.getByRole('checkbox')).toHaveCount(0);
+  await expect(card.getByRole('checkbox')).toHaveCount(4);
   await expect(card.getByRole('button', {name: /Mở duyệt thủ công|Xác minh & công khai|Phê duyệt/})).toHaveCount(0);
   await expect(page.getByRole('checkbox', {name: /Chọn tất cả video cần xác minh/})).toBeVisible();
   await expect(card.getByText(/Cách bổ sung:/).first()).toBeVisible();
