@@ -1075,26 +1075,42 @@ test('inactive accounts consume the OTP without getting a wallet or session', as
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM user_sessions').get()?.count,0);
 });
 
-test('manual admin attestations require all four checks and are written to the Preview audit log', async (t) => {
+test('approval is bulk-only and rights evidence must pass the server verifier', async (t) => {
   const env = fixtures(t);
   const token = await issueSession(env);
+  env.EVIDENCE_VERIFIER_URL = 'https://evidence.example.test/verify';
+  env.EVIDENCE_VERIFIER_TOKEN = 'fixture-evidence-verifier-token';
   const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
   const calls: Array<{url: string; body: Record<string, unknown>}> = [];
   t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, init?: RequestInit) => {
     const url = String(input);
-    calls.push({url, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>});
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    calls.push({url, body});
+    if (url === env.EVIDENCE_VERIFIER_URL) {
+      return Response.json({
+        verified: true, attestation_id: 'server-attestation-1',
+        expires_at: '2099-12-31T00:00:00.000Z',
+        checks: {distribution_rights: 'verified', age: 'verified', consent: 'verified'},
+      });
+    }
     return Response.json({saved: true});
   });
   const request = (path: string, method: string, body?: unknown) => worker.fetch(new Request(origin + path, {
     method, headers, ...(body === undefined ? {} : {body: JSON.stringify(body)}),
   }), env);
 
-  const incomplete = await request(adminPath + '/source-1/review', 'PATCH', {
-    action: 'approve', reason: 'Incomplete manual review',
-    manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true},
+  const individualApprove = await request(adminPath + '/source-1/review', 'PATCH', {
+    action: 'approve', reason: 'Try individual approval without evidence.',
   });
-  assert.equal(incomplete.status, 400);
-  assert.equal((await incomplete.json()).error, 'manual_attestation_required');
+  assert.equal(individualApprove.status, 400);
+  assert.equal((await individualApprove.json()).error, 'bulk_approval_required');
+  assert.equal(calls.length, 0);
+
+  const missingEvidence = await request(adminPath + '/source-1/rights', 'PATCH', {
+    reason: 'Missing evidence references.',
+  });
+  assert.equal(missingEvidence.status, 400);
+  assert.equal((await missingEvidence.json()).error, 'complete_rights_evidence_required');
   assert.equal(calls.length, 0);
 
   const secondPage = await request(adminPath + '?limit=500&offset=500', 'GET');
@@ -1109,49 +1125,45 @@ test('manual admin attestations require all four checks and are written to the P
   assert.equal(poster.status, 200);
   assert.ok(calls.some((call) => call.url.endsWith('/source-1') && call.body.thumbnail_url === 'https://img.example.test/source-1-poster.jpg'));
 
-  const manualAttestation = {
-    distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+  const evidenceRefs = {
+    distribution_evidence_ref: 'https://evidence.example.test/distribution.pdf',
+    age_evidence_ref: 'https://evidence.example.test/age.pdf',
+    consent_evidence_ref: 'https://evidence.example.test/consent.pdf',
   };
   const rights = await request(adminPath + '/source-1/rights', 'PATCH', {
-    reason: 'Admin checked rights, age, consent and safety.',
-    manual_attestation: manualAttestation,
+    reason: 'Verify evidence through the configured server verifier.', ...evidenceRefs,
   });
   assert.equal(rights.status, 200);
-  const rightsBody = calls.find((call) => call.url.endsWith('/source-1/rights'))?.body;
-  assert.equal(rightsBody?.verification_method, 'manual_admin_attestation');
-  assert.equal(rightsBody?.distribution_rights_verified, true);
-  assert.equal(rightsBody?.safety_status, 'ADMIN_REVIEWED_SAFE');
-  assert.equal(rightsBody?.rights_status, 'verified');
-  assert.equal(rightsBody?.publication_status, 'published');
-  const rightsMetadata = rightsBody?.metadata as Record<string, unknown>;
-  assert.equal(rightsMetadata.rights_status, 'verified');
-  assert.equal(rightsMetadata.publication_status, 'published');
-  assert.equal((rightsBody?.manual_attestation as Record<string, unknown>).reviewer_id, 'kinostream-admin');
+  const rightsCall = calls.find((call) => call.url.endsWith('/source-1/rights'));
+  assert.ok(rightsCall);
+  assert.equal(rightsCall.body.distribution_rights_verified, true);
+  assert.equal(rightsCall.body.age_verified, true);
+  assert.equal(rightsCall.body.consent_verified, true);
+  assert.equal(rightsCall.body.valid_until, '2099-12-31T00:00:00.000Z');
+  assert.equal('manual_attestation' in rightsCall.body, false);
+  assert.equal('safety_status' in rightsCall.body, false);
+  assert.equal('publication_status' in rightsCall.body, false);
 
-  const review = await request(adminPath + '/source-1/review', 'PATCH', {
-    action: 'approve', reason: 'Admin approved after manual review.',
-    manual_attestation: manualAttestation,
+  const requestChanges = await request(adminPath + '/source-1/review', 'PATCH', {
+    action: 'request_changes', reason: 'Please supply the missing source evidence.',
   });
-  assert.equal(review.status, 200);
-  const reviewBody = calls.find((call) => call.url.endsWith('/source-1/review'))?.body;
-  assert.equal(reviewBody?.action, 'approve');
-  assert.equal(reviewBody?.verification_method, 'manual_admin_attestation');
-  assert.equal(reviewBody?.rights_status, 'verified');
-  assert.equal(reviewBody?.publication_status, 'published');
-  const reviewMetadata = reviewBody?.metadata as Record<string, unknown>;
-  assert.equal(reviewMetadata.rights_status, 'verified');
-  assert.equal(reviewMetadata.publication_status, 'published');
+  assert.equal(requestChanges.status, 200);
+  const requestCall = calls.find((call) => call.url.endsWith('/source-1/review'));
+  assert.equal(requestCall?.body.action, 'request_changes');
+  assert.equal('manual_attestation' in (requestCall?.body || {}), false);
 
   const audit = await request(adminPath + '/audit', 'GET');
   assert.equal(audit.status, 200);
   const auditItems = (await audit.json() as {items: Array<Record<string, unknown>>}).items;
   assert.equal(auditItems.length, 3);
   assert.ok(auditItems.some((item) => item.action === 'poster_update'));
+  assert.ok(auditItems.some((item) => item.action === 'rights'));
+  assert.ok(auditItems.some((item) => item.action === 'request_changes'));
   assert.ok(auditItems.every((item) => item.reviewer_id === 'kinostream-admin' && item.outcome === 'succeeded'));
   assert.ok(auditItems.every((item) => typeof item.completed_at === 'string'));
 });
 
-test('bulk manual approval is proxied and audited per selected video', async (t) => {
+test('bulk approval is proxied and audited without per-video attestation checkboxes', async (t) => {
   const env = fixtures(t);
   const token = await issueSession(env);
   env.AI_BOT_API_BASE = 'https://ai-bot-preview.opeclax-ai.workers.dev';
@@ -1164,9 +1176,8 @@ test('bulk manual approval is proxied and audited per selected video', async (t)
   });
   const body = {
     action: 'approve',
-    reason: 'Admin completed the four-point review for each selected VOD.',
+    reason: 'Owner bulk approval; backend independently checks rights, safety and VOD eligibility.',
     source_ids: ['source-1', 'source-2'],
-    manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true},
   };
   const response = await worker.fetch(new Request(origin + adminPath + '/review-bulk', {
     method: 'POST', headers, body: JSON.stringify(body),
@@ -1176,7 +1187,7 @@ test('bulk manual approval is proxied and audited per selected video', async (t)
   assert.equal(calls.length, 1);
   assert.equal(new URL(calls[0].url).pathname, '/api/admin/video-sources/review-bulk');
   assert.deepEqual(calls[0].body.source_ids, ['source-1', 'source-2']);
-  assert.deepEqual(calls[0].body.manual_attestation, body.manual_attestation);
+  assert.equal('manual_attestation' in calls[0].body, false);
 
   const audit = await worker.fetch(new Request(origin + adminPath + '/audit', {headers}), env);
   assert.equal(audit.status, 200);
