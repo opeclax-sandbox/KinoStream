@@ -1,4 +1,4 @@
-name: KinoStream CI # Preview validation enabled
+name: KinoStream CI # Final storage library validation enabled
 
 on:
   pull_request:
