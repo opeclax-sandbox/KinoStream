@@ -25,7 +25,7 @@ const normalizedEvidenceUrl = (value: unknown): string | null => {
         host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
         host.endsWith('.test') || host.endsWith('.invalid') || host.endsWith('.example') ||
         ['example.com', 'example.org', 'example.net'].includes(host)) return null;
-    return url.origin.toLowerCase() + (url.pathname.replace(/\\/+$/, '') || '/');
+    return url.origin.toLowerCase() + (url.pathname.replace(/\/+$/, '') || '/');
   } catch { return null; }
 };
 const meaningfulRightsValue = (value: unknown, min = 2, max = 3000): boolean => {
