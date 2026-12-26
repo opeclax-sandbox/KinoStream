@@ -162,9 +162,15 @@ export default function AdminApp() {
           });
           if (!signal.aborted) setApprovalFeedback((current) => ({
             ...current,
-            [record.id]: result.request_created
-              ? 'Đã tự động tạo yêu cầu bổ sung và ghi nhật ký cho nguồn video này.'
-              : 'Yêu cầu bổ sung này đã được gửi trước đó; hệ thống đang chờ dữ liệu cập nhật.',
+            [record.id]: result.notification_sent
+              ? 'Đã gửi yêu cầu bổ sung qua Telegram và lưu biên nhận gửi.'
+              : result.delivery_status === 'awaiting_contact'
+                ? 'Đã lập yêu cầu bổ sung, nhưng nguồn video chưa có địa chỉ Telegram của người phụ trách nên chưa thể gửi ra ngoài.'
+                : result.delivery_status === 'awaiting_bot'
+                  ? 'Đã lập yêu cầu bổ sung; Bot Telegram chưa được cấu hình để gửi thông báo.'
+                  : result.delivery_status === 'failed'
+                    ? 'Đã lưu yêu cầu bổ sung nhưng gửi Telegram thất bại: ' + (result.delivery_error || 'lỗi không xác định')
+                    : 'Yêu cầu bổ sung đã được tạo trước đó; hệ thống đang chờ dữ liệu cập nhật.',
           }));
         } catch (error) {
           if (!signal.aborted) setApprovalFeedback((current) => ({
