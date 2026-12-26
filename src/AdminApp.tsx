@@ -128,7 +128,7 @@ export default function AdminApp() {
         publicationBlockers: blockers,
         storedThumbnailUrl: typeof item.thumbnail_url === 'string' ? item.thumbnail_url : '',
         autoPosterNeedsSave: posterCandidates.length > 0,
-        autoPlaybackNeedsSave: !item.stream_url && Boolean(streamUrl),
+        autoPlaybackNeedsSave: (!item.playback_url || !item.stream_url) && Boolean(streamUrl),
         isLive: [safeMetadata?.is_live, safeMetadata?.isLive, safeMetadata?.live, safeMetadata?.is_live_stream, safeMetadata?.isLiveStream, safeMetadata?.live_enabled].some((value) => value === true || value === 1 || value === 'true' || value === '1'),
         resolution: safeMetadata?.resolution === '720p' || safeMetadata?.resolution === '480p' ? safeMetadata.resolution : '1080p',
         durationSec: 0, origin: item.provider,
@@ -193,6 +193,7 @@ export default function AdminApp() {
           try {
             const payload: Record<string, string> = {};
             if (record.autoPlaybackNeedsSave && record.streamUrl.startsWith('https://')) {
+              payload.playback_url = record.streamUrl;
               payload.stream_url = record.streamUrl;
             }
             if (record.autoPosterNeedsSave && record.thumbnailUrl?.startsWith('https://')) {
@@ -543,7 +544,7 @@ export default function AdminApp() {
         body: JSON.stringify({provider: 'kinostream', records: [{
           external_id: created.record.id, title: created.record.title,
           description: created.record.description, category: created.record.category,
-          source_url: created.record.streamUrl, stream_url: created.record.streamUrl,
+          source_url: created.record.streamUrl, playback_url: created.record.streamUrl, stream_url: created.record.streamUrl,
           stream_type: inferStreamTag(created.record.streamUrl),
           metadata: {resolution: created.record.resolution},
         }]}),
@@ -604,7 +605,7 @@ export default function AdminApp() {
             provider: 'kinostream',
             records: parsed.records.map((record) => ({
               external_id: record.id, title: record.title, description: record.description,
-              category: record.category, source_url: record.streamUrl, stream_url: record.streamUrl,
+              category: record.category, source_url: record.streamUrl, playback_url: record.streamUrl, stream_url: record.streamUrl,
               stream_type: inferStreamTag(record.streamUrl),
               metadata: {
                 origin: record.origin,
