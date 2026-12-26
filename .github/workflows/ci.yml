@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, preview/kinostream-vod-only]
   push:
-    branches: [feat/manual-admin-attestation-preview, preview/kinostream-storage-library]
+    branches: [feat/manual-admin-attestation-preview, preview/kinostream-storage-library, preview/kinostream-storage-library-final]
   workflow_dispatch:
 
 permissions:
