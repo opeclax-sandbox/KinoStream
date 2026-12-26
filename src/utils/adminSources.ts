@@ -360,8 +360,8 @@ export function resolveAdminPlaybackUrl(
   // Explicit playback/manifest fields may contain signed URLs without a file
   // extension. Generic source_url/url fields are accepted only when their path
   // identifies a media resource; a normal webpage is never a playback target.
-  const explicitCandidates: unknown[] = [
-    source.playback_url, metadata.playback_url,
+  const explicitPlaybackCandidates: unknown[] = [source.playback_url, metadata.playback_url];
+  const directManifestCandidates: unknown[] = [
     source.stream_url, metadata.stream_url,
     source.manifest_url, metadata.manifest_url, metadata.source_manifest_url,
   ];
@@ -370,12 +370,16 @@ export function resolveAdminPlaybackUrl(
     for (const entry of collection) {
       if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
         const candidate = entry as Record<string, unknown>;
-        explicitCandidates.push(candidate.playback_url, candidate.manifest_url, candidate.url);
+        explicitPlaybackCandidates.push(candidate.playback_url);
+        directManifestCandidates.push(candidate.manifest_url, candidate.url);
       }
     }
   }
-  const explicit = explicitCandidates.find(isHttps);
-  if (explicit) return explicit.trim();
+  const explicitPlayback = explicitPlaybackCandidates.find(isHttps);
+  if (explicitPlayback) return explicitPlayback.trim();
+
+  const explicitManifest = directManifestCandidates.find(directMediaPath);
+  if (explicitManifest) return explicitManifest.trim();
 
   const pageOrGenericCandidates = [
     source.source_url, source.url, metadata.source_url, metadata.url,
