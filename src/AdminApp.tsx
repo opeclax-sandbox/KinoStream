@@ -13,7 +13,6 @@ import {resolveAppUrl} from './utils/assetUrl';
 
 type FilterTab = 'all' | AdminSourceStatus;
 type AdminPage = 'overview' | 'review' | 'posters';
-type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean};
 type TelegramQueueRecord = {id:string;title:string;description?:string;duration_seconds?:number|null;thumbnail_url?:string|null;playback_url?:string|null;playback_type?:string|null;moderation_status:string;rights_status:string;ingest_status:string;telegram_post_url?:string|null;caption_text?:string;message_date?:string|null;source_label?:string;release_year?:number|null};
 type TelegramPhotoCandidate = {id:string;telegram_post_url:string;caption_text?:string;message_date?:string|null;thumbnail_url?:string|null;source_label?:string};
 
@@ -101,7 +100,6 @@ export default function AdminApp() {
       const value = (key: string) => item[key] ?? safeMetadata?.[key];
       const blockers: string[] = [];
       const rightsStatus = String(value('rights_status') || '').toLowerCase();
-      const publicationStatus = String(value('publication_status') || '').toLowerCase();
       if (!['approved', 'cleared', 'licensed', 'verified'].includes(rightsStatus)) blockers.push('Quyền phân phối chưa được xác minh');
       // Publication is the result of bulk approval, not a prerequisite for entering the approval batch.
       for (const key of ['distribution_rights_verified', 'age_verified', 'consent_verified']) {
