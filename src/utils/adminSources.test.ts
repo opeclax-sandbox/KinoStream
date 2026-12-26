@@ -204,7 +204,7 @@ test('parseAdminCandidateImport accepts manifest URLs and keeps candidates pendi
 });
 
 test('parseAdminCandidateImport safely filters Csn CSV and still rejects raw TXT and Excel', () => {
-  const csv = 'Mục,Tiêu đề,URL gốc,Link phát trực tiếp\\n1,Landing page,https://example.test/watch,\\n2,Video thật,https://example.test/page,https://cdn.example.test/video.mp4';
+  const csv = 'Mục,Tiêu đề,URL gốc,Link phát trực tiếp\n1,Landing page,https://example.test/watch,\n2,Video thật,https://example.test/page,https://cdn.example.test/video.mp4';
   const txt = 'https://example.com/watch?id=123';
   const xlsxPlaceholder = 'PK\\u0003\\u0004binary workbook payload';
 
@@ -224,7 +224,7 @@ test('parseAdminCandidateImport ignores Csn landing pages and imports only direc
     'Mục,Nhóm,Tiêu đề,Mô tả,URL gốc,URL cuối,HTTP,Tiêu đề trang,Link phát trực tiếp',
     '1,,Landing A,,https://source.example/a,https://source.example/a,200,Loading...,',
     '2,,Clip thật,,https://source.example/game/2,https://source.example/game/2,200,Game page,https://cdn.example.test/assets/clip.mp4',
-  ].join('\\n');
+  ].join('\n');
   const parsed = parseAdminCandidateImport(csv, 'nguon-video-51fuli-Csn.csv');
   assert.equal(parsed.records.length, 1);
   assert.equal(parsed.records[0].streamUrl, 'https://cdn.example.test/assets/clip.mp4');
