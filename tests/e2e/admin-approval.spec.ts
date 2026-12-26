@@ -22,7 +22,8 @@ test('review cards have no per-video checkboxes or individual approval controls'
   await page.route('**/api/admin/video-sources?**', route => route.fulfill({
     json: {total: 1, items: [{
       id: 'one-card-only', title: 'One bulk-only VOD', provider: 'kinostream',
-      status: 'pending_review', stream_url: 'https://media.example.test/one.mp4',
+      status: 'pending_review', source_url: 'https://origin.example.test/source-item',
+      stream_url: 'https://media.example.test/one.mp4',
       thumbnail_url: 'https://images.example.test/one.jpg', metadata: {},
     }]},
   }));
@@ -38,6 +39,12 @@ test('review cards have no per-video checkboxes or individual approval controls'
   await expect(card.getByRole('button', {name: /Mở duyệt thủ công|Xác minh & công khai|Phê duyệt/})).toHaveCount(0);
   await expect(page.getByRole('checkbox', {name: /Chọn tất cả video cần xác minh/})).toBeVisible();
   await expect(card.getByText(/Cách bổ sung:/).first()).toBeVisible();
+  await expect(page.locator('#playback-url-one-card-only')).toHaveValue('https://media.example.test/one.mp4');
+  await expect(page.locator('#poster-url-one-card-only')).toBeVisible();
+  await expect(card.getByText('Hồ sơ 3 xác nhận bắt buộc')).toBeVisible();
+  await expect(card.getByText('Xác nhận an toàn nội dung')).toBeVisible();
+  await page.locator('#admin-source-search').fill('source-item');
+  await expect(card).toBeVisible();
 });
 
 test('bulk approval approves eligible VODs and automatically requests missing evidence for blocked VODs', async ({page}) => {
