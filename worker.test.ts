@@ -509,6 +509,8 @@ test('public catalog exposes only approved cards with a verified playable source
       assert.equal(url.searchParams.get('offset'), '0');
       return Response.json({items: [
         {id: 'approved-1', title: 'Approved video', status: 'approved', ...verifiedCatalogEvidence, playback_available: true, thumbnail_url: 'https://img.example.test/approved.jpg'},
+        {id: 'approved-without-rights', title: 'Approved but no rights evidence', status: 'approved', playback_available: true, publication_status: 'published', age_verified: true, consent_verified: true, safety_status: 'SAFE', thumbnail_url: 'https://img.example.test/no-rights.jpg'},
+        {id: 'approved-without-safety', title: 'Approved but no safety review', status: 'approved', ...verifiedCatalogEvidence, safety_status: undefined, playback_available: true, thumbnail_url: 'https://img.example.test/no-safety.jpg'},
         {id: 'pending-1', title: 'Pending video', status: 'pending_review', thumbnail_url: 'https://img.example.test/pending.jpg'},
         {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
         {id: 'live-title-1', title: 'Live stream test', status: 'approved', thumbnail_url: 'https://img.example.test/live.jpg'},
