@@ -1,4 +1,4 @@
-name: KinoStream CI
+name: KinoStream CI # Preview validation enabled
 
 on:
   pull_request:
