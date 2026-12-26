@@ -1163,6 +1163,66 @@ test('approval is bulk-only and rights evidence must pass the server verifier', 
   assert.ok(auditItems.every((item) => typeof item.completed_at === 'string'));
 });
 
+test('manual admin attestation requires all four explicit checks and stores an audit-bound attestation', async (t) => {
+  const env = fixtures(t);
+  const token = await issueSession(env);
+  env.AI_BOT_API_BASE = 'https://ai-bot-preview.opeclax-ai.workers.dev';
+  env.ADMIN_TOKEN = 'preview-admin-token';
+  const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
+  const calls: Array<{url: string; body: Record<string, any>}> = [];
+  t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, init?: RequestInit) => {
+    calls.push({url: String(input), body: JSON.parse(String(init?.body ?? '{}')) as Record<string, any>});
+    return Response.json({saved: true});
+  });
+  const evidence = {
+    distribution_evidence_ref: 'https://evidence.example.test/license.pdf',
+    age_evidence_ref: 'https://evidence.example.test/age-record.pdf',
+    consent_evidence_ref: 'https://evidence.example.test/consent.pdf',
+  };
+  const missing = await worker.fetch(new Request(origin + adminPath + '/source-manual/rights', {
+    method: 'PATCH', headers, body: JSON.stringify({
+      ...evidence, verification_mode: 'manual_admin_attestation',
+      manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true, content_safety: false},
+      safety_review_notes: 'Reviewed the video and records.',
+      reason: 'Manual evidence review with one missing confirmation.',
+    }),
+  }), env);
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).error, 'complete_manual_attestation_required');
+  assert.equal(calls.length, 0);
+
+  const response = await worker.fetch(new Request(origin + adminPath + '/source-manual/rights', {
+    method: 'PATCH', headers, body: JSON.stringify({
+      ...evidence,
+      verification_mode: 'manual_admin_attestation',
+      manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true},
+      safety_review_notes: 'Reviewed the complete VOD and all four evidence categories.',
+      reason: 'Admin manually checked all four VOD publication requirements.',
+    }),
+  }), env);
+  assert.equal(response.status, 200);
+  const forwarded = calls.find((call) => call.url.endsWith('/source-manual/rights'));
+  assert.ok(forwarded);
+  assert.equal(forwarded.body.rights_status, 'verified');
+  assert.equal(forwarded.body.safety_status, 'ADMIN_REVIEWED_SAFE');
+  assert.equal(forwarded.body.distribution_rights_verified, true);
+  assert.equal(forwarded.body.age_verified, true);
+  assert.equal(forwarded.body.consent_verified, true);
+  assert.equal(forwarded.body.verification_method, 'manual_admin_attestation');
+  assert.equal(forwarded.body.manual_attestation.content_safety, true);
+  assert.equal(forwarded.body.manual_attestation.audit_id, forwarded.body.verification_attestation_id);
+  assert.ok(Date.parse(forwarded.body.valid_until) > Date.now());
+
+  const audit = await worker.fetch(new Request(origin + adminPath + '/audit', {headers}), env);
+  assert.equal(audit.status, 200);
+  const items = (await audit.json() as {items: Array<Record<string, any>>}).items;
+  const entry = items.find((item) => item.source_id === 'source-manual' && item.action === 'rights');
+  assert.ok(entry);
+  assert.equal(entry.outcome, 'succeeded');
+  assert.equal(entry.attestation_json.verification_method, 'manual_admin_attestation');
+  assert.equal(entry.attestation_json.manual_checks.content_safety, true);
+});
+
 test('bulk approval is proxied and audited without per-video attestation checkboxes', async (t) => {
   const env = fixtures(t);
   const token = await issueSession(env);
