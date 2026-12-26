@@ -713,6 +713,13 @@ export default function AdminApp() {
     }
     setPosterSavingId(record.id);
     try {
+      const imageLoaded = await new Promise<boolean>((resolve) => {
+        const image = new Image();
+        image.onload = () => resolve(true);
+        image.onerror = () => resolve(false);
+        image.src = adminPosterSrc(posterUrl);
+      });
+      if (!imageLoaded) throw new Error('URL ảnh không tải được ảnh thật. Hãy dùng URL HTTPS trực tiếp tới JPG, PNG, WebP hoặc AVIF.');
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
         method: 'PATCH',
         body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster.'}),
