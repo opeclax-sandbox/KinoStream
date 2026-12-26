@@ -560,7 +560,8 @@ function parseCsnCsvCandidates(rawText: string, fileName: string): {
   if (rows.length < 2) throw new Error('CSV không có dòng dữ liệu.');
   const headers = rows[0].map((header) => header.trim().replace(/^\uFEFF/, '').toLowerCase());
   const column = (...names: string[]) => headers.findIndex((header) => names.includes(header));
-  const titleIndex = column('tiêu đề', 'title', 'mục', 'name');
+  const namedTitleIndex = column('tiêu đề', 'title');
+  const titleIndex = namedTitleIndex >= 0 ? namedTitleIndex : column('mục', 'name');
   const pageIndex = column('url gốc', 'url cuối', 'source_url', 'page_url');
   const playbackIndex = column('link phát trực tiếp', 'playback_url', 'playbackurl', 'direct_url');
   if (titleIndex < 0 || playbackIndex < 0) {
