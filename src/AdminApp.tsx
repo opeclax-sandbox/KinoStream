@@ -190,7 +190,7 @@ export default function AdminApp() {
         isLive: [safeMetadata?.is_live, safeMetadata?.isLive, safeMetadata?.live, safeMetadata?.is_live_stream, safeMetadata?.isLiveStream, safeMetadata?.live_enabled].some((value) => value === true || value === 1 || value === 'true' || value === '1'),
         resolution: safeMetadata?.resolution === '720p' || safeMetadata?.resolution === '480p' ? safeMetadata.resolution : '1080p',
         durationSec: 0, origin: item.provider,
-        status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
+        status: item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : item.status === 'approved' && blockers.length === 0 ? 'approved' : 'pending',
         createdAt: item.created_at,
       };
     });
@@ -1232,7 +1232,7 @@ export default function AdminApp() {
                   className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 whitespace-nowrap"
                 >
                   <Check className="h-4 w-4" />
-                  <span>Chọn tất cả để duyệt ({counts.pending})</span>
+                  <span>Chọn tất cả video cần xác minh ({counts.pending})</span>
                 </button>
               )}
             </div>
@@ -1294,7 +1294,7 @@ export default function AdminApp() {
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
                   <div className="border border-white/[0.12] p-3">
                     <p className="text-sm font-semibold text-white">{selectedPendingSources.length} video được chọn</p>
-                    <p className="mt-1 text-[11px] text-zinc-400">Bấm nút bên dưới là lệnh phê duyệt của chủ dự án cho toàn bộ lô. Hệ thống tự kiểm tra điều kiện kỹ thuật và ghi biên bản riêng từng video.</p>
+                    <p className="mt-1 text-[11px] text-zinc-400">Bấm nút bên dưới để kiểm tra lại điều kiện cho toàn bộ lô. Video còn thiếu bằng chứng sẽ không được duyệt và tiếp tục nằm trong hàng chờ.</p>
                   </div>
                   <button type="button" onClick={() => void handleApproveAll()}
                     disabled={bulkBusy || !selectedPendingSources.length}
