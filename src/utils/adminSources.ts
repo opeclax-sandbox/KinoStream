@@ -41,20 +41,20 @@ const BLOCKED_TERMS_PATTERN =
 type ParsedM3uChannel = {id: string; name: string; group: string; groupLabel: string; protocol: string; streamUrl: string};
 
 function parseM3uPlaylist(rawText: string): ParsedM3uChannel[] {
-  const lines = rawText.replace(/^\\uFEFF/, '').split(/\\r?\\n/).map((line) => line.trim());
+  const lines = rawText.replace(/^\uFEFF/, '').split(/\r?\n/).map((line) => line.trim());
   const channels: ParsedM3uChannel[] = [];
   let metadata = '';
   for (const line of lines) {
     if (!line) continue;
     if (line.startsWith('#EXTINF:')) { metadata = line; continue; }
     if (line.startsWith('#')) continue;
-    if (!/^https:\\/\\//i.test(line)) { metadata = ''; continue; }
+    if (!/^https:\/\//i.test(line)) { metadata = ''; continue; }
     const nameMatch = metadata.match(/,(.*)$/);
     const groupMatch = metadata.match(/group-title="([^"]*)"/i);
     const idMatch = metadata.match(/tvg-id="([^"]*)"/i);
     const name = (nameMatch?.[1] || idMatch?.[1] || 'Video source').trim().slice(0, 240);
     const group = (groupMatch?.[1] || 'Chưa phân loại').trim().slice(0, 120);
-    const protocol = /\\.m3u8(?:$|[?#])/i.test(line) ? 'HLS' : /\\.mp4(?:$|[?#])/i.test(line) ? 'MP4' : /\\.webm(?:$|[?#])/i.test(line) ? 'WebM' : 'HTTPS';
+    const protocol = /\.m3u8(?:$|[?#])/i.test(line) ? 'HLS' : /\.mp4(?:$|[?#])/i.test(line) ? 'MP4' : /\.webm(?:$|[?#])/i.test(line) ? 'WebM' : 'HTTPS';
     const stable = (idMatch?.[1] || name + '|' + line).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100);
     channels.push({id: stable || String(channels.length + 1), name, group, groupLabel: group, protocol, streamUrl: line});
     metadata = '';
