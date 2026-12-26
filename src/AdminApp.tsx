@@ -22,9 +22,10 @@ const normalizedEvidenceUrl = (value: unknown): string | null => {
     const url = new URL(value.trim());
     const host = url.hostname.toLowerCase();
     if (url.protocol !== 'https:' || !host || url.username || url.password ||
-        ['localhost', 'test', 'invalid', 'example', 'example.com', 'example.org', 'example.net'].includes(host) ||
+        ['localhost', 'test', 'invalid', 'example'].includes(host) ||
         host.endsWith('.localhost') || host.endsWith('.local') ||
-        host.endsWith('.test') || host.endsWith('.invalid') || host.endsWith('.example')) return null;
+        host.endsWith('.test') || host.endsWith('.invalid') || host.endsWith('.example') ||
+        ['example.com', 'example.org', 'example.net'].some((domain) => host === domain || host.endsWith('.' + domain))) return null;
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
     for (const key of [...url.searchParams.keys()]) if (/^utm_/i.test(key) || ['fbclid', 'gclid', 'msclkid'].includes(key.toLowerCase())) url.searchParams.delete(key);
     url.searchParams.sort();
