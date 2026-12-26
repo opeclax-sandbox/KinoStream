@@ -82,6 +82,7 @@ test('Preview distinguishes an incomplete schema from healthy routes and static 
   assert.equal(await (await request('/')).text(), 'static asset');
 });
 
+// Vercel preserves the browser origin while proxying /api to the Worker.
 test('admin login accepts the configured Vercel Preview origin through the Worker rewrite', async (t) => {
   const {env} = preview(t);
   const vercelOrigin = 'https://kino-stream-git-preview-kinostream-telegram-0e4787-adminthuong.vercel.app';
