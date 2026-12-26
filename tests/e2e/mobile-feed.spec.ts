@@ -23,7 +23,7 @@ async function openFeed(page: import('@playwright/test').Page, items = catalog) 
   await ageGate.getByRole('checkbox').check();
   await ageGate.getByRole('button', {name: 'XÁC NHẬN VÀ TIẾP TỤC'}).click();
   await expect(ageGate).toBeHidden();
-  await expect(page.getByRole('heading', {name: 'Tuyển chọn'})).toBeVisible();
+  await expect(page.getByTestId('video-feed')).toBeVisible();
   await expect(page.getByRole('button', {name: 'Phát Video kiểm thử dọc số 01'})).toBeVisible();
 }
 
