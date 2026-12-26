@@ -42,6 +42,8 @@ test('review cards collect four evidence attestations but keep approval bulk-onl
   await expect(page.locator('#playback-url-one-card-only')).toHaveValue('https://media.example.test/one.mp4');
   await expect(page.locator('#poster-url-one-card-only')).toBeVisible();
   await expect(card.getByText('Hồ sơ 3 xác nhận bắt buộc')).toBeVisible();
+  await expect(card.getByText('Chủ thể nắm giữ quyền phân phối')).toBeVisible();
+  await expect(card.getByText('Mã giấy phép / hợp đồng phân phối')).toBeVisible();
   await expect(card.getByText('Xác nhận an toàn nội dung').first()).toBeVisible();
   await page.getByRole('checkbox', {name: /Chọn tất cả video cần xác minh/}).check();
   await expect(page.getByRole('button', {name: 'CHƯA CÓ VIDEO ĐỦ ĐIỀU KIỆN'})).toBeDisabled();
