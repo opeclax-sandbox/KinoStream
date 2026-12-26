@@ -35,7 +35,7 @@ jobs:
         run: npm run test:worker
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
-      - name: UI tests
+      - name: Admin and VOD UI tests
         run: npm run test:ui
       - name: Production build validation (no deployment)
         run: npm run build
