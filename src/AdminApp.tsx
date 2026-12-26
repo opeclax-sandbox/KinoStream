@@ -487,7 +487,7 @@ export default function AdminApp() {
     } finally { setVodUploading(false); setVodProcessingStatus(''); }
   };
 
-  const handleAddDirectSource = async (targetStatus: AdminSourceStatus) => {
+  const handleAddDirectSource = async () => {
     if (directCheckingRef.current) return;
     const created = createDirectStreamSource({
       title: directTitle, streamUrl: directUrl, category: directCategory,
@@ -525,16 +525,7 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật.'});
       return;
     }
-    if (targetStatus === 'approved' && !directPoster) {
-      setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
-      return;
-    }
-    const manualAttestation: ManualAttestation | null = targetStatus === 'approved' ? {
-      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-    } : null;
-    if (manualAttestation && !window.confirm(
-      'Bạn xác nhận đã trực tiếp kiểm tra video này: có quyền phân phối hợp lệ, người xuất hiện đều là người trưởng thành, có sự đồng ý phù hợp và nội dung không vi phạm an toàn. Việc xác nhận sẽ được ghi vào nhật ký quản trị. Tiếp tục duyệt?'
-    )) return;
+
 
     try {
       const imported = await apiRequest('/api/admin/video-sources/import', {
@@ -560,23 +551,7 @@ export default function AdminApp() {
           body: JSON.stringify({thumbnail_url: directPoster, reason: 'Admin attached a real video poster.'}),
         });
       }
-      if (manualAttestation) {
-        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/rights', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            reason: 'Manual review and attestation by authenticated KinoStream admin.',
-            manual_attestation: manualAttestation,
-          }),
-        });
-        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/review', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            action: 'approve',
-            reason: 'Manual review and attestation by authenticated KinoStream admin.',
-            manual_attestation: manualAttestation,
-          }),
-        });
-      }
+
 
       await reloadSources();
       if (signal.aborted) return;
@@ -585,9 +560,7 @@ export default function AdminApp() {
       setDirectPosterUrl('');
       setNotice({
         type: 'success',
-        message: manualAttestation
-          ? 'Nguồn đã được Admin xác nhận thủ công và ghi nhật ký duyệt.'
-          : 'Đã đưa nguồn vào hàng chờ HGXXX. Nguồn chưa được xuất bản hoặc phát.',
+        message: 'Đã đưa nguồn vào hàng chờ. Hệ thống sẽ tự kiểm tra và gửi yêu cầu bổ sung nếu còn thiếu điều kiện.',
       });
     } catch (error) {
       if (signal.aborted) return;
@@ -604,7 +577,7 @@ export default function AdminApp() {
 
   const handleSubmitDirectSource = (event: FormEvent) => {
     event.preventDefault();
-    void handleAddDirectSource('pending');
+    void handleAddDirectSource();
   };
 
   const handleImportCandidateFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -1061,20 +1034,7 @@ export default function AdminApp() {
                   <span>{directChecking ? 'Đang kiểm tra URL media…' : 'Gửi nguồn chờ duyệt'}</span>
                 </button>
 
-                <div>
-                  <button
-                    type="button"
-                    disabled={directChecking}
-                    onClick={() => handleAddDirectSource('approved')}
-                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap disabled:cursor-wait disabled:opacity-60"
-                  >
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Nhập và duyệt thủ công</span>
-                  </button>
-                  <p className="mt-1 text-[10px] leading-4 text-zinc-500">
-                    Chỉ xác nhận khi Admin đã trực tiếp kiểm tra quyền phân phối, độ tuổi, sự đồng ý và an toàn nội dung. Mọi quyết định được ghi nhật ký.
-                  </p>
-                </div>
+
               </div>
             </form>
           </section>
