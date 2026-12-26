@@ -1297,10 +1297,10 @@ export default function AdminApp() {
                     <p className="mt-1 text-[11px] text-zinc-400">Bấm nút bên dưới để kiểm tra lại điều kiện cho toàn bộ lô. Video còn thiếu bằng chứng sẽ không được duyệt và tiếp tục nằm trong hàng chờ.</p>
                   </div>
                   <button type="button" onClick={() => void handleApproveAll()}
-                    disabled={bulkBusy || !selectedPendingSources.length}
+                     disabled={bulkBusy || !selectedPendingSources.length || selectedPendingSources.every((record) => (record.publicationBlockers?.length ?? 0) > 0)}
                     className="inline-flex min-h-[52px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-sm font-bold text-black disabled:opacity-40">
                     <Check className="h-5 w-5" />
-                    {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'XÁC NHẬN VÀ DUYỆT CẢ LÔ'}
+                     {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : selectedPendingSources.length > 0 && selectedPendingSources.every((record) => (record.publicationBlockers?.length ?? 0) > 0) ? 'CHƯA CÓ VIDEO ĐỦ ĐIỀU KIỆN' : 'KIỂM TRA VÀ DUYỆT VIDEO ĐỦ ĐIỀU KIỆN'}
                   </button>
                 </div>
               )}
