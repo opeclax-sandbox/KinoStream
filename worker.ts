@@ -30,6 +30,7 @@ type WorkerEnv = Env & {
   STREAM_ACCOUNT_ID?: string;
   STREAM_API_TOKEN?: string;
   HXX_VIDEO_API_BASE?: string;
+  STORAGE_VIDEO_API_BASE?: string;
   VERCEL_AUTOMATION_BYPASS_SECRET?: string;
 };
 type UserRow = {id:string; email_normalized:string; display_name:string|null; role:string; account_status:string};
@@ -282,7 +283,8 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
   const hxxBase=typeof env.HXX_VIDEO_API_BASE==="string"?env.HXX_VIDEO_API_BASE.trim():"";
   const useHxx=Boolean(hxxBase);
   const apiBase=useHxx?hxxBase:env.AI_BOT_API_BASE;
-  try{if(!apiBase||new URL(apiBase).protocol!=="https:")return json({error:"catalog_upstream_not_configured"},503);}catch{return json({error:"catalog_upstream_not_configured"},503);}
+  const storageBase=typeof env.STORAGE_VIDEO_API_BASE==="string"?env.STORAGE_VIDEO_API_BASE.trim():"";
+  if(!apiBase&&(!isCatalog||!storageBase))return json({error:"catalog_upstream_not_configured"},503);
   const headers:Record<string,string>={accept:"application/json","user-agent":"KinoStream-Worker/1.0"};
   if(useHxx&&env.VERCEL_AUTOMATION_BYPASS_SECRET)headers["x-vercel-protection-bypass"]=env.VERCEL_AUTOMATION_BYPASS_SECRET;
   try{
@@ -292,58 +294,103 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
       const limit=Number.isFinite(requestedLimit)?Math.min(useHxx?100:200,Math.max(1,Math.floor(requestedLimit))):(useHxx?100:200);
       const requestedOffset=Number(params.get("offset")||0);
       const offset=Number.isFinite(requestedOffset)?Math.max(0,Math.floor(requestedOffset)):0;
-      const upstreamUrl=useHxx
-        ?new URL("/api/videos",apiBase)
-        :new URL("/api/video-catalog",apiBase);
-      if(useHxx){
-        upstreamUrl.searchParams.set("page",String(Math.floor(offset/limit)+1));
-        upstreamUrl.searchParams.set("limit",String(limit));
-      }else{
-        upstreamUrl.searchParams.set("limit",String(limit));
-        upstreamUrl.searchParams.set("offset",String(offset));
+      let approvedItems:Array<Record<string,unknown>>=[];
+      let upstreamTotal=0;
+      let upstreamHasMore=false;
+      if(apiBase){
+        try{
+          const upstreamUrl=useHxx?new URL("/api/videos",apiBase):new URL("/api/video-catalog",apiBase);
+          if(useHxx){
+            upstreamUrl.searchParams.set("page",String(Math.floor(offset/limit)+1));
+            upstreamUrl.searchParams.set("limit",String(limit));
+          }else{
+            upstreamUrl.searchParams.set("limit",String(limit));
+            upstreamUrl.searchParams.set("offset",String(offset));
+          }
+          const upstream=await fetch(upstreamUrl,{method:"GET",redirect:"error",headers});
+          if(!upstream.ok)throw new Error("CATALOG_UPSTREAM_HTTP_"+upstream.status);
+          const payload=await upstream.json() as {items?:Array<Record<string,unknown>>;total?:number;has_more?:boolean};
+          const raw=Array.isArray(payload.items)?payload.items:[];
+          approvedItems=raw.flatMap((source)=>{
+            const item=useHxx?{
+              ...source,
+              status:"approved",
+              playback_available:source.playback_available===true,
+              stream_type:source.playback_type,
+              thumbnail_url:source.poster_url,
+              provider:"HXX",
+            }:source;
+            if(!isApprovedPublicVod(item))return [];
+            const id=typeof item.id==="string"?item.id:"";
+            const title=typeof item.title==="string"?item.title.trim():"";
+            if(!id||!title)return [];
+            const thumbnail=typeof item.thumbnail_url==="string"&&isSafePlaybackUrl(item.thumbnail_url)?item.thumbnail_url.trim():null;
+            if(useHxx&&!thumbnail)return [];
+            if(useHxx&&!["mp4","hls"].includes(String(item.stream_type||"").toLowerCase()))return [];
+            return [{
+              id,title,
+              description:typeof item.description==="string"?item.description:"",
+              category:typeof item.category==="string"?item.category:"cinema",
+              provider:typeof item.provider==="string"?item.provider:"video",
+              stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected VOD",
+              thumbnail_url:thumbnail,
+              status:"approved",
+              created_at:typeof item.created_at==="string"?item.created_at:null,
+            }];
+          });
+          upstreamTotal=Number.isFinite(Number(payload.total))?Number(payload.total):offset+approvedItems.length;
+          upstreamHasMore=payload.has_more===true;
+        }catch(error){
+          console.error("KinoStream primary catalog unavailable",{useHxx,error:String(error)});
+          if(!storageBase)return json({error:"catalog_unavailable"},502);
+        }
       }
-      const upstream=await fetch(upstreamUrl,{method:"GET",redirect:"error",headers});
-      if(!upstream.ok){
-        console.error("KinoStream public catalog upstream returned non-OK response",{status:upstream.status,useHxx});
-        return json({error:"catalog_unavailable"},upstream.status===404?404:502);
+      let storageItems:Array<Record<string,unknown>>=[];
+      let storageTotal=0;
+      if(storageBase){
+        try{
+          const base=new URL(storageBase);
+          if(base.protocol!=="https:")throw new Error("STORAGE_API_MUST_USE_HTTPS");
+          const storageUrl=new URL("/api/videos",base);
+          const storageResponse=await fetch(storageUrl,{method:"GET",redirect:"error",headers});
+          if(!storageResponse.ok)throw new Error("STORAGE_CATALOG_HTTP_"+storageResponse.status);
+          const storagePayload=await storageResponse.json() as {videos?:Array<Record<string,unknown>>;total?:number};
+          const allStorage=Array.isArray(storagePayload.videos)?storagePayload.videos:[];
+          storageTotal=Number.isFinite(Number(storagePayload.total))?Number(storagePayload.total):allStorage.length;
+          storageItems=allStorage.slice(offset,offset+limit).flatMap((source)=>{
+            const id=typeof source.id==="string"?source.id.trim():"";
+            const title=typeof source.name==="string"?source.name.trim():"";
+            const mime=typeof source.mime_type==="string"?source.mime_type:"";
+            const mediaUrl=typeof source.url==="string"?source.url:"";
+            if(!id||!title||!mime.startsWith("video/")||!isSafePlaybackUrl(mediaUrl))return [];
+            const thumbnail=typeof source.thumbnail_url==="string"&&isSafePlaybackUrl(source.thumbnail_url)?source.thumbnail_url:null;
+            const originalPath=typeof source.original_path==="string"?source.original_path:"";
+            return [{
+              id:"storage:"+id,
+              title,
+              description:originalPath,
+              category:"cinema",
+              provider:"OPECLAX Cloud Storage",
+              stream_type:mime,
+              thumbnail_url:thumbnail,
+              status:"pending",
+              playback_available:false,
+              source_library:"storage",
+              created_at:typeof source.created_at==="string"?source.created_at:null,
+            }];
+          });
+        }catch(error){
+          console.error("KinoStream Storage library unavailable",{error:String(error)});
+          if(!apiBase)return json({error:"storage_library_unavailable"},502);
+        }
       }
-      const payload=await upstream.json() as {items?:Array<Record<string,unknown>>;total?:number;has_more?:boolean};
-      const raw=Array.isArray(payload.items)?payload.items:[];
-      const items=raw.flatMap((source)=>{
-        const item=useHxx?{
-          ...source,
-          status:"approved",
-          playback_available:source.playback_available===true,
-          stream_type:source.playback_type,
-          thumbnail_url:source.poster_url,
-          provider:"HXX",
-        }:source;
-        if(!isApprovedPublicVod(item))return [];
-        const id=typeof item.id==="string"?item.id:"";
-        const title=typeof item.title==="string"?item.title.trim():"";
-        if(!id||!title)return [];
-        const thumbnail=typeof item.thumbnail_url==="string"&&isSafePlaybackUrl(item.thumbnail_url)
-          ?item.thumbnail_url.trim():null;
-        // HXX cards require a real HTTPS poster; never substitute a generated placeholder.
-        if(useHxx&&!thumbnail)return [];
-        // The current player supports MP4 and HLS, not embedded iframe players.
-        if(useHxx&&!["mp4","hls"].includes(String(item.stream_type||"").toLowerCase()))return [];
-        return [{
-          id,title,
-          description:typeof item.description==="string"?item.description:"",
-          category:typeof item.category==="string"?item.category:"cinema",
-          provider:typeof item.provider==="string"?item.provider:"video",
-          stream_type:typeof item.stream_type==="string"?item.stream_type:"Protected VOD",
-          thumbnail_url:thumbnail,
-          status:"approved",
-          created_at:typeof item.created_at==="string"?item.created_at:null,
-        }];
-      });
-      const hasMore=payload.has_more===true;
-      const total=Number.isFinite(Number(payload.total))?Number(payload.total):(useHxx?offset+items.length+(hasMore?limit:0):items.length);
-      return json({items,total,limit,offset,has_more:hasMore},200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
+      const items=[...approvedItems,...storageItems];
+      const total=Math.max(upstreamTotal,storageTotal);
+      const hasMore=upstreamHasMore||offset+limit<storageTotal;
+      return json({items,total,limit,offset,has_more:hasMore,sources:{approved:approvedItems.length,storage:storageItems.length}},200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
     }
 
+    if(!apiBase)return json({error:"playback_upstream_not_configured"},503);
     let id:string;
     try{id=decodeURIComponent(playbackMatch![1]);}catch{return json({error:"invalid_id"},400);}
     if(!id||id.length>256||id.includes("/")||id.includes("\\")||id==="."||id==="..")return json({error:"invalid_id"},400);
