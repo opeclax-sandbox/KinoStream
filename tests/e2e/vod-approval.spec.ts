@@ -5,7 +5,7 @@ const playbackUrl = `**/api/video-sources/${video.id}/playback`;
 
 async function openCatalog(page: Page, statusFields: {status?: string | null; approvalStatus?: string}) {
   await page.addInitScript(() => localStorage.setItem('vitamin_age_gate_v1', 'accepted'));
-  await page.route('**/api/video-catalog', route => route.fulfill({
+  await page.route('**/api/video-catalog**', route => route.fulfill({
     json: {items: [{...video, ...statusFields}]},
   }));
   const playbackRequests: string[] = [];
