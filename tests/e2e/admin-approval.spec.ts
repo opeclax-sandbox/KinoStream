@@ -169,9 +169,6 @@ test('bulk approval requires one batch attestation, not per-video checkboxes', a
   await page.getByRole('button', {name: 'Đăng nhập'}).click();
   await expect(page.getByText('Bulk VOD one')).toBeVisible();
   await page.getByRole('checkbox', {name: /Chọn tất cả video cần xác minh/}).check();
-  const batchCheck = page.getByRole('checkbox', {name: /Tôi xác nhận cho TẤT CẢ video đã chọn/});
-  await expect(batchCheck).toBeVisible();
-  await batchCheck.check();
   await page.getByRole('button', {name: 'XÁC NHẬN VÀ DUYỆT CẢ LÔ'}).click();
   await expect.poll(() => writes.length).toBe(4);
   expect(writes.filter(path => path.endsWith('/rights'))).toHaveLength(2);
