@@ -156,13 +156,23 @@ export default function AdminApp() {
       const attestationId = value('verification_attestation_id');
       const evidenceRefs = ['distribution_evidence_ref', 'age_evidence_ref', 'consent_evidence_ref'].map(value);
       const validUntil = Date.parse(String(value('valid_until') || ''));
+      const manual = value('manual_attestation') && typeof value('manual_attestation') === 'object'
+        ? value('manual_attestation') as Record<string, unknown> : {};
       const serverAttested = method === 'server_evidence_verifier' &&
         evidenceRefs.every((ref) => typeof ref === 'string' && Boolean(ref.trim())) &&
         typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
         Number.isFinite(validUntil) && validUntil > Date.now();
-      if (!serverAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
+      const adminAttested = method === 'manual_admin_attestation' &&
+        ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'].every((key) => manual[key] === true) &&
+        typeof manual.audit_id === 'string' && Boolean(manual.audit_id.trim()) &&
+        typeof manual.reviewer_id === 'string' && Boolean(manual.reviewer_id.trim()) &&
+        typeof manual.reviewed_at === 'string' && Boolean(manual.reviewed_at.trim()) &&
+        evidenceRefs.every((ref) => typeof ref === 'string' && /^https:\/\//i.test(ref.trim())) &&
+        typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
+        Number.isFinite(validUntil) && validUntil > Date.now();
+      if (!serverAttested && !adminAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
       const safety = String(value('safety_status') || value('safety_classification') || '').toUpperCase();
-      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety)) blockers.push('Chưa xác nhận an toàn nội dung');
+      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK', 'ADMIN_REVIEWED_SAFE'].includes(safety)) blockers.push('Chưa xác nhận an toàn nội dung');
       if (!streamUrl || !/^https:\/\//i.test(streamUrl)) blockers.push('Thiếu nguồn phát VOD HTTPS hợp lệ');
       if (!thumbnailUrl || !/^https:\/\//i.test(thumbnailUrl)) blockers.push('Thiếu ảnh bìa HTTPS hợp lệ');
       return {
@@ -316,6 +326,7 @@ export default function AdminApp() {
   const [posterUrls, setPosterUrls] = useState<Record<string, string>>({});
   const [playbackUrls, setPlaybackUrls] = useState<Record<string, string>>({});
   const [rightsEvidence, setRightsEvidence] = useState<Record<string, {distribution: string; age: string; consent: string}>>({});
+  const [manualChecks, setManualChecks] = useState<Record<string, {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean}>>({});
   const [safetyNotes, setSafetyNotes] = useState<Record<string, string>>({});
   const [recordActionBusy, setRecordActionBusy] = useState<Record<string, boolean>>({});
   const [posterSavingId, setPosterSavingId] = useState<string | null>(null);
@@ -744,8 +755,13 @@ export default function AdminApp() {
 
   const handleVerifyRights = async (record: AdminSourceRecord) => {
     const evidence = rightsEvidence[record.id] || {distribution: '', age: '', consent: ''};
+    const checks = manualChecks[record.id] || {distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false};
     if (![evidence.distribution, evidence.age, evidence.consent].every((value) => /^https:\/\//i.test(value.trim()))) {
       setNotice({type: 'error', message: 'Cần nhập đủ 3 URL HTTPS dẫn tới hồ sơ quyền phân phối, xác minh độ tuổi và sự đồng ý.'});
+      return;
+    }
+    if (Object.values(checks).some((checked) => checked !== true) || (safetyNotes[record.id] || '').trim().length < 12) {
+      setNotice({type: 'error', message: 'Cần xác nhận đủ 4 mục và ghi kết quả kiểm duyệt an toàn trước khi lập biên bản.'});
       return;
     }
     setRecordActionBusy((current) => ({...current, [record.id]: true}));
@@ -756,34 +772,16 @@ export default function AdminApp() {
           distribution_evidence_ref: evidence.distribution.trim(),
           age_evidence_ref: evidence.age.trim(),
           consent_evidence_ref: evidence.consent.trim(),
-          reason: 'Admin submitted three evidence references for server-side verification.',
+          verification_mode: 'manual_admin_attestation',
+          manual_attestation: checks,
+          safety_review_notes: safetyNotes[record.id].trim(),
+          reason: 'Admin manually reviewed the three evidence records and completed all four moderation attestations.',
         }),
       });
       await reloadSources();
-      setNotice({type: 'success', message: 'Dịch vụ máy chủ đã xác minh bộ hồ sơ. Tải lại hàng chờ để xem trạng thái mới.'});
+      setNotice({type: 'success', message: 'Đã lập biên bản xác nhận thủ công có mã nhật ký máy chủ. Tải lại hàng chờ để kiểm tra điều kiện còn lại.'});
     } catch (error) {
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Bằng chứng chưa được xác minh.'});
-    } finally {
-      setRecordActionBusy((current) => ({...current, [record.id]: false}));
-    }
-  };
-
-  const handleConfirmSafety = async (record: AdminSourceRecord) => {
-    const reason = (safetyNotes[record.id] || '').trim();
-    if (reason.length < 12) {
-      setNotice({type: 'error', message: 'Ghi ít nhất 12 ký tự về kết quả xem xét an toàn sau khi phát thử video.'});
-      return;
-    }
-    setRecordActionBusy((current) => ({...current, [record.id]: true}));
-    try {
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-        method: 'PATCH',
-        body: JSON.stringify({safety_status: 'SAFE', safety_review_notes: reason, reason: 'Admin completed manual safety review: ' + reason}),
-      });
-      await reloadSources();
-      setNotice({type: 'success', message: 'Đã lưu kết quả kiểm duyệt an toàn thủ công. Hệ thống sẽ kiểm tra lại điều kiện còn thiếu.'});
-    } catch (error) {
-      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không lưu được kết quả kiểm duyệt an toàn.'});
     } finally {
       setRecordActionBusy((current) => ({...current, [record.id]: false}));
     }
@@ -1440,25 +1438,47 @@ export default function AdminApp() {
                               className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[10px] text-white" />
                           </label>
                         ))}
-                        <button type="button" disabled={recordActionBusy[src.id]}
+                        {([
+                          ['distribution_rights', 'Tôi đã kiểm tra giấy phép và quyền phân phối hợp lệ.'],
+                          ['adult_age', 'Tôi đã kiểm tra hồ sơ và xác nhận tất cả người xuất hiện đều là người trưởng thành.'],
+                          ['informed_consent', 'Tôi đã kiểm tra hồ sơ đồng ý sử dụng và phát hành.'],
+                        ] as const).map(([key, label]) => (
+                          <label key={key} className="flex items-start gap-2 text-[10px] leading-4 text-zinc-300">
+                            <input type="checkbox" checked={manualChecks[src.id]?.[key] === true}
+                              onChange={(event) => setManualChecks((current) => ({...current, [src.id]: {
+                                ...(current[src.id] || {distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false}),
+                                [key]: event.target.checked,
+                              }}))}
+                              className="mt-0.5 h-4 w-4 shrink-0 accent-white" />
+                            {label}
+                          </label>
+                        ))}
+                        <button type="button" disabled={recordActionBusy[src.id] ||
+                          Object.values(manualChecks[src.id] || {}).filter(Boolean).length !== 4 ||
+                          (safetyNotes[src.id] || '').trim().length < 12 ||
+                          ![rightsEvidence[src.id]?.distribution, rightsEvidence[src.id]?.age, rightsEvidence[src.id]?.consent].every((value) => /^https:\/\//i.test((value || '').trim()))}
                           onClick={() => void handleVerifyRights(src)}
                           className="min-h-[40px] w-full border border-white/[0.2] px-3 text-[11px] text-white disabled:opacity-40">
-                          Gửi hồ sơ để máy chủ xác minh
+                          Lập biên bản xác nhận đủ 4 mục
                         </button>
-                        <p className="text-[10px] leading-4 text-zinc-500">Không tự tích xác nhận. Máy chủ phải xác thực cả 3 hồ sơ và trả biên bản còn hiệu lực.</p>
+                        <p className="text-[10px] leading-4 text-zinc-500">Chỉ lập biên bản sau khi người quản trị kiểm tra hồ sơ thật, phát thử video và tự xác nhận đủ bốn mục. Không có thao tác tự động đánh dấu.</p>
                       </div>
 
                       <div className="space-y-2 border border-white/[0.12] p-2.5">
                         <p className="text-[11px] font-semibold text-white">Xác nhận an toàn nội dung</p>
+                        <label className="flex items-start gap-2 text-[10px] leading-4 text-zinc-300">
+                          <input type="checkbox" checked={manualChecks[src.id]?.content_safety === true}
+                            onChange={(event) => setManualChecks((current) => ({...current, [src.id]: {
+                              ...(current[src.id] || {distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false}),
+                              content_safety: event.target.checked,
+                            }}))}
+                            className="mt-0.5 h-4 w-4 shrink-0 accent-white" />
+                          Tôi đã phát thử và rà soát video; không phát hiện dấu hiệu xâm hại, người chưa đủ tuổi hoặc nội dung bị cấm.
+                        </label>
                         <textarea value={safetyNotes[src.id] || ''} onChange={(event) => setSafetyNotes((current) => ({...current, [src.id]: event.target.value}))}
                           placeholder="Ghi kết quả sau khi phát thử và rà soát toàn bộ video…"
                           rows={3} className="w-full border border-white/[0.16] bg-black p-2.5 text-[11px] text-white" />
-                        <button type="button" disabled={recordActionBusy[src.id] || (safetyNotes[src.id] || '').trim().length < 12}
-                          onClick={() => void handleConfirmSafety(src)}
-                          className="min-h-[40px] w-full border border-white/[0.2] px-3 text-[11px] text-white disabled:opacity-40">
-                          Xác nhận đã rà soát an toàn
-                        </button>
-                        <p className="text-[10px] leading-4 text-zinc-500">Chỉ xác nhận sau khi đã phát thử và rà soát. Nếu phát hiện nội dung bất hợp pháp hoặc người chưa đủ tuổi, không xác nhận và từ chối nguồn.</p>
+                        <p className="text-[10px] leading-4 text-zinc-500">Xác nhận này được ghi tên người quản trị và mã nhật ký. Không xác nhận nếu chưa xem toàn bộ video hoặc phát hiện vi phạm.</p>
                       </div>
 
                       <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
