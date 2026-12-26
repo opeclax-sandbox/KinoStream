@@ -23,6 +23,9 @@
       "migrations_dir": "migrations"
     }
   ],
+  "stream": {
+    "binding": "STREAM"
+  },
   "vars": {
     "STREAM_ACCOUNT_ID": "ee993067bd4da71941f80f7bee8b9793",
     "HXX_VIDEO_API_BASE": "https://hxx-video-l06r8dhfv-adminthuong.vercel.app"
