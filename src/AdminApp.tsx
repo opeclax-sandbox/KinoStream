@@ -103,7 +103,7 @@ export default function AdminApp() {
       const rightsStatus = String(value('rights_status') || '').toLowerCase();
       const publicationStatus = String(value('publication_status') || '').toLowerCase();
       if (!['approved', 'cleared', 'licensed', 'verified'].includes(rightsStatus)) blockers.push('Quyền phân phối chưa được xác minh');
-      if (!['published', 'public', 'active'].includes(publicationStatus)) blockers.push('Trạng thái xuất bản chưa là công khai');
+      // Publication is the result of bulk approval, not a prerequisite for entering the approval batch.
       for (const key of ['distribution_rights_verified', 'age_verified', 'consent_verified']) {
         if (value(key) !== true) blockers.push(key === 'distribution_rights_verified' ? 'Thiếu xác minh quyền phân phối' : key === 'age_verified' ? 'Thiếu xác minh người trưởng thành' : 'Thiếu xác minh sự đồng ý');
       }
