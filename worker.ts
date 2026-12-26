@@ -370,6 +370,7 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
               title,
               description:originalPath,
               category:"cinema",
+              category_label:"Storage Library",
               provider:"OPECLAX Cloud Storage",
               stream_type:mime,
               thumbnail_url:thumbnail,
