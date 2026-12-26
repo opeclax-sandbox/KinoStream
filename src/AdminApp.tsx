@@ -167,6 +167,7 @@ export default function AdminApp() {
       if (!thumbnailUrl || !/^https:\/\//i.test(thumbnailUrl)) blockers.push('Thiếu ảnh bìa HTTPS hợp lệ');
       return {
         id: item.id, title: item.title, subtitle: item.stream_type || (streamUrl ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
+        sourcePageUrl: String(value('source_url') || value('source_page_url') || ''),
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || 'Chờ phân loại',
         streamUrl,
@@ -313,6 +314,10 @@ export default function AdminApp() {
   const [directTitle, setDirectTitle] = useState('');
   const [directPosterUrl, setDirectPosterUrl] = useState('');
   const [posterUrls, setPosterUrls] = useState<Record<string, string>>({});
+  const [playbackUrls, setPlaybackUrls] = useState<Record<string, string>>({});
+  const [rightsEvidence, setRightsEvidence] = useState<Record<string, {distribution: string; age: string; consent: string}>>({});
+  const [safetyNotes, setSafetyNotes] = useState<Record<string, string>>({});
+  const [recordActionBusy, setRecordActionBusy] = useState<Record<string, boolean>>({});
   const [posterSavingId, setPosterSavingId] = useState<string | null>(null);
   const [posterImageErrors, setPosterImageErrors] = useState<Record<string, boolean>>({});
   const [directCategory, setDirectCategory] = useState<Exclude<MediaCategory, 'all'>>('cinema');
@@ -432,7 +437,7 @@ export default function AdminApp() {
       if (!q) {
         return true;
       }
-      return `${item.title} ${item.streamUrl} ${item.origin} ${item.categoryLabel}`
+      return `${item.title} ${item.streamUrl} ${item.sourcePageUrl || ''} ${item.origin} ${item.categoryLabel}`
         .toLowerCase()
         .includes(q);
     });
@@ -710,6 +715,77 @@ export default function AdminApp() {
       setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không thể lưu ảnh bìa.'});
     } finally {
       setPosterSavingId(null);
+    }
+  };
+
+  const handleSavePlayback = async (record: AdminSourceRecord) => {
+    const url = (playbackUrls[record.id] ?? record.streamUrl ?? '').trim();
+    if (!/^https:\/\//i.test(url) || /\/live-bvc\/|\/live\//i.test(url)) {
+      setNotice({type: 'error', message: 'URL phát phải là HTTPS VOD, không phải trang nguồn hoặc luồng Live.'});
+      return;
+    }
+    setRecordActionBusy((current) => ({...current, [record.id]: true}));
+    try {
+      const probe = await probeDirectStreamUrl(url, {signal});
+      if (!probe.valid) throw new Error(probe.message || 'URL chưa trả về HLS/MP4/WebM hợp lệ.');
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+        method: 'PATCH',
+        body: JSON.stringify({playback_url: url, stream_url: url, reason: 'Admin verified and saved the direct VOD playback URL.'}),
+      });
+      await reloadSources();
+      setPlaybackUrls((current) => ({...current, [record.id]: url}));
+      setNotice({type: 'success', message: 'Đã kiểm tra và lưu URL phát VOD thật cho ' + record.title + '.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không lưu được URL phát VOD.'});
+    } finally {
+      setRecordActionBusy((current) => ({...current, [record.id]: false}));
+    }
+  };
+
+  const handleVerifyRights = async (record: AdminSourceRecord) => {
+    const evidence = rightsEvidence[record.id] || {distribution: '', age: '', consent: ''};
+    if (![evidence.distribution, evidence.age, evidence.consent].every((value) => /^https:\/\//i.test(value.trim()))) {
+      setNotice({type: 'error', message: 'Cần nhập đủ 3 URL HTTPS dẫn tới hồ sơ quyền phân phối, xác minh độ tuổi và sự đồng ý.'});
+      return;
+    }
+    setRecordActionBusy((current) => ({...current, [record.id]: true}));
+    try {
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          distribution_evidence_ref: evidence.distribution.trim(),
+          age_evidence_ref: evidence.age.trim(),
+          consent_evidence_ref: evidence.consent.trim(),
+          reason: 'Admin submitted three evidence references for server-side verification.',
+        }),
+      });
+      await reloadSources();
+      setNotice({type: 'success', message: 'Dịch vụ máy chủ đã xác minh bộ hồ sơ. Tải lại hàng chờ để xem trạng thái mới.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Bằng chứng chưa được xác minh.'});
+    } finally {
+      setRecordActionBusy((current) => ({...current, [record.id]: false}));
+    }
+  };
+
+  const handleConfirmSafety = async (record: AdminSourceRecord) => {
+    const reason = (safetyNotes[record.id] || '').trim();
+    if (reason.length < 12) {
+      setNotice({type: 'error', message: 'Ghi ít nhất 12 ký tự về kết quả xem xét an toàn sau khi phát thử video.'});
+      return;
+    }
+    setRecordActionBusy((current) => ({...current, [record.id]: true}));
+    try {
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+        method: 'PATCH',
+        body: JSON.stringify({safety_status: 'SAFE', safety_review_notes: reason, reason: 'Admin completed manual safety review: ' + reason}),
+      });
+      await reloadSources();
+      setNotice({type: 'success', message: 'Đã lưu kết quả kiểm duyệt an toàn thủ công. Hệ thống sẽ kiểm tra lại điều kiện còn thiếu.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không lưu được kết quả kiểm duyệt an toàn.'});
+    } finally {
+      setRecordActionBusy((current) => ({...current, [record.id]: false}));
     }
   };
 
@@ -1329,9 +1405,65 @@ export default function AdminApp() {
                           </div>
                         )}
 
-                        <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
-                          {src.streamUrl || 'Metadata đã nhập · chưa có URL phát'}
-                        </div>
+                        <div className="space-y-2 border border-white/[0.12] p-2.5">
+                        <label className="block text-[11px] text-zinc-300" htmlFor={'playback-url-' + src.id}>URL phát VOD trực tiếp (HTTPS · MP4/HLS/WebM)</label>
+                        <input
+                          id={'playback-url-' + src.id}
+                          type="url"
+                          value={playbackUrls[src.id] ?? src.streamUrl ?? ''}
+                          onChange={(event) => setPlaybackUrls((current) => ({...current, [src.id]: event.target.value}))}
+                          placeholder="https://cdn.example.com/video/master.m3u8"
+                          className="min-h-[40px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[11px] text-white"
+                        />
+                        <button type="button" disabled={recordActionBusy[src.id] || !/^https:\/\//i.test((playbackUrls[src.id] ?? src.streamUrl ?? '').trim())}
+                          onClick={() => void handleSavePlayback(src)}
+                          className="min-h-[38px] w-full border border-white/[0.2] px-3 text-[11px] text-white disabled:opacity-40">
+                          {recordActionBusy[src.id] ? 'Đang kiểm tra…' : 'Kiểm tra và lưu URL phát VOD'}
+                        </button>
+                        <p className="break-all font-mono text-[10px] text-zinc-500">Trang nguồn: {src.sourcePageUrl || 'Chưa có URL nguồn riêng'}</p>
+                      </div>
+
+                      <div className="space-y-2 border border-white/[0.12] p-2.5">
+                        <p className="text-[11px] font-semibold text-white">Hồ sơ 3 xác nhận bắt buộc</p>
+                        {([
+                          ['distribution', 'Hồ sơ quyền phân phối / giấy phép'],
+                          ['age', 'Hồ sơ xác minh người trưởng thành'],
+                          ['consent', 'Hồ sơ đồng ý sử dụng / phát hành'],
+                        ] as const).map(([key, label]) => (
+                          <label key={key} className="block space-y-1 text-[10px] text-zinc-400">
+                            {label}
+                            <input type="url" value={rightsEvidence[src.id]?.[key] || ''}
+                              onChange={(event) => setRightsEvidence((current) => ({
+                                ...current, [src.id]: {...(current[src.id] || {distribution: '', age: '', consent: ''}), [key]: event.target.value},
+                              }))}
+                              placeholder="https://evidence.example.com/document.pdf"
+                              className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[10px] text-white" />
+                          </label>
+                        ))}
+                        <button type="button" disabled={recordActionBusy[src.id]}
+                          onClick={() => void handleVerifyRights(src)}
+                          className="min-h-[40px] w-full border border-white/[0.2] px-3 text-[11px] text-white disabled:opacity-40">
+                          Gửi hồ sơ để máy chủ xác minh
+                        </button>
+                        <p className="text-[10px] leading-4 text-zinc-500">Không tự tích xác nhận. Máy chủ phải xác thực cả 3 hồ sơ và trả biên bản còn hiệu lực.</p>
+                      </div>
+
+                      <div className="space-y-2 border border-white/[0.12] p-2.5">
+                        <p className="text-[11px] font-semibold text-white">Xác nhận an toàn nội dung</p>
+                        <textarea value={safetyNotes[src.id] || ''} onChange={(event) => setSafetyNotes((current) => ({...current, [src.id]: event.target.value}))}
+                          placeholder="Ghi kết quả sau khi phát thử và rà soát toàn bộ video…"
+                          rows={3} className="w-full border border-white/[0.16] bg-black p-2.5 text-[11px] text-white" />
+                        <button type="button" disabled={recordActionBusy[src.id] || (safetyNotes[src.id] || '').trim().length < 12}
+                          onClick={() => void handleConfirmSafety(src)}
+                          className="min-h-[40px] w-full border border-white/[0.2] px-3 text-[11px] text-white disabled:opacity-40">
+                          Xác nhận đã rà soát an toàn
+                        </button>
+                        <p className="text-[10px] leading-4 text-zinc-500">Chỉ xác nhận sau khi đã phát thử và rà soát. Nếu phát hiện nội dung bất hợp pháp hoặc người chưa đủ tuổi, không xác nhận và từ chối nguồn.</p>
+                      </div>
+
+                      <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
+                        {src.streamUrl || 'Metadata đã nhập · chưa có URL phát'}
+                      </div>
                       </div>
                       {approvalFeedback[src.id] && (
                         <p role="status" aria-live="polite" className="border border-amber-400/40 bg-amber-400/[0.06] px-3 py-2 text-xs leading-5 text-amber-100">{approvalFeedback[src.id]}</p>
