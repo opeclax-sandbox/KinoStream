@@ -140,7 +140,7 @@ export default function AdminApp() {
     // Automatically create one idempotent remediation request for every pending
     // source with blockers. The backend deduplicates identical blocker sets.
     void Promise.all(mappedSources
-      .filter((record) => record.status === 'pending' && (record.publicationBlockers?.length ?? 0) > 0)
+      .filter((record) => (record.status === 'pending' || record.status === 'approved') && (record.publicationBlockers?.length ?? 0) > 0)
       .map(async (record) => {
         const blockers = [...(record.publicationBlockers || [])].sort();
         const reason = 'Yêu cầu bổ sung tự động cho video "' + record.title +
