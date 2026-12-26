@@ -616,7 +616,7 @@ export function parseAdminCandidateImport(
   invalidCount: number;
 } {
   const lowerName = fileName.toLowerCase();
-  if (/\\.(xlsx?|xlsm)$/i.test(lowerName)) {
+  if (/\.(xlsx?|xlsm)$/i.test(lowerName)) {
     throw new Error('Tệp Excel cần được xuất thành CSV UTF-8 trước khi nhập. Chỉ cột Link phát trực tiếp có URL media thật mới được đưa vào hàng chờ.');
   }
   if (lowerName.endsWith('.csv')) return parseCsnCsvCandidates(rawText, fileName);
