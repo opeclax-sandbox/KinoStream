@@ -14,6 +14,8 @@ import {resolveAppUrl} from './utils/assetUrl';
 type FilterTab = 'all' | AdminSourceStatus;
 type AdminPage = 'overview' | 'review' | 'posters';
 type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean};
+type TelegramQueueRecord = {id:string;title:string;description?:string;thumbnail_url?:string|null;playback_url?:string|null;playback_type?:string|null;moderation_status:string;rights_status:string;ingest_status:string;telegram_post_url?:string|null;caption_text?:string;message_date?:string|null;source_label?:string;release_year?:number|null};
+type TelegramPhotoCandidate = {id:string;telegram_post_url:string;caption_text?:string;message_date?:string|null;thumbnail_url?:string|null;source_label?:string};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const LEGACY_API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
@@ -35,6 +37,9 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
+  const [telegramMedia, setTelegramMedia] = useState<TelegramQueueRecord[]>([]);
+  const [telegramAssets, setTelegramAssets] = useState<TelegramPhotoCandidate[]>([]);
+  const [telegramPage, setTelegramPage] = useState(0);
   const autoUrlSyncRef = useRef(new Set<string>());
   const [auditEntries, setAuditEntries] = useState<Array<Record<string, any>>>([]);
   const [password, setPassword] = useState('');
@@ -127,6 +132,12 @@ export default function AdminApp() {
       };
     });
     setSources(mappedSources);
+    const [telegramPayload, photoPayload] = await Promise.all([
+      apiRequest('/api/telegram/media').catch(() => ({items: []})),
+      apiRequest('/api/telegram/history/assets').catch(() => ({items: []})),
+    ]);
+    setTelegramMedia(Array.isArray(telegramPayload.items) ? telegramPayload.items as TelegramQueueRecord[] : []);
+    setTelegramAssets(Array.isArray(photoPayload.items) ? photoPayload.items as TelegramPhotoCandidate[] : []);
     const autoCandidates = mappedSources.filter((record) =>
       record.status === 'pending' && !record.isLive &&
       !/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
@@ -1467,6 +1478,70 @@ export default function AdminApp() {
               </div>
             )}
           </section>
+            <section aria-label="Lịch sử video Telegram đang chờ" className="mt-5 space-y-3 border border-white/[0.14] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-white">Lịch sử video Telegram · @hcclip</h2>
+                  <p className="mt-1 text-[11px] text-zinc-400">Nguồn lịch sử riêng, không trộn trạng thái với danh mục HGXXX.</p>
+                </div>
+                <span className="font-mono text-xs text-amber-300">{telegramMedia.length.toLocaleString('vi-VN')} video</span>
+              </div>
+              {telegramMedia.length === 0 ? (
+                <p className="border border-white/10 p-3 text-xs text-zinc-500">Chưa tải được dữ liệu Telegram. Mở mục Telegram Video Source để chạy nhập lịch sử nếu cần.</p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-3">
+                    {telegramMedia.slice(telegramPage * 40, telegramPage * 40 + 40).map((item) => (
+                      <article key={item.id} className="grid grid-cols-[112px_minmax(0,1fr)] gap-3 border border-white/[0.12] p-2.5">
+                        <button type="button" disabled={!item.playback_url} onClick={() => {
+                          if (!item.playback_url) return;
+                          const candidate = {
+                            id: item.id, title: item.title, description: item.description || '',
+                            category: 'cinema' as const, thumbnail: item.thumbnail_url || null,
+                            streamUrl: item.playback_url, resolution: '1080p' as const, durationSec: 0,
+                            origin: 'Telegram @hcclip',
+                          } as MediaItem;
+                          setActiveVideo(candidate);
+                        }} className="relative flex aspect-[3/4] items-center justify-center border border-white/15 bg-[#080808] disabled:cursor-not-allowed">
+                          {item.thumbnail_url ? <img src={item.thumbnail_url} alt={'Ảnh bài Telegram ' + item.title} className="absolute inset-0 h-full w-full object-cover" loading="lazy" /> : <span className="px-2 text-center text-[10px] text-zinc-500">Chưa có ảnh gốc</span>}
+                          <span className="relative flex h-9 w-9 items-center justify-center border border-white/70 bg-black/80"><Play className="h-4 w-4 fill-current" /></span>
+                        </button>
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="border border-amber-500/30 px-1.5 py-0.5 text-[10px] text-amber-300">{item.moderation_status || 'pending'}</span>
+                            <span className="text-[10px] text-zinc-500">Quyền: {item.rights_status || 'pending'}</span>
+                          </div>
+                          <h3 className="line-clamp-3 text-xs font-semibold text-white">{item.title}</h3>
+                          <p className="text-[10px] text-zinc-500">{item.source_label || '@hcclip'} · {item.message_date || 'Chưa rõ ngày'}{item.release_year ? ' · ' + item.release_year : ''}</p>
+                          <p className="text-[10px] leading-4 text-zinc-400">Tiếp nhận: {item.ingest_status}. {item.playback_url ? 'Có URL phát, cần kiểm tra.' : 'Chưa có file/URL phát; không thể phát thử hoặc công khai.'}</p>
+                          {item.telegram_post_url && <a href={item.telegram_post_url} target="_blank" rel="noreferrer" className="inline-flex min-h-[32px] items-center gap-1 border border-white/20 px-2 text-[10px] text-zinc-200 underline">Mở bài gốc <Link2 className="h-3 w-3" /></a>}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between border-t border-white/10 pt-2">
+                    <button type="button" disabled={telegramPage === 0} onClick={() => setTelegramPage((page) => Math.max(0, page - 1))} className="min-h-[36px] border border-white/20 px-3 text-xs disabled:opacity-40">Trang trước</button>
+                    <span className="text-[10px] text-zinc-500">{telegramPage + 1}/{Math.max(1, Math.ceil(telegramMedia.length / 40))} · 40 mục/trang</span>
+                    <button type="button" disabled={(telegramPage + 1) * 40 >= telegramMedia.length} onClick={() => setTelegramPage((page) => page + 1)} className="min-h-[36px] border border-white/20 px-3 text-xs disabled:opacity-40">Trang sau</button>
+                  </div>
+                </>
+              )}
+            </section>
+            <section aria-label="Ứng viên ảnh Telegram" className="mt-3 space-y-2 border border-white/[0.14] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-white">Bài ảnh Telegram chưa ghép</h2>
+                <span className="font-mono text-xs text-zinc-400">{telegramAssets.length.toLocaleString('vi-VN')} ảnh tham chiếu</span>
+              </div>
+              <p className="text-[11px] leading-5 text-zinc-400">Đây là liên kết bài ảnh, không phải file ảnh đã tải. Chưa tự ghép làm poster khi chưa xác định đúng video.</p>
+              <div className="grid grid-cols-2 gap-2">
+                {telegramAssets.slice(0, 24).map((asset) => (
+                  <a key={asset.id} href={asset.telegram_post_url} target="_blank" rel="noreferrer" className="min-w-0 border border-white/10 p-2">
+                    {asset.thumbnail_url ? <img src={asset.thumbnail_url} alt="" loading="lazy" className="mb-2 aspect-video w-full object-cover" /> : <div className="mb-2 flex aspect-video items-center justify-center border border-white/10 text-[10px] text-zinc-500">Chưa có ảnh tải về</div>}
+                    <span className="block line-clamp-2 text-[10px] text-zinc-300">{asset.caption_text || 'Bài ảnh Telegram #' + asset.telegram_post_url.split('/').pop()}</span>
+                  </a>
+                ))}
+              </div>
+            </section>
           </>}
 
           {adminPage === 'posters' && (
