@@ -107,22 +107,15 @@ export default function AdminApp() {
       }
       const method = value('verification_method');
       const attestationId = value('verification_attestation_id');
-      const rawManual = value('manual_attestation');
-      const manual = rawManual && typeof rawManual === 'object' ? rawManual as Record<string, unknown> : {};
-      const manualAttested = method === 'manual_admin_attestation' &&
-        manual.distribution_rights === true && manual.adult_age === true && manual.informed_consent === true && manual.content_safety === true &&
-        typeof manual.reviewer_id === 'string' && Boolean(manual.reviewer_id.trim()) &&
-        typeof manual.reviewed_at === 'string' && Number.isFinite(Date.parse(manual.reviewed_at)) &&
-        typeof manual.audit_id === 'string' && manual.audit_id === attestationId;
       const evidenceRefs = ['distribution_evidence_ref', 'age_evidence_ref', 'consent_evidence_ref'].map(value);
       const validUntil = Date.parse(String(value('valid_until') || ''));
       const serverAttested = method === 'server_evidence_verifier' &&
         evidenceRefs.every((ref) => typeof ref === 'string' && Boolean(ref.trim())) &&
         typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
         Number.isFinite(validUntil) && validUntil > Date.now();
-      if (!manualAttested && !serverAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
+      if (!serverAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
       const safety = String(value('safety_status') || value('safety_classification') || '').toUpperCase();
-      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety) && !(manualAttested && safety === 'ADMIN_REVIEWED_SAFE')) blockers.push('Chưa xác nhận an toàn nội dung');
+      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety)) blockers.push('Chưa xác nhận an toàn nội dung');
       if (!streamUrl || !/^https:\/\//i.test(streamUrl)) blockers.push('Thiếu nguồn phát VOD HTTPS hợp lệ');
       if (!thumbnailUrl || !/^https:\/\//i.test(thumbnailUrl)) blockers.push('Thiếu ảnh bìa HTTPS hợp lệ');
       return {
