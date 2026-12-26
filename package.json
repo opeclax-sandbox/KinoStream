@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:admin-sources": "tsx --test src/utils/adminSources.test.ts"
+    "test:admin-sources": "tsx --test src/utils/adminSources.test.ts",
+    "test:ui": "playwright test tests/e2e/admin-approval.spec.ts tests/e2e/vod-approval.spec.ts",
+    "test:mobile-ui": "playwright test tests/e2e/mobile-feed.spec.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

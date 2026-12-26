@@ -15,6 +15,9 @@ export interface Env {
   KINOSTREAM_SESSION_SECRET: string;
   AI_BOT_API_BASE: string;
   ADMIN_TOKEN: string;
+  ADMIN_ALLOWED_ORIGINS?: string;
+  EVIDENCE_VERIFIER_URL?: string;
+  EVIDENCE_VERIFIER_TOKEN?: string;
 }
 
 export interface PagesContext {
@@ -58,9 +61,12 @@ export function json(data: unknown, status = 200): Response {
   });
 }
 
-export function sameOrigin(request: Request): boolean {
+export function sameOrigin(request: Request, allowedOrigins = ""): boolean {
   const origin = request.headers.get("origin");
-  return Boolean(origin && origin === new URL(request.url).origin);
+  if (!origin) return false;
+  if (origin === new URL(request.url).origin) return true;
+  const allowlist = new Set(allowedOrigins.split(",").map((value) => value.trim()).filter(Boolean));
+  return allowlist.has(origin);
 }
 
 export async function issueSession(env: Env): Promise<string> {

@@ -46,20 +46,7 @@ function preview(t: TestContext, options: {migrate?: boolean; stream?: boolean} 
     });
   }
 
-  function seedCreator() {
-    db.exec(`
-      INSERT INTO app_users(id, role) VALUES('host-user', 'creator');
-      INSERT INTO creator_profiles(id, user_id, handle, display_name, verification_status)
-        VALUES('host', 'host-user', 'on-air', 'Test Creator', 'verified');
-      INSERT INTO age_verifications(id, user_id, provider, status)
-        VALUES('age', 'host-user', 'fixture-provider', 'verified');
-    `);
-    db.prepare("INSERT INTO user_sessions(token_hash, user_id, expires_at) VALUES(?, 'host-user', datetime('now','+1 day'))")
-      .run(hash('creator-session'));
-    return sessionCookie + '=creator-session';
-  }
-
-  return {db, request, mutate, seedCreator};
+  return {db, request, mutate, env};
 }
 
 async function expectError(response: Response, status: number, error: string) {
@@ -76,14 +63,12 @@ test('Preview health is ready without Stream credentials or provider calls', asy
   const data = await status.json();
   assert.equal(data.database, 'ready');
   assert.equal(data.tablesReady, data.tablesExpected);
-  assert.equal('liveStreaming' in data.capabilities, false);
   assert.equal(data.capabilities.payments, 'disabled');
 
   const adminSession = await request('/api/session');
   assert.equal(adminSession.status, 200);
   assert.deepEqual(await adminSession.json(), {authenticated: false, configured: true});
 
-  await expectError(await request('/api/public/live-rooms'), 404, 'not_found');
   assert.equal(provider.mock.callCount(), 0);
 });
 
@@ -92,15 +77,41 @@ test('Preview distinguishes an incomplete schema from healthy routes and static 
   const status = await request('/api/platform/status');
   assert.equal(status.status, 503);
   assert.equal((await status.json()).database, 'schema_incomplete');
-  await expectError(await request('/api/public/live-rooms'), 404, 'not_found');
   await expectError(await request('/api/platform/status', {method: 'POST'}), 405, 'method_not_allowed');
   await expectError(await request('/api/unknown'), 404, 'not_found');
   assert.equal(await (await request('/')).text(), 'static asset');
 });
 
-test('admin routes reject a creator app session and malformed source IDs', async (t) => {
-  const {request, mutate, seedCreator} = preview(t);
-  const cookie = seedCreator();
+// Vercel preserves the browser origin while proxying /api to the Worker.
+test('admin login accepts the configured Vercel Preview origin through the Worker rewrite', async (t) => {
+  const {env} = preview(t);
+  const vercelOrigin = 'https://kino-stream-git-preview-kinostream-telegram-0e4787-adminthuong.vercel.app';
+  env.ADMIN_ALLOWED_ORIGINS = vercelOrigin;
+  const response = await worker.fetch(new Request('https://kinostream-preview.example.workers.dev/api/session/login', {
+    method: 'POST',
+    headers: {origin: vercelOrigin, 'content-type': 'application/json'},
+    body: JSON.stringify({password: 'fixture-admin-password'}),
+  }), env);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('set-cookie') ?? '', /^__Host-kinostream_admin=/);
+});
+
+test('admin login still rejects an untrusted forwarded origin', async (t) => {
+  const {env} = preview(t);
+  env.ADMIN_ALLOWED_ORIGINS = 'https://kino-stream-git-preview-kinostream-telegram-0e4787-adminthuong.vercel.app';
+  const response = await worker.fetch(new Request('https://kinostream-preview.example.workers.dev/api/session/login', {
+    method: 'POST',
+    headers: {origin: 'https://attacker.example.test', 'content-type': 'application/json'},
+    body: JSON.stringify({password: 'fixture-admin-password'}),
+  }), env);
+  await expectError(response, 403, 'forbidden_origin');
+});
+
+test('admin routes reject a member app session and malformed source IDs', async (t) => {
+  const {db, request, mutate} = preview(t);
+  db.prepare("INSERT INTO app_users(id,email_normalized,role) VALUES('member-user','member@example.test','member')").run();
+  db.prepare("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES(?, 'member-user', datetime('now','+1 day'))").run(hash('member-session'));
+  const cookie = sessionCookie + '=member-session';
   const provider = t.mock.method(globalThis, 'fetch', async () => assert.fail('unexpected admin upstream call'));
   const admin = await request('/api/admin/videos', {headers: {cookie}});
   assert.equal(admin.status, 401);
@@ -191,21 +202,6 @@ test('OTP requests respect the per-address cooldown without sending mail', async
   seedChallenge(db, 'recent', '012345');
   await expectError(await mutate('/api/auth/email/start', {email}), 429, 'please_wait_before_retry');
   assert.equal(delivery.mock.callCount(), 0);
-});
-
-test('Creator and Live endpoints stay disabled while existing D1 records are retained', async (t) => {
-  const {db, request, seedCreator} = preview(t, {stream: true});
-  seedCreator();
-  db.exec(`
-    INSERT INTO live_rooms(id, creator_id, title, status)
-      VALUES ('retained-room', 'host', 'Existing room', 'ended');
-  `);
-  for (const path of ['/api/creator/me', '/api/creator/live/start', '/api/creator/live/end', '/api/public/creators', '/api/public/live-rooms', '/api/public/telegram/live']) {
-    const response = await request(path, {method: path.endsWith('/start') || path.endsWith('/end') ? 'POST' : 'GET'});
-    assert.equal(response.status, 404, path);
-  }
-  assert.equal(db.prepare('SELECT count(*) AS count FROM live_rooms').get()?.count, 1);
-  assert.equal(db.prepare('SELECT title FROM live_rooms WHERE id=?').get('retained-room')?.title, 'Existing room');
 });
 
 test('Telegram history import is idempotent and keeps all records private and pending', async (t) => {

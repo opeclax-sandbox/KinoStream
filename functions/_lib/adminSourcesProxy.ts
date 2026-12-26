@@ -372,12 +372,8 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       const action = item.action === 'approve' || item.action === 'reject' ? item.action : '';
       const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
       const ids = Array.isArray(item.source_ids) ? [...new Set(item.source_ids.filter((value): value is string => typeof value === 'string' && value.length > 0))] : [];
-      const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
-        ? item.manual_attestation as Record<string, unknown> : {};
-      const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
-      if (!action || !reason || reason.length > 2000 || !ids.length || ids.length > 50 ||
-          (action === 'approve' && requiredChecks.some((key) => supplied[key] !== true))) {
-        return json({error: 'bulk_review_requires_action_reason_ids_and_complete_attestation'}, 400);
+      if (!action || !reason || reason.length > 2000 || !ids.length || ids.length > 50) {
+        return json({error: 'bulk_review_requires_action_reason_and_1_to_50_source_ids'}, 400);
       }
       if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
       const auditDb = env.DB;
@@ -387,7 +383,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           auditIds.push(id);
           const inserted = await auditDb.prepare(
             'INSERT INTO admin_review_audit (id, source_id, action, reviewer_id, reason, attestation_json, outcome) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          ).bind(id, sourceId, action, 'kinostream-admin', reason, JSON.stringify(action === 'approve' ? supplied : {}), 'pending').run();
+          ).bind(id, sourceId, action, 'kinostream-admin', reason, JSON.stringify({review_mode: 'bulk', source_count: ids.length}), 'pending').run();
           if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);
         }
       } catch {
@@ -399,76 +395,122 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       try { payload = JSON.parse(bodyText); } catch { return json({error: 'invalid_json'}, 400); }
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
       const item = payload as Record<string, unknown>;
-      const action = sourceUpdate ? 'poster_update' : recordAction![2] === 'rights' ? 'rights' : String(item.action || 'review');
+      const action = sourceUpdate
+        ? (item.safety_status !== undefined ? 'safety_review' : item.thumbnail_url !== undefined ? 'poster_update' : 'media_update')
+        : recordAction![2] === 'rights' ? 'rights' : String(item.action || 'review');
       const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
       if (!reason || reason.length > 2000) return json({error: 'invalid_review_reason'}, 400);
 
       if (sourceUpdate) {
         const hasPoster = item.thumbnail_url !== undefined;
-        const hasPlayback = item.stream_url !== undefined;
-        if (!hasPoster && !hasPlayback) return json({error: 'media_url_required'}, 400);
+        const hasPlayback = item.stream_url !== undefined || item.playback_url !== undefined;
+        const hasSafety = item.safety_status !== undefined;
+        if (!hasPoster && !hasPlayback && !hasSafety) return json({error: 'media_or_safety_update_required'}, 400);
         if (hasPoster && !isSafeHttps(item.thumbnail_url)) return json({error: 'valid_https_thumbnail_required'}, 400);
-        if (hasPlayback && !isSafeHttps(item.stream_url)) {
+        const playbackValue = item.playback_url !== undefined ? item.playback_url : item.stream_url;
+        if (hasPlayback && !isSafeHttps(playbackValue)) {
           return json({error: 'valid_https_stream_url_required'}, 400);
         }
-        if (typeof item.stream_url === 'string' && /\/live-bvc\/|\/live\//i.test(item.stream_url)) {
+        if (typeof playbackValue === 'string' && /\/live-bvc\/|\/live\//i.test(playbackValue)) {
           return json({error: 'vod_stream_url_required'}, 400);
         }
-      } else if ((recordAction![2] === 'review' && item.action === 'approve') || recordAction![2] === 'rights') {
-        const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
-          ? item.manual_attestation as Record<string, unknown> : {};
-        const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
-        if (requiredChecks.some((key) => supplied[key] !== true)) {
-          return json({
-            error: 'manual_attestation_required',
-            message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.',
-            message: 'Cần xác nhận đã kiểm tra quyền phân phối, độ tuổi người trưởng thành, sự đồng ý và an toàn nội dung cho chính video này.',
-          }, 400);
+        if (hasPlayback) {
+          item.playback_url = playbackValue;
+          item.stream_url = playbackValue;
         }
-        const reviewerId = 'kinostream-admin';
-        const reviewedAt = new Date().toISOString();
-        auditId = crypto.randomUUID();
-        const attestation = {
-          distribution_rights: true,
-          adult_age: true,
-          informed_consent: true,
-          content_safety: true,
-          method: 'manual_admin_attestation',
-          reviewer_id: reviewerId,
-          reviewed_at: reviewedAt,
-          audit_id: auditId,
+        if (hasSafety) {
+          const safetyStatus = String(item.safety_status || '').toUpperCase();
+          const safetyNotes = typeof item.safety_review_notes === 'string' ? item.safety_review_notes.trim() : '';
+          if (!['SAFE', 'REVIEW_REQUIRED', 'BLOCKED'].includes(safetyStatus)) {
+            return json({error: 'invalid_safety_status'}, 400);
+          }
+          if (safetyStatus === 'SAFE' && safetyNotes.length < 12) {
+            return json({error: 'safety_review_notes_required'}, 400);
+          }
+          item.safety_status = safetyStatus;
+          item.safety_review_notes = safetyNotes;
+        }
+        bodyText = JSON.stringify(item);
+      } else if (recordAction && recordAction[2] === 'review' && item.action === 'approve') {
+        return json({
+          error: 'bulk_approval_required',
+          message: 'Duyệt video chỉ thực hiện qua nút duyệt cả lô. Backend sẽ tự kiểm tra bằng chứng và điều kiện xuất bản.',
+        }, 400);
+      } else if (recordAction && recordAction[2] === 'rights') {
+        const references: EvidenceReferences = {
+          distribution_evidence_ref: typeof item.distribution_evidence_ref === 'string' ? item.distribution_evidence_ref.trim() : '',
+          age_evidence_ref: typeof item.age_evidence_ref === 'string' ? item.age_evidence_ref.trim() : '',
+          consent_evidence_ref: typeof item.consent_evidence_ref === 'string' ? item.consent_evidence_ref.trim() : '',
         };
-        const metadata = item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
-          ? item.metadata as Record<string, unknown> : {};
-        Object.assign(item, {
-          manual_attestation: attestation,
-          distribution_rights_verified: true,
-          age_verified: true,
-          consent_verified: true,
-          safety_status: 'ADMIN_REVIEWED_SAFE',
-          safety_classification: 'ADMIN_REVIEWED_SAFE',
-          rights_status: 'verified',
-          publication_status: 'published',
-          verification_method: 'manual_admin_attestation',
-          verification_attestation_id: auditId,
-          attested_by: reviewerId,
-          attested_at: reviewedAt,
-          metadata: {
-            ...metadata,
-            manual_attestation: attestation,
+        if (!references.distribution_evidence_ref || !references.age_evidence_ref || !references.consent_evidence_ref) {
+          return json({error: 'complete_rights_evidence_required'}, 400);
+        }
+        if (![references.distribution_evidence_ref, references.age_evidence_ref, references.consent_evidence_ref].every(isSafeHttps)) {
+          return json({error: 'complete_https_rights_evidence_required'}, 400);
+        }
+        const rightsHolder = typeof item.rights_holder === 'string' ? item.rights_holder.trim() : '';
+        const licenseReference = typeof item.license_reference === 'string' ? item.license_reference.trim() : '';
+        if (!rightsHolder || rightsHolder.length > 300 || !licenseReference || licenseReference.length > 300) {
+          return json({error: 'rights_holder_and_license_reference_required', message: 'Cần ghi rõ chủ thể nắm giữ quyền và mã/số giấy phép hoặc hợp đồng.'}, 400);
+        }
+        let sourceId: string;
+        try { sourceId = decodeURIComponent(recordAction[1]); }
+        catch { return json({error: 'invalid_id'}, 400); }
+        if (item.verification_mode === 'manual_admin_attestation') {
+          const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
+            ? item.manual_attestation as Record<string, unknown> : {};
+          const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
+          const safetyNotes = typeof item.safety_review_notes === 'string' ? item.safety_review_notes.trim() : '';
+          if (requiredChecks.some((key) => supplied[key] !== true) || safetyNotes.length < 12) {
+            return json({
+              error: 'complete_manual_attestation_required',
+              message: 'Cần xác nhận đủ quyền phân phối, người trưởng thành, sự đồng ý, an toàn nội dung và ghi chú kiểm duyệt trước khi lập biên bản.',
+            }, 400);
+          }
+          auditId = crypto.randomUUID();
+          const reviewedAt = new Date().toISOString();
+          const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
+          const attestation = {
+            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+            method: 'manual_admin_attestation', reviewer_id: 'kinostream-admin',
+            reviewed_at: reviewedAt, audit_id: auditId,
+          };
+          Object.assign(item, {
+            ...references,
+            rights_evidence_url: references.distribution_evidence_ref,
+            rights_holder: rightsHolder,
+            license_reference: licenseReference,
+            rights_status: 'verified',
             distribution_rights_verified: true,
             age_verified: true,
             consent_verified: true,
+            safety_status: 'ADMIN_REVIEWED_SAFE',
+            safety_review_notes: safetyNotes,
             verification_method: 'manual_admin_attestation',
             verification_attestation_id: auditId,
-            safety_status: 'ADMIN_REVIEWED_SAFE',
-            safety_classification: 'ADMIN_REVIEWED_SAFE',
-            rights_status: 'verified',
-            publication_status: 'published',
-          },
-        });
-        if (recordAction && recordAction[2] === 'review') item.action = 'approve';
-        bodyText = JSON.stringify(item);
+            valid_until: expiresAt,
+            manual_attestation: attestation,
+            evidence_notes: 'Manual admin attestation recorded in audit ' + auditId,
+          });
+          bodyText = JSON.stringify(item);
+        } else {
+          const verification = await verifyEvidence(env, sourceId, references);
+          if (!verification.attestation) {
+            return verification.response || json({error: 'evidence_verification_failed'}, 422);
+          }
+          Object.assign(item, {
+            ...references,
+            rights_evidence_url: references.distribution_evidence_ref,
+            rights_holder: rightsHolder,
+            license_reference: licenseReference,
+            distribution_rights_verified: true,
+            age_verified: true,
+            consent_verified: true,
+            valid_until: verification.attestation.expires_at,
+            evidence_notes: 'Server evidence verifier attestation: ' + verification.attestation.attestation_id,
+          });
+          bodyText = JSON.stringify(item);
+        }
       }
 
       if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
@@ -482,7 +524,19 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           action,
           'kinostream-admin',
           reason,
-          JSON.stringify(sourceUpdate ? {changed_fields: [...(typeof item.thumbnail_url === 'string' ? ['thumbnail_url'] : []), ...(typeof item.stream_url === 'string' ? ['stream_url'] : [])], ...(typeof item.thumbnail_url === 'string' ? {thumbnail_url: item.thumbnail_url} : {}), ...(typeof item.stream_url === 'string' ? {stream_url: item.stream_url} : {})} : item.manual_attestation && typeof item.manual_attestation === 'object' ? item.manual_attestation : {}),
+          JSON.stringify(sourceUpdate
+            ? {changed_fields: [
+                ...(typeof item.thumbnail_url === 'string' ? ['thumbnail_url'] : []),
+                ...(typeof item.playback_url === 'string' ? ['playback_url', 'stream_url'] : typeof item.stream_url === 'string' ? ['stream_url'] : []),
+                ...(typeof item.safety_status === 'string' ? ['safety_status', 'safety_review_notes'] : []),
+              ]}
+            : recordAction?.[2] === 'rights'
+              ? {
+                  verification_method: (item as Record<string, unknown>).verification_mode === 'manual_admin_attestation' ? 'manual_admin_attestation' : 'server_evidence_verifier',
+                  evidence_refs_present: true,
+                  ...(auditId ? {attestation_id: auditId, manual_checks: (item as Record<string, any>).manual_attestation} : {}),
+                }
+              : {review_action: action}),
           'pending',
         ).run();
         if (!inserted.success) return json({error: 'admin_audit_write_failed'}, 503);

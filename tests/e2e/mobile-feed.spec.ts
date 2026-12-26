@@ -12,21 +12,18 @@ const catalog = Array.from({length: 36}, (_, index) => ({
 }));
 
 async function openFeed(page: import('@playwright/test').Page, items = catalog) {
-  await page.route('**/api/video-catalog', route => route.fulfill({
+  await page.route('**/api/video-catalog**', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({items}),
   }));
-  await page.route('**/api/public/creators', route => route.fulfill({json: {items: []}}));
-  await page.route('**/api/public/live-rooms', route => route.fulfill({json: {items: []}}));
   await page.route('**/api/public/telegram/media', route => route.fulfill({json: {items: []}}));
-  await page.route('**/api/public/telegram/live', route => route.fulfill({json: {items: []}}));
   await page.goto('/');
   const ageGate = page.getByRole('dialog', {name: 'Chỉ dành cho người trưởng thành'});
   await ageGate.getByRole('checkbox').check();
   await ageGate.getByRole('button', {name: 'XÁC NHẬN VÀ TIẾP TỤC'}).click();
   await expect(ageGate).toBeHidden();
-  await expect(page.getByRole('heading', {name: 'Tuyển chọn'})).toBeVisible();
+  await expect(page.getByTestId('video-feed')).toBeVisible();
   await expect(page.getByRole('button', {name: 'Phát Video kiểm thử dọc số 01'})).toBeVisible();
 }
 

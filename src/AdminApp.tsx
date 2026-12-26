@@ -5,7 +5,6 @@ import {SpeedInsights} from '@vercel/speed-insights/react';
 import {VideoPlayerModal} from './components/VideoPlayerModal';
 import {
   AdminSourceRecord, AdminSourceStatus, DIRECT_URL_SAMPLES, adminSourceToMediaItem,
-  createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl, normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
   createDirectStreamSource, inferStreamTag, parseAdminCandidateImport, probeDirectStreamUrl,
   normalizeAdminMetadata, resolveAdminPlaybackUrl, resolveAdminPosterCandidates, resolveAdminPosterUrl,
 } from './utils/adminSources';
@@ -14,10 +13,49 @@ import {resolveAppUrl} from './utils/assetUrl';
 
 type FilterTab = 'all' | AdminSourceStatus;
 type AdminPage = 'overview' | 'review' | 'posters';
-type ManualAttestation = {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean};
+type TelegramQueueRecord = {id:string;title:string;description?:string;duration_seconds?:number|null;thumbnail_url?:string|null;playback_url?:string|null;playback_type?:string|null;moderation_status:string;rights_status:string;ingest_status:string;telegram_post_url?:string|null;caption_text?:string;message_date?:string|null;source_label?:string;release_year?:number|null};
+type TelegramPhotoCandidate = {id:string;telegram_post_url:string;caption_text?:string;message_date?:string|null;thumbnail_url?:string|null;source_label?:string};
+
+const normalizedEvidenceUrl = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value.trim());
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || !host || url.username || url.password ||
+        ['localhost', 'test', 'invalid', 'example'].includes(host) ||
+        host.endsWith('.localhost') || host.endsWith('.local') ||
+        host.endsWith('.test') || host.endsWith('.invalid') || host.endsWith('.example') ||
+        ['example.com', 'example.org', 'example.net'].some((domain) => host === domain || host.endsWith('.' + domain))) return null;
+    const pathname = url.pathname.replace(/\/+$/, '') || '/';
+    for (const key of [...url.searchParams.keys()]) if (/^utm_/i.test(key) || ['fbclid', 'gclid', 'msclkid'].includes(key.toLowerCase())) url.searchParams.delete(key);
+    url.searchParams.sort();
+    const query = url.searchParams.toString();
+    return url.origin.toLowerCase() + pathname + (query ? '?' + query : '');
+  } catch { return null; }
+};
+const meaningfulRightsValue = (value: unknown, min = 2, max = 3000): boolean => {
+  if (typeof value !== 'string') return false;
+  const clean = value.trim();
+  return clean.length >= min && clean.length <= max &&
+    !['18', 'ok', 'n/a', 'na', 'none', 'unknown', 'test', 'tbd', 'pending', 'verified', 'null', '-'].includes(clean.toLowerCase());
+};
 
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const LEGACY_API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
+
+function publicationGuidance(reason: string): string {
+  const text = reason.toLowerCase();
+  if (text.includes('quyền phân phối')) return 'Bổ sung hồ sơ quyền phân phối hoặc giấy phép sử dụng hợp lệ, rồi cập nhật trạng thái xác minh trên nguồn dữ liệu.';
+  if (text.includes('người trưởng thành')) return 'Bổ sung kết quả xác minh độ tuổi của người xuất hiện trong video từ hồ sơ hợp lệ; không tự đánh dấu khi chưa có căn cứ.';
+  if (text.includes('sự đồng ý')) return 'Bổ sung hồ sơ đồng ý sử dụng/phát hành của người liên quan và liên kết hồ sơ vào bản ghi video.';
+  if (text.includes('an toàn nội dung')) return 'Mở video để rà soát nội dung, ghi kết quả kiểm duyệt an toàn và cập nhật safety_status phù hợp.';
+  if (text.includes('biên bản xác nhận')) return 'Tạo biên bản kiểm duyệt có người duyệt, thời điểm, mã nhật ký và các mục xác nhận; kiểm tra lại bản ghi rights/review.';
+  if (text.includes('trạng thái xuất bản')) return 'Sau khi hoàn tất các điều kiện bắt buộc, cập nhật publication_status thành public/published qua API quản trị.';
+  if (text.includes('nguồn phát vod')) return 'Thêm URL phát VOD trực tiếp HTTPS (MP4/HLS), kiểm tra URL trả về media thật; không dùng trang trung gian hoặc luồng Live.';
+  if (text.includes('ảnh bìa')) return 'Nhập URL ảnh bìa HTTPS trực tiếp, mở được ảnh thật; bấm “Lưu ảnh bìa” rồi tải lại danh sách để kiểm tra.';
+  if (text.includes('live')) return 'Thay bằng nguồn VOD đã ghi hình hợp lệ. Nguồn phát trực tiếp không được đưa vào danh mục VOD.';
+  return 'Mở chi tiết nguồn, bổ sung dữ liệu còn thiếu và tải lại danh sách để hệ thống kiểm tra lại.';
+}
 
 const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}> = {
   pending: {
@@ -36,7 +74,11 @@ const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}
 
 export default function AdminApp() {
   const [sources, setSources] = useState<AdminSourceRecord[]>([]);
+  const [telegramMedia, setTelegramMedia] = useState<TelegramQueueRecord[]>([]);
+  const [telegramAssets, setTelegramAssets] = useState<TelegramPhotoCandidate[]>([]);
+  const [telegramPage, setTelegramPage] = useState(0);
   const autoUrlSyncRef = useRef(new Set<string>());
+  const csnSeedAttemptedRef = useRef(false);
   const [auditEntries, setAuditEntries] = useState<Array<Record<string, any>>>([]);
   const [password, setPassword] = useState('');
   const [isApiConnected, setIsApiConnected] = useState(false);
@@ -67,8 +109,54 @@ export default function AdminApp() {
   };
   const reloadSources = async () => {
     const pageSize = 500;
-    const firstPage = await apiRequest('/api/admin/video-sources?limit=' + pageSize + '&offset=0');
-    const sourceItems: any[] = [...(firstPage.items || [])];
+    let firstPage = await apiRequest('/api/admin/video-sources?limit=' + pageSize + '&offset=0');
+    let sourceItems: any[] = [...(firstPage.items || [])];
+    // The Csn inventory contains 107 pages but only one direct MP4 URL.
+    // Stage that single media candidate once; never import the 106 landing pages.
+    const csnPlaybackUrl = 'https://d391me9s8n5j5s.cloudfront.net/uploads/20260325/69c2bb3fc41e87.07746873-性界大战1.mp4';
+    const csnSourcePage = 'https://gaosthkky.com/game/detail/285?channel=spj1039';
+    if (!csnSeedAttemptedRef.current) {
+      csnSeedAttemptedRef.current = true;
+      const alreadyImported = sourceItems.some((item) =>
+        item.external_id === '51fuli-csn-19' ||
+        (item.title === '性界大战' && (item.playback_url === csnPlaybackUrl || item.stream_url === csnPlaybackUrl))
+      );
+      if (!alreadyImported) {
+        try {
+          await apiRequest('/api/admin/video-sources/import', {
+            method: 'POST',
+            body: JSON.stringify({
+              provider: '51福利导航 Csn',
+              records: [{
+                external_id: '51fuli-csn-19',
+                title: '性界大战',
+                description: 'Ứng viên MP4 trực tiếp duy nhất trong danh sách Csn. URL trang nguồn chỉ dùng làm nguồn gốc, không dùng để phát. Thiếu ảnh bìa HTTPS và toàn bộ bằng chứng xác minh nên giữ riêng tư, chờ bổ sung.',
+                category: 'cinema',
+                source_url: csnSourcePage,
+                playback_url: csnPlaybackUrl,
+                stream_url: csnPlaybackUrl,
+                stream_type: 'MP4',
+                metadata: {
+                  origin: '51福利导航 · Csn',
+                  imported_from: 'nguon-video-51fuli-Csn.csv',
+                  source_page_url: csnSourcePage,
+                  rights_status: 'pending_review',
+                  publication_status: 'hidden',
+                  distribution_rights_verified: false,
+                  age_verified: false,
+                  consent_verified: false,
+                  safety_status: 'PENDING_REVIEW',
+                },
+              }],
+            }),
+          });
+          firstPage = await apiRequest('/api/admin/video-sources?limit=' + pageSize + '&offset=0');
+          sourceItems = [...(firstPage.items || [])];
+        } catch (error) {
+          console.warn('Could not stage the single direct Csn VOD candidate', error);
+        }
+      }
+    }
     const totalSources = Number(firstPage.total || sourceItems.length);
     for (let offset = pageSize; offset < totalSources; offset += pageSize) {
       const page = await apiRequest('/api/admin/video-sources?limit=' + pageSize + '&offset=' + offset);
@@ -83,34 +171,49 @@ export default function AdminApp() {
       const value = (key: string) => item[key] ?? safeMetadata?.[key];
       const blockers: string[] = [];
       const rightsStatus = String(value('rights_status') || '').toLowerCase();
-      const publicationStatus = String(value('publication_status') || '').toLowerCase();
       if (!['approved', 'cleared', 'licensed', 'verified'].includes(rightsStatus)) blockers.push('Quyền phân phối chưa được xác minh');
-      if (!['published', 'public', 'active'].includes(publicationStatus)) blockers.push('Trạng thái xuất bản chưa là công khai');
+      // Publication is the result of bulk approval, not a prerequisite for entering the approval batch.
       for (const key of ['distribution_rights_verified', 'age_verified', 'consent_verified']) {
         if (value(key) !== true) blockers.push(key === 'distribution_rights_verified' ? 'Thiếu xác minh quyền phân phối' : key === 'age_verified' ? 'Thiếu xác minh người trưởng thành' : 'Thiếu xác minh sự đồng ý');
       }
       const method = value('verification_method');
       const attestationId = value('verification_attestation_id');
-      const rawManual = value('manual_attestation');
-      const manual = rawManual && typeof rawManual === 'object' ? rawManual as Record<string, unknown> : {};
-      const manualAttested = method === 'manual_admin_attestation' &&
-        manual.distribution_rights === true && manual.adult_age === true && manual.informed_consent === true && manual.content_safety === true &&
-        typeof manual.reviewer_id === 'string' && Boolean(manual.reviewer_id.trim()) &&
-        typeof manual.reviewed_at === 'string' && Number.isFinite(Date.parse(manual.reviewed_at)) &&
-        typeof manual.audit_id === 'string' && manual.audit_id === attestationId;
       const evidenceRefs = ['distribution_evidence_ref', 'age_evidence_ref', 'consent_evidence_ref'].map(value);
+      const normalizedEvidenceRefs = evidenceRefs.map(normalizedEvidenceUrl);
+      const sourceAndPosterRefs = [value('source_url') || value('source_page_url'), item.thumbnail_url || safeMetadata?.thumbnail_url].map(normalizedEvidenceUrl).filter(Boolean);
+      const independentEvidence = normalizedEvidenceRefs.every((ref): ref is string => Boolean(ref)) &&
+        new Set(normalizedEvidenceRefs).size === 3 &&
+        !normalizedEvidenceRefs.some((ref) => sourceAndPosterRefs.includes(ref));
+      const rightsHolder = value('rights_holder');
+      const licenseReference = value('license_reference');
+      const safetyReviewNote = value('safety_review_note') || value('safety_review_notes');
+      if (!meaningfulRightsValue(rightsHolder, 2, 300)) blockers.push('Thiếu chủ thể quyền hợp lệ');
+      if (!meaningfulRightsValue(licenseReference, 3, 300)) blockers.push('Thiếu mã giấy phép hợp lệ');
+      if (!meaningfulRightsValue(safetyReviewNote, 12, 3000)) blockers.push('Thiếu ghi chú kiểm duyệt an toàn');
+      if (!independentEvidence) blockers.push('Thiếu 3 liên kết HTTPS bằng chứng độc lập');
       const validUntil = Date.parse(String(value('valid_until') || ''));
+      const manual = value('manual_attestation') && typeof value('manual_attestation') === 'object'
+        ? value('manual_attestation') as Record<string, unknown> : {};
       const serverAttested = method === 'server_evidence_verifier' &&
-        evidenceRefs.every((ref) => typeof ref === 'string' && Boolean(ref.trim())) &&
+        independentEvidence &&
         typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
         Number.isFinite(validUntil) && validUntil > Date.now();
-      if (!manualAttested && !serverAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
+      const adminAttested = method === 'manual_admin_attestation' &&
+        ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'].every((key) => manual[key] === true) &&
+        typeof manual.audit_id === 'string' && Boolean(manual.audit_id.trim()) &&
+        typeof manual.reviewer_id === 'string' && Boolean(manual.reviewer_id.trim()) &&
+        typeof manual.reviewed_at === 'string' && Boolean(manual.reviewed_at.trim()) &&
+        independentEvidence &&
+        typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
+        Number.isFinite(validUntil) && validUntil > Date.now();
+      if (!serverAttested && !adminAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
       const safety = String(value('safety_status') || value('safety_classification') || '').toUpperCase();
-      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK'].includes(safety) && !(manualAttested && safety === 'ADMIN_REVIEWED_SAFE')) blockers.push('Chưa xác nhận an toàn nội dung');
+      if (!['SAFE', 'APPROVED', 'CLEARED', 'LOW_RISK', 'ADMIN_REVIEWED_SAFE'].includes(safety)) blockers.push('Chưa xác nhận an toàn nội dung');
       if (!streamUrl || !/^https:\/\//i.test(streamUrl)) blockers.push('Thiếu nguồn phát VOD HTTPS hợp lệ');
       if (!thumbnailUrl || !/^https:\/\//i.test(thumbnailUrl)) blockers.push('Thiếu ảnh bìa HTTPS hợp lệ');
       return {
         id: item.id, title: item.title, subtitle: item.stream_type || (streamUrl ? 'Nguồn ' + item.provider : 'Metadata · chưa có URL phát'),
+        sourcePageUrl: String(value('source_url') || value('source_page_url') || ''),
         description: item.description || '', category: ['cinema','documentary','music','sports','culture'].includes(item.category) ? item.category : 'cinema',
         categoryLabel: item.category || 'Chờ phân loại',
         streamUrl,
@@ -119,15 +222,57 @@ export default function AdminApp() {
         publicationBlockers: blockers,
         storedThumbnailUrl: typeof item.thumbnail_url === 'string' ? item.thumbnail_url : '',
         autoPosterNeedsSave: posterCandidates.length > 0,
-        autoPlaybackNeedsSave: !item.stream_url && Boolean(streamUrl),
+        autoPlaybackNeedsSave: (!item.playback_url || !item.stream_url) && Boolean(streamUrl),
         isLive: [safeMetadata?.is_live, safeMetadata?.isLive, safeMetadata?.live, safeMetadata?.is_live_stream, safeMetadata?.isLiveStream, safeMetadata?.live_enabled].some((value) => value === true || value === 1 || value === 'true' || value === '1'),
         resolution: safeMetadata?.resolution === '720p' || safeMetadata?.resolution === '480p' ? safeMetadata.resolution : '1080p',
         durationSec: 0, origin: item.provider,
-        status: item.status === 'approved' ? 'approved' : item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : 'pending',
+        status: item.status === 'rejected' || item.status === 'blocked' ? 'rejected' : item.status === 'approved' && blockers.length === 0 ? 'approved' : 'pending',
         createdAt: item.created_at,
       };
     });
     setSources(mappedSources);
+    // Automatically create one idempotent remediation request for every pending
+    // source with blockers. The backend deduplicates identical blocker sets.
+    void Promise.all(mappedSources
+      .filter((record) => (record.status === 'pending' || record.status === 'approved') && (record.publicationBlockers?.length ?? 0) > 0)
+      .map(async (record) => {
+        const blockers = [...(record.publicationBlockers || [])].sort();
+        const reason = 'Yêu cầu bổ sung tự động cho video "' + record.title +
+          '". Các điều kiện còn thiếu: ' + blockers.join('; ') +
+          '. Vui lòng cập nhật dữ liệu và bằng chứng hợp lệ trên nguồn quản lý; không tự xác nhận thay.';
+        try {
+          const result = await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
+            method: 'PATCH',
+            body: JSON.stringify({action: 'request_changes', reason}),
+          });
+          if (!signal.aborted) setApprovalFeedback((current) => ({
+            ...current,
+            [record.id]: result.notification_sent
+              ? 'Đã gửi yêu cầu bổ sung qua Telegram và lưu biên nhận gửi.'
+              : result.delivery_status === 'awaiting_contact'
+                ? 'Đã lập yêu cầu bổ sung, nhưng nguồn video chưa có địa chỉ Telegram của người phụ trách nên chưa thể gửi ra ngoài.'
+                : result.delivery_status === 'awaiting_bot'
+                  ? 'Đã lập yêu cầu bổ sung; Bot Telegram chưa được cấu hình để gửi thông báo.'
+                  : result.delivery_status === 'failed'
+                    ? 'Đã lưu yêu cầu bổ sung nhưng gửi Telegram thất bại: ' + (result.delivery_error || 'lỗi không xác định')
+                    : result.request_created
+                      ? 'Đã ghi yêu cầu bổ sung, nhưng backend chưa xác nhận gửi thông báo ra ngoài.'
+                      : 'Yêu cầu bổ sung đã có trước đó; hệ thống đang chờ dữ liệu cập nhật.',
+          }));
+        } catch (error) {
+          if (!signal.aborted) setApprovalFeedback((current) => ({
+            ...current,
+            [record.id]: 'Chưa tạo được yêu cầu bổ sung tự động: ' +
+              (error instanceof Error ? error.message : 'request_failed'),
+          }));
+        }
+      }));
+    const [telegramPayload, photoPayload] = await Promise.all([
+      apiRequest('/api/telegram/media').catch(() => ({items: []})),
+      apiRequest('/api/telegram/history/assets').catch(() => ({items: []})),
+    ]);
+    setTelegramMedia(Array.isArray(telegramPayload.items) ? telegramPayload.items as TelegramQueueRecord[] : []);
+    setTelegramAssets(Array.isArray(photoPayload.items) ? photoPayload.items as TelegramPhotoCandidate[] : []);
     const autoCandidates = mappedSources.filter((record) =>
       record.status === 'pending' && !record.isLive &&
       !/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
@@ -142,6 +287,7 @@ export default function AdminApp() {
           try {
             const payload: Record<string, string> = {};
             if (record.autoPlaybackNeedsSave && record.streamUrl.startsWith('https://')) {
+              payload.playback_url = record.streamUrl;
               payload.stream_url = record.streamUrl;
             }
             if (record.autoPosterNeedsSave && record.thumbnailUrl?.startsWith('https://')) {
@@ -214,6 +360,11 @@ export default function AdminApp() {
   const [directTitle, setDirectTitle] = useState('');
   const [directPosterUrl, setDirectPosterUrl] = useState('');
   const [posterUrls, setPosterUrls] = useState<Record<string, string>>({});
+  const [playbackUrls, setPlaybackUrls] = useState<Record<string, string>>({});
+  const [rightsEvidence, setRightsEvidence] = useState<Record<string, {distribution: string; age: string; consent: string; rightsHolder: string; licenseReference: string}>>({});
+  const [manualChecks, setManualChecks] = useState<Record<string, {distribution_rights: boolean; adult_age: boolean; informed_consent: boolean; content_safety: boolean}>>({});
+  const [safetyNotes, setSafetyNotes] = useState<Record<string, string>>({});
+  const [recordActionBusy, setRecordActionBusy] = useState<Record<string, boolean>>({});
   const [posterSavingId, setPosterSavingId] = useState<string | null>(null);
   const [posterImageErrors, setPosterImageErrors] = useState<Record<string, boolean>>({});
   const [directCategory, setDirectCategory] = useState<Exclude<MediaCategory, 'all'>>('cinema');
@@ -221,6 +372,14 @@ export default function AdminApp() {
   const [directChecking, setDirectChecking] = useState(false);
   const directCheckingRef = useRef(false);
   const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
+
+  useEffect(() => {
+    if (!isApiConnected) return;
+    const refreshId = window.setInterval(() => {
+      void reloadSources().catch(() => undefined);
+    }, 60_000);
+    return () => window.clearInterval(refreshId);
+  }, [isApiConnected, connection]);
 
   useEffect(() => {
     // Discard both plaintext and encrypted credentials from older releases.
@@ -287,12 +446,6 @@ export default function AdminApp() {
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState({done: 0, total: 0});
-  const [bulkAttestation, setBulkAttestation] = useState<ManualAttestation>({
-    distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false,
-  });
-  const [approvalTarget, setApprovalTarget] = useState<AdminSourceRecord | null>(null);
-  const [approvalAttestation, setApprovalAttestation] = useState<ManualAttestation>({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
-  const [approvalBusy, setApprovalBusy] = useState(false);
   const [approvalFeedback, setApprovalFeedback] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -331,14 +484,16 @@ export default function AdminApp() {
       if (!q) {
         return true;
       }
-      return `${item.title} ${item.streamUrl} ${item.origin} ${item.categoryLabel}`
+      return `${item.title} ${item.streamUrl} ${item.sourcePageUrl || ''} ${item.origin} ${item.categoryLabel}`
         .toLowerCase()
         .includes(q);
     });
   }, [sources, filterTab, searchQuery]);
 
-  const visiblePendingSources = filteredSources.filter((item) => item.status === 'pending');
-  const selectedPendingSources = sources.filter((item) => !isLiveSourceRecord(item) && item.status === 'pending' && selectedSourceIds.includes(item.id));
+  const needsPublicationReview = (item: AdminSourceRecord) =>
+    item.status === 'pending' || (item.status === 'approved' && Boolean(item.publicationBlockers?.length));
+  const visiblePendingSources = filteredSources.filter(needsPublicationReview);
+  const selectedPendingSources = sources.filter((item) => !isLiveSourceRecord(item) && needsPublicationReview(item) && selectedSourceIds.includes(item.id));
   const allVisiblePendingSelected = visiblePendingSources.length > 0 &&
     visiblePendingSources.every((item) => selectedSourceIds.includes(item.id));
 
@@ -358,25 +513,35 @@ export default function AdminApp() {
       });
       const endpoint = String(session.uploadURL || '');
       if (!/^https:\/\//i.test(endpoint)) throw new Error('Cloudflare không trả về URL tải hợp lệ.');
-      const metadata = 'name ' + btoa(unescape(encodeURIComponent(title))) + ',filetype ' + btoa(vodFile.type || 'video/mp4');
-      const created = await fetch(endpoint, {method:'POST',headers:{
-        'Tus-Resumable':'1.0.0','Upload-Length':String(vodFile.size),'Upload-Metadata':metadata,
-      }});
-      if (!created.ok) throw new Error('Không tạo được phiên TUS ('+created.status+').');
-      const location = created.headers.get('Location');
-      if (!location) throw new Error('Cloudflare không trả về địa chỉ TUS.');
-      const uploadUrl = new URL(location, endpoint).toString();
-      let offset = 0;
-      const chunkSize = 8 * 1024 * 1024;
-      while (offset < vodFile.size) {
-        const chunk = vodFile.slice(offset, Math.min(offset + chunkSize, vodFile.size));
-        const response = await fetch(uploadUrl,{method:'PATCH',headers:{
-          'Tus-Resumable':'1.0.0','Upload-Offset':String(offset),'Content-Type':'application/offset+octet-stream',
-        },body:chunk});
-        if (!response.ok) throw new Error('Tải video lỗi tại '+Math.round(offset/vodFile.size*100)+'% (HTTP '+response.status+').');
-        const next = Number(response.headers.get('Upload-Offset'));
-        if (!Number.isSafeInteger(next) || next <= offset) throw new Error('Cloudflare trả offset TUS không hợp lệ.');
-        offset = next; setVodProgress(Math.min(100,Math.round(offset/vodFile.size*100)));
+      const uploadProtocol = String(session.uploadProtocol || 'tus');
+      if (uploadProtocol === 'basic-post') {
+        if (vodFile.size > 200 * 1024 * 1024) throw new Error('Cloudflare Stream Binding chỉ hỗ trợ tải trực tiếp tối đa 200 MB.');
+        const form = new FormData();
+        form.append('file', vodFile, vodFile.name);
+        const uploaded = await fetch(endpoint, {method:'POST', body:form});
+        if (!uploaded.ok) throw new Error('Tải video lên Cloudflare Stream thất bại (HTTP '+uploaded.status+').');
+        setVodProgress(100);
+      } else {
+        const metadata = 'name ' + btoa(unescape(encodeURIComponent(title))) + ',filetype ' + btoa(vodFile.type || 'video/mp4');
+        const created = await fetch(endpoint, {method:'POST',headers:{
+          'Tus-Resumable':'1.0.0','Upload-Length':String(vodFile.size),'Upload-Metadata':metadata,
+        }});
+        if (!created.ok) throw new Error('Không tạo được phiên TUS ('+created.status+').');
+        const location = created.headers.get('Location');
+        if (!location) throw new Error('Cloudflare không trả về địa chỉ TUS.');
+        const uploadUrl = new URL(location, endpoint).toString();
+        let offset = 0;
+        const chunkSize = 8 * 1024 * 1024;
+        while (offset < vodFile.size) {
+          const chunk = vodFile.slice(offset, Math.min(offset + chunkSize, vodFile.size));
+          const response = await fetch(uploadUrl,{method:'PATCH',headers:{
+            'Tus-Resumable':'1.0.0','Upload-Offset':String(offset),'Content-Type':'application/offset+octet-stream',
+          },body:chunk});
+          if (!response.ok) throw new Error('Tải video lỗi tại '+Math.round(offset/vodFile.size*100)+'% (HTTP '+response.status+').');
+          const next = Number(response.headers.get('Upload-Offset'));
+          if (!Number.isSafeInteger(next) || next <= offset) throw new Error('Cloudflare trả offset TUS không hợp lệ.');
+          offset = next; setVodProgress(Math.min(100,Math.round(offset/vodFile.size*100)));
+        }
       }
       const uid = String(session.uid || '');
       if (!uid) throw new Error('Thiếu Cloudflare Stream UID sau khi tải.');
@@ -432,7 +597,7 @@ export default function AdminApp() {
     } finally { setVodUploading(false); setVodProcessingStatus(''); }
   };
 
-  const handleAddDirectSource = async (targetStatus: AdminSourceStatus) => {
+  const handleAddDirectSource = async () => {
     if (directCheckingRef.current) return;
     const created = createDirectStreamSource({
       title: directTitle, streamUrl: directUrl, category: directCategory,
@@ -470,16 +635,7 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Ảnh bìa phải là URL HTTPS thật.'});
       return;
     }
-    if (targetStatus === 'approved' && !directPoster) {
-      setNotice({type: 'error', message: 'Cần thêm ảnh bìa HTTPS thật trước khi duyệt và công khai video.'});
-      return;
-    }
-    const manualAttestation: ManualAttestation | null = targetStatus === 'approved' ? {
-      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-    } : null;
-    if (manualAttestation && !window.confirm(
-      'Bạn xác nhận đã trực tiếp kiểm tra video này: có quyền phân phối hợp lệ, người xuất hiện đều là người trưởng thành, có sự đồng ý phù hợp và nội dung không vi phạm an toàn. Việc xác nhận sẽ được ghi vào nhật ký quản trị. Tiếp tục duyệt?'
-    )) return;
+
 
     try {
       const imported = await apiRequest('/api/admin/video-sources/import', {
@@ -487,7 +643,7 @@ export default function AdminApp() {
         body: JSON.stringify({provider: 'kinostream', records: [{
           external_id: created.record.id, title: created.record.title,
           description: created.record.description, category: created.record.category,
-          source_url: created.record.streamUrl, stream_url: created.record.streamUrl,
+          source_url: created.record.streamUrl, playback_url: created.record.streamUrl, stream_url: created.record.streamUrl,
           stream_type: inferStreamTag(created.record.streamUrl),
           metadata: {resolution: created.record.resolution},
         }]}),
@@ -505,23 +661,7 @@ export default function AdminApp() {
           body: JSON.stringify({thumbnail_url: directPoster, reason: 'Admin attached a real video poster.'}),
         });
       }
-      if (manualAttestation) {
-        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/rights', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            reason: 'Manual review and attestation by authenticated KinoStream admin.',
-            manual_attestation: manualAttestation,
-          }),
-        });
-        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/review', {
-          method: 'PATCH',
-          body: JSON.stringify({
-            action: 'approve',
-            reason: 'Manual review and attestation by authenticated KinoStream admin.',
-            manual_attestation: manualAttestation,
-          }),
-        });
-      }
+
 
       await reloadSources();
       if (signal.aborted) return;
@@ -530,9 +670,7 @@ export default function AdminApp() {
       setDirectPosterUrl('');
       setNotice({
         type: 'success',
-        message: manualAttestation
-          ? 'Nguồn đã được Admin xác nhận thủ công và ghi nhật ký duyệt.'
-          : 'Đã đưa nguồn vào hàng chờ HGXXX. Nguồn chưa được xuất bản hoặc phát.',
+        message: 'Đã đưa nguồn vào hàng chờ. Hệ thống sẽ tự kiểm tra và gửi yêu cầu bổ sung nếu còn thiếu điều kiện.',
       });
     } catch (error) {
       if (signal.aborted) return;
@@ -549,7 +687,7 @@ export default function AdminApp() {
 
   const handleSubmitDirectSource = (event: FormEvent) => {
     event.preventDefault();
-    void handleAddDirectSource('pending');
+    void handleAddDirectSource();
   };
 
   const handleImportCandidateFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -566,22 +704,28 @@ export default function AdminApp() {
             provider: 'kinostream',
             records: parsed.records.map((record) => ({
               external_id: record.id, title: record.title, description: record.description,
-              category: record.category, source_url: record.streamUrl, stream_url: record.streamUrl,
+              category: record.category, source_url: record.sourcePageUrl || record.streamUrl,
+              playback_url: record.streamUrl, stream_url: record.streamUrl,
               stream_type: inferStreamTag(record.streamUrl),
               metadata: {
                 origin: record.origin,
                 imported_from: file.name,
+                source_page_url: record.sourcePageUrl || '',
                 resolution: record.resolution,
                 source_manifest_url: record.streamUrl,
                 rights_status: 'pending_review',
                 publication_status: 'hidden',
+                distribution_rights_verified: false,
+                age_verified: false,
+                consent_verified: false,
+                safety_status: 'PENDING_REVIEW',
               },
             })),
           }),
         });
         await reloadSources();
         if (signal.aborted) return;
-        setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' nguồn vào hàng chờ HGXXX. Trạng thái hidden / pending_review được giữ nguyên; xem thử chỉ dành cho quản trị.'});
+        setNotice({type: 'success', message: 'Đã gửi ' + parsed.records.length + ' URL media trực tiếp vào hàng chờ HGXXX; bỏ qua ' + parsed.invalidCount + ' dòng không có URL phát thật và chặn ' + parsed.blockedCount + ' mục theo bộ lọc an toàn. Bản ghi giữ hidden / pending_review, thiếu xác minh hoặc ảnh bìa thì không thể công khai.'});
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -605,6 +749,13 @@ export default function AdminApp() {
     }
     setPosterSavingId(record.id);
     try {
+      const imageLoaded = await new Promise<boolean>((resolve) => {
+        const image = new Image();
+        image.onload = () => resolve(true);
+        image.onerror = () => resolve(false);
+        image.src = adminPosterSrc(posterUrl);
+      });
+      if (!imageLoaded) throw new Error('URL ảnh không tải được ảnh thật. Hãy dùng URL HTTPS trực tiếp tới JPG, PNG, WebP hoặc AVIF.');
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
         method: 'PATCH',
         body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin attached a real video poster.'}),
@@ -621,56 +772,69 @@ export default function AdminApp() {
     }
   };
 
-  const handleApprove = (record: AdminSourceRecord) => {
-    // Always open the confirmation sheet. Data validation belongs to the
-    // confirmation action, not the card tap; otherwise the card looks dead.
-    setApprovalFeedback((current) => ({...current, [record.id]: ''}));
-    setApprovalAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
-    setApprovalTarget(record);
-    setNotice(null);
+  const handleSavePlayback = async (record: AdminSourceRecord) => {
+    const url = (playbackUrls[record.id] ?? record.streamUrl ?? '').trim();
+    if (!/^https:\/\//i.test(url) || /\/live-bvc\/|\/live\//i.test(url)) {
+      setNotice({type: 'error', message: 'URL phát phải là HTTPS VOD, không phải trang nguồn hoặc luồng Live.'});
+      return;
+    }
+    setRecordActionBusy((current) => ({...current, [record.id]: true}));
+    try {
+      const probe = await probeDirectStreamUrl(url, {signal});
+      if (!probe.valid) throw new Error(probe.message || 'URL chưa trả về HLS/MP4/WebM hợp lệ.');
+      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+        method: 'PATCH',
+        body: JSON.stringify({playback_url: url, stream_url: url, reason: 'Admin verified and saved the direct VOD playback URL.'}),
+      });
+      await reloadSources();
+      setPlaybackUrls((current) => ({...current, [record.id]: url}));
+      setNotice({type: 'success', message: 'Đã kiểm tra và lưu URL phát VOD thật cho ' + record.title + '.'});
+    } catch (error) {
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Không lưu được URL phát VOD.'});
+    } finally {
+      setRecordActionBusy((current) => ({...current, [record.id]: false}));
+    }
   };
 
-  const handleConfirmApproval = async () => {
-    const record = approvalTarget;
-    if (!record || approvalBusy) return;
-    if (!Object.values(approvalAttestation).every(Boolean)) {
-      setNotice({type: 'error', message: 'Cần xác nhận đủ bốn điều kiện kiểm duyệt cho video này.'});
+  const handleVerifyRights = async (record: AdminSourceRecord) => {
+    const evidence = rightsEvidence[record.id] || {distribution: '', age: '', consent: '', rightsHolder: '', licenseReference: ''};
+    const checks = manualChecks[record.id] || {distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false};
+    const evidenceLinks = [evidence.distribution, evidence.age, evidence.consent].map(normalizedEvidenceUrl);
+    const sourceAndPoster = [record.sourcePageUrl, record.storedThumbnailUrl].map(normalizedEvidenceUrl).filter(Boolean);
+    if (!evidenceLinks.every((value): value is string => Boolean(value)) ||
+        new Set(evidenceLinks).size !== 3 || evidenceLinks.some((value) => sourceAndPoster.includes(value)) ||
+        !meaningfulRightsValue(evidence.rightsHolder, 2, 300) ||
+        !meaningfulRightsValue(evidence.licenseReference, 3, 300)) {
+      setNotice({type: 'error', message: 'Cần 3 URL HTTPS độc lập (không trùng trang nguồn/ảnh bìa), chủ thể quyền và mã giấy phép hợp lệ.'});
       return;
     }
-    const streamUrl = (record.streamUrl || '').trim();
-    if (!/^https:\/\//i.test(streamUrl) || /\/live-bvc\/|\/live\//i.test(streamUrl) ||
-        /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
-      setNotice({type: 'error', message: 'Nguồn phải là video VOD HTTPS hợp lệ; Live không được công khai.'});
+    if (Object.values(checks).some((checked) => checked !== true) || !meaningfulRightsValue(safetyNotes[record.id] || '', 12, 3000)) {
+      setNotice({type: 'error', message: 'Cần xác nhận đủ 4 mục và ghi kết quả kiểm duyệt an toàn trước khi lập biên bản.'});
       return;
     }
-    setApprovalBusy(true);
+    setRecordActionBusy((current) => ({...current, [record.id]: true}));
     try {
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
         method: 'PATCH',
         body: JSON.stringify({
-          reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: manualAttestation,
-        }),
-      });
-      await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          action: 'approve',
-          reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: manualAttestation,
+          distribution_evidence_ref: evidence.distribution.trim(),
+          age_evidence_ref: evidence.age.trim(),
+          consent_evidence_ref: evidence.consent.trim(),
+          rights_holder: evidence.rightsHolder.trim(),
+          license_reference: evidence.licenseReference.trim(),
+          rights_evidence_url: evidence.distribution.trim(),
+          verification_mode: 'manual_admin_attestation',
+          manual_attestation: checks,
+          safety_review_notes: safetyNotes[record.id].trim(),
+          reason: 'Admin manually reviewed the three evidence records and completed all four moderation attestations.',
         }),
       });
       await reloadSources();
-      if (signal.aborted) return;
-      setApprovalTarget(null);
-      setApprovalFeedback((current) => ({...current, [record.id]: ''}));
+      setNotice({type: 'success', message: 'Đã lập biên bản xác nhận thủ công có mã nhật ký máy chủ. Tải lại hàng chờ để kiểm tra điều kiện còn lại.'});
     } catch (error) {
-      if (signal.aborted) return;
-      const message = error instanceof Error ? error.message : 'Không thể ghi nhận duyệt video.';
-      setApprovalFeedback((current) => ({...current, [record.id]: message}));
-      setNotice({type: 'error', message: message + ' · Video vẫn được giữ trong hàng chờ.'});
+      setNotice({type: 'error', message: error instanceof Error ? error.message : 'Bằng chứng chưa được xác minh.'});
     } finally {
-      setApprovalBusy(false);
+      setRecordActionBusy((current) => ({...current, [record.id]: false}));
     }
   };
 
@@ -708,56 +872,59 @@ export default function AdminApp() {
     const targets = selectedPendingSources;
     if (!targets.length || bulkBusy) return;
 
-    const manualAttestation = {
-      distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
-    };
+    const ready = targets.filter((record) =>
+      (record.publicationBlockers?.length ?? 0) === 0 &&
+      /^https:\/\//i.test((record.streamUrl || '').trim()) &&
+      !isLiveSourceRecord(record) &&
+      /^https:\/\//i.test(posterFor(record).trim())
+    );
+    const skipped = targets.filter((record) => !ready.some((item) => item.id === record.id));
+    if (!ready.length) {
+      setSelectedSourceIds(skipped.map((record) => record.id));
+      setNotice({
+        type: 'error',
+        message: 'Không có video đủ điều kiện duyệt. Hệ thống đã tự tạo yêu cầu bổ sung cho ' +
+          skipped.length + ' video chưa đạt; các video vẫn được giữ lại trong hàng chờ.',
+      });
+      return;
+    }
+
     setBulkBusy(true);
     setBulkProgress({done: 0, total: ready.length});
     let approved = 0;
     let completed = 0;
     const failedIds: string[] = skipped.map((record) => record.id);
     const failureMessages: string[] = [];
-    const concurrency = 5;
-    for (let offset = 0; offset < ready.length; offset += concurrency) {
-      const batch = ready.slice(offset, offset + concurrency);
-      await Promise.all(batch.map(async (record) => {
+    try {
+      for (let offset = 0; offset < ready.length; offset += 50) {
+        const batch = ready.slice(offset, offset + 50);
         try {
-          const posterUrl = posterFor(record).trim();
-          if (posterUrl !== (record.thumbnailUrl || '') || record.streamUrl) {
-            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
-              method: 'PATCH',
-              body: JSON.stringify({
-                reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-                manual_attestation: manualAttestation,
-              }),
-            });
-            await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/review', {
-              method: 'PATCH',
-              body: JSON.stringify({
-                action: 'approve',
-                reason: 'Manual batch review and attestation by authenticated KinoStream admin.',
-                manual_attestation: manualAttestation,
-              }),
-            });
-            approved += 1;
-          } catch (error) {
-            failedIds.push(record.id);
-            failureMessages.push(record.title + ': ' + (error instanceof Error ? error.message : 'verification_failed'));
-          } finally {
-            completed += 1;
-          }
-        }));
-        setBulkProgress({done: completed, total: ready.length});
+          const result = await apiRequest('/api/admin/video-sources/review-bulk', {
+            method: 'POST',
+            body: JSON.stringify({
+              action: 'approve',
+              reason: 'Bulk approval by authenticated KinoStream admin after automated eligibility checks.',
+              source_ids: batch.map((record) => record.id),
+            }),
+          });
+          approved += Number(result.applied || batch.length);
+        } catch (error) {
+          failedIds.push(...batch.map((record) => record.id));
+          failureMessages.push(error instanceof Error ? error.message : 'bulk_approval_failed');
+        } finally {
+          completed += batch.length;
+          setBulkProgress({done: completed, total: ready.length});
+        }
       }
       await reloadSources().catch(() => undefined);
       if (signal.aborted) return;
       setSelectedSourceIds(failedIds);
-      setBulkAttestation({distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false});
       setNotice({
         type: approved > 0 ? 'success' : 'error',
-        message: 'Đã ghi nhận duyệt thủ công ' + approved + '/' + ready.length + ' video. ' +
-          (failedIds.length ? failedIds.length + ' video vẫn được giữ lại để xử lý; ' : '') +
-          (failureMessages.length ? failureMessages.slice(0, 3).join(' · ') : ''),
+        message: 'Đã duyệt ' + approved + '/' + ready.length +
+          ' video đủ điều kiện. ' +
+          (skipped.length ? skipped.length + ' video chưa đủ điều kiện đã được giữ lại và có yêu cầu bổ sung tự động; ' : '') +
+          (failureMessages.length ? 'Lỗi: ' + failureMessages.slice(0, 3).join(' · ') : ''),
       });
     } finally {
       setBulkBusy(false);
@@ -797,7 +964,7 @@ export default function AdminApp() {
 
   return (
     <div className="min-h-dvh w-full bg-black text-[#EDEDED]">
-      {/* Strictly Mobile-Portrait Admin Shell (max-w-[420px], 16px rhythm, no PC layout) */}
+      {/* Strictly Mobile-Portrait Admin Shell; per-source remediation for VOD, poster and evidence. */}
       <div className="admin-portrait-shell min-h-dvh w-full border-x border-white/[0.12] bg-black pb-12">
         <header className="vercel-bar sticky top-0 z-30 border-b border-white/[0.12]">
           <div className="flex h-12 items-center justify-between gap-3 px-4">
@@ -1056,20 +1223,7 @@ export default function AdminApp() {
                   <span>{directChecking ? 'Đang kiểm tra URL media…' : 'Gửi nguồn chờ duyệt'}</span>
                 </button>
 
-                <div>
-                  <button
-                    type="button"
-                    disabled={directChecking}
-                    onClick={() => handleAddDirectSource('approved')}
-                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-none border border-emerald-500/40 bg-emerald-600/20 px-3 py-2 text-xs font-medium text-emerald-200 hover:bg-emerald-600/30 whitespace-nowrap disabled:cursor-wait disabled:opacity-60"
-                  >
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Nhập và duyệt thủ công</span>
-                  </button>
-                  <p className="mt-1 text-[10px] leading-4 text-zinc-500">
-                    Chỉ xác nhận khi Admin đã trực tiếp kiểm tra quyền phân phối, độ tuổi, sự đồng ý và an toàn nội dung. Mọi quyết định được ghi nhật ký.
-                  </p>
-                </div>
+
               </div>
             </form>
           </section>
@@ -1115,11 +1269,14 @@ export default function AdminApp() {
               {counts.pending > 0 && (
                 <button
                   type="button"
-                  onClick={handleApproveAll}
+                  onClick={() => setSelectedSourceIds((current) => Array.from(new Set([
+                    ...current,
+                    ...sources.filter((item) => !isLiveSourceRecord(item) && item.status === 'pending').map((item) => item.id),
+                  ])))}
                   className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 whitespace-nowrap"
                 >
                   <Check className="h-4 w-4" />
-                  <span>Phê duyệt tất cả ({counts.pending})</span>
+                  <span>Chọn tất cả video cần xác minh ({counts.pending})</span>
                 </button>
               )}
             </div>
@@ -1165,7 +1322,7 @@ export default function AdminApp() {
                       : current.filter((id) => !visiblePendingSources.some((item) => item.id === id)))}
                     className="h-4 w-4 accent-white"
                   />
-                  <span>Chọn tất cả video đang chờ ({visiblePendingSources.length})</span>
+                  <span>Chọn tất cả video cần xác minh ({visiblePendingSources.length})</span>
                 </label>
                 <button
                   type="button"
@@ -1176,79 +1333,19 @@ export default function AdminApp() {
                   Bỏ chọn
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Với từng video, Admin phải tự xác nhận đủ bốn mục; video thiếu xác nhận vẫn nằm trong hàng chờ.</p>
+              <p className="text-[11px] text-zinc-400">Hệ thống tự kiểm tra URL VOD HTTPS, ảnh bìa HTTPS và loại nguồn Live cho toàn bộ lô. Không cần tích từng video.</p>
               {selectedPendingSources.length > 0 && (
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
-                  {selectedPendingSources.map((record) => (
-                    <div key={record.id} className="space-y-2 border border-white/[0.1] p-2.5">
-                      <p className="text-xs font-semibold text-white">{record.title}</p>
-                      {([
-                        ['distribution_rights', 'Đã kiểm tra quyền phân phối'],
-                        ['adult_age', 'Đã xác nhận tất cả người xuất hiện là người trưởng thành'],
-                        ['informed_consent', 'Đã kiểm tra sự đồng ý phù hợp'],
-                        ['content_safety', 'Đã xem nội dung và xác nhận an toàn'],
-                      ] as const).map(([key, label]) => (
-                        <label key={key} className="flex min-h-[34px] items-center gap-2 text-[11px] text-zinc-300">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(bulkEvidence[record.id]?.[key])}
-                            onChange={(event) => setBulkEvidence((current) => ({
-                              ...current,
-                              [record.id]: {
-                                distribution_rights: current[record.id]?.distribution_rights || false,
-                                adult_age: current[record.id]?.adult_age || false,
-                                informed_consent: current[record.id]?.informed_consent || false,
-                                content_safety: current[record.id]?.content_safety || false,
-                                [key]: event.target.checked,
-                              },
-                            }))}
-                            className="h-4 w-4 accent-white"
-                          />
-                          {label}
-                        </label>
-                      ))}
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => void handleApproveAll()}
-                    disabled={bulkBusy || !selectedPendingSources.length}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-semibold text-emerald-100 disabled:cursor-wait disabled:opacity-40"
-                  >
-                    <Check className="h-4 w-4" />
-                    {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'Duyệt thủ công hàng loạt'}
+                  <div className="border border-white/[0.12] p-3">
+                    <p className="text-sm font-semibold text-white">{selectedPendingSources.length} video được chọn</p>
+                    <p className="mt-1 text-[11px] text-zinc-400">Bấm nút bên dưới để kiểm tra lại điều kiện cho toàn bộ lô. Video còn thiếu bằng chứng sẽ không được duyệt và tiếp tục nằm trong hàng chờ.</p>
+                  </div>
+                  <button type="button" onClick={() => void handleApproveAll()}
+                     disabled={bulkBusy || !selectedPendingSources.length || selectedPendingSources.every((record) => (record.publicationBlockers?.length ?? 0) > 0)}
+                    className="inline-flex min-h-[52px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-sm font-bold text-black disabled:opacity-40">
+                    <Check className="h-5 w-5" />
+                     {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : selectedPendingSources.length > 0 && selectedPendingSources.every((record) => (record.publicationBlockers?.length ?? 0) > 0) ? 'CHƯA CÓ VIDEO ĐỦ ĐIỀU KIỆN' : 'KIỂM TRA VÀ DUYỆT VIDEO ĐỦ ĐIỀU KIỆN'}
                   </button>
-                </div>
-              )}
-              <p className="text-[11px] text-zinc-400">Đã chọn {selectedPendingSources.length} video chờ duyệt. Xác nhận một lần cho toàn bộ danh sách đã chọn; video thiếu nguồn VOD HTTPS hoặc ảnh bìa hợp lệ sẽ không được duyệt.</p>
-              {selectedPendingSources.length > 0 && (
-                <div className="space-y-3 border-t border-white/[0.1] pt-3">
-                  <div className="space-y-2 border border-white/[0.1] p-2.5">
-                    <p className="text-xs font-semibold text-white">Xác nhận kiểm duyệt cho {selectedPendingSources.length} video đã chọn</p>
-                    {([
-                      ['distribution_rights', 'Tôi đã kiểm tra và xác nhận quyền phân phối hợp lệ'],
-                      ['adult_age', 'Tôi đã xác nhận người xuất hiện đều là người trưởng thành'],
-                      ['informed_consent', 'Tôi đã kiểm tra sự đồng ý phù hợp'],
-                      ['content_safety', 'Tôi đã xem và xác nhận nội dung an toàn'],
-                    ] as const).map(([key, label]) => (
-                      <label key={key} className="flex min-h-[38px] items-center gap-2 text-[11px] text-zinc-300">
-                        <input type="checkbox" checked={bulkAttestation[key]}
-                          onChange={(event) => setBulkAttestation((current) => ({...current, [key]: event.target.checked}))}
-                          className="h-4 w-4 accent-white" />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
-                  <div className="space-y-2 border border-amber-400/50 bg-amber-400/[0.06] p-3">
-                    <p className="text-xs font-semibold text-amber-100">Đã xác nhận 4 điều kiện kiểm duyệt cho {selectedPendingSources.length} video</p>
-                    <p className="text-[11px] text-zinc-300">Nhấn một lần để gửi duyệt các video có nguồn VOD HTTPS hợp lệ. Video thiếu ảnh bìa sẽ hiển thị khung mặc định; nguồn không an toàn hoặc thiếu URL phát sẽ được giữ lại.</p>
-                    <button type="button" onClick={() => void handleApproveAll()}
-                      disabled={bulkBusy || !selectedPendingSources.length || !Object.values(bulkAttestation).every(Boolean)}
-                      className="inline-flex min-h-[60px] w-full select-none touch-manipulation items-center justify-center gap-2 border border-emerald-400 bg-emerald-500 px-3 text-base font-bold text-black disabled:opacity-40" style={{WebkitTapHighlightColor: "transparent", WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none"}}>
-                      <Check className="h-5 w-5" />
-                      {bulkBusy ? 'Đang duyệt ' + bulkProgress.done + '/' + bulkProgress.total + '…' : 'PHÊ DUYỆT VIDEO ĐÃ CHỌN'}
-                    </button>
-                  </div>
                 </div>
               )}
             </section>
@@ -1347,38 +1444,119 @@ export default function AdminApp() {
                           <div className="border border-amber-500/30 bg-amber-500/[0.05] p-2.5" aria-label="Điều kiện còn thiếu để công khai">
                             <p className="mb-1.5 text-[11px] font-semibold text-amber-200">Chưa đủ điều kiện công khai · {src.publicationBlockers?.length} mục</p>
                             <ul className="space-y-1 text-[11px] leading-4 text-zinc-300">
-                              {src.publicationBlockers?.map((reason) => <li key={reason} className="flex gap-2"><span className="text-amber-400">•</span><span>{reason}</span></li>)}
+                              {src.publicationBlockers?.map((reason) => (
+                                <li key={reason} className="border-t border-amber-500/10 pt-1.5">
+                                  <div className="flex gap-2"><span className="text-amber-400">•</span><span className="font-medium">{reason}</span></div>
+                                  <p className="pl-3.5 pt-0.5 text-[10px] leading-4 text-amber-100/75">Cách bổ sung: {publicationGuidance(reason)}</p>
+                                </li>
+                              ))}
                             </ul>
                           </div>
                         )}
 
-                        <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
-                          {src.streamUrl || 'Metadata đã nhập · chưa có URL phát'}
-                        </div>
+                        <div className="space-y-2 border border-white/[0.12] p-2.5">
+                        <label className="block text-[11px] text-zinc-300" htmlFor={'playback-url-' + src.id}>URL phát VOD trực tiếp (HTTPS · MP4/HLS/WebM)</label>
+                        <input
+                          id={'playback-url-' + src.id}
+                          type="url"
+                          value={playbackUrls[src.id] ?? src.streamUrl ?? ''}
+                          onChange={(event) => setPlaybackUrls((current) => ({...current, [src.id]: event.target.value}))}
+                          placeholder="https://cdn.example.com/video/master.m3u8"
+                          className="min-h-[40px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[11px] text-white"
+                        />
+                        <button type="button" disabled={recordActionBusy[src.id] || !/^https:\/\//i.test((playbackUrls[src.id] ?? src.streamUrl ?? '').trim())}
+                          onClick={() => void handleSavePlayback(src)}
+                          className="min-h-[38px] w-full border border-white/[0.2] px-3 text-[11px] text-white disabled:opacity-40">
+                          {recordActionBusy[src.id] ? 'Đang kiểm tra…' : 'Kiểm tra và lưu URL phát VOD'}
+                        </button>
+                        <p className="break-all font-mono text-[10px] text-zinc-500">Trang nguồn: {src.sourcePageUrl || 'Chưa có URL nguồn riêng'}</p>
+                      </div>
+
+                      <div className="space-y-2 border border-white/[0.12] p-2.5">
+                        <p className="text-[11px] font-semibold text-white">Hồ sơ 3 xác nhận bắt buộc</p>
+                        {([
+                          ['distribution', 'Hồ sơ quyền phân phối / giấy phép'],
+                          ['age', 'Hồ sơ xác minh người trưởng thành'],
+                          ['consent', 'Hồ sơ đồng ý sử dụng / phát hành'],
+                        ] as const).map(([key, label]) => (
+                          <label key={key} className="block space-y-1 text-[10px] text-zinc-400">
+                            {label}
+                            <input type="url" value={rightsEvidence[src.id]?.[key] || ''}
+                              onChange={(event) => setRightsEvidence((current) => ({
+                                ...current, [src.id]: {...(current[src.id] || {distribution: '', age: '', consent: '', rightsHolder: '', licenseReference: ''}), [key]: event.target.value},
+                              }))}
+                              placeholder="https://evidence.example.com/document.pdf"
+                              className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[10px] text-white" />
+                          </label>
+                        ))}
+                        <label className="block space-y-1 text-[10px] text-zinc-400">
+                          Chủ thể nắm giữ quyền phân phối
+                          <input type="text" value={rightsEvidence[src.id]?.rightsHolder || ''}
+                            onChange={(event) => setRightsEvidence((current) => ({
+                              ...current, [src.id]: {...(current[src.id] || {distribution: '', age: '', consent: '', rightsHolder: '', licenseReference: ''}), rightsHolder: event.target.value},
+                            }))}
+                            placeholder="Tên pháp nhân / chủ sở hữu quyền"
+                            className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 text-[11px] text-white" />
+                        </label>
+                        <label className="block space-y-1 text-[10px] text-zinc-400">
+                          Mã giấy phép / hợp đồng phân phối
+                          <input type="text" value={rightsEvidence[src.id]?.licenseReference || ''}
+                            onChange={(event) => setRightsEvidence((current) => ({
+                              ...current, [src.id]: {...(current[src.id] || {distribution: '', age: '', consent: '', rightsHolder: '', licenseReference: ''}), licenseReference: event.target.value},
+                            }))}
+                            placeholder="Số hợp đồng hoặc mã giấy phép"
+                            className="min-h-[38px] w-full border border-white/[0.16] bg-black px-2.5 text-[11px] text-white" />
+                        </label>
+                        {([
+                          ['distribution_rights', 'Tôi đã kiểm tra giấy phép và quyền phân phối hợp lệ.'],
+                          ['adult_age', 'Tôi đã kiểm tra hồ sơ và xác nhận tất cả người xuất hiện đều là người trưởng thành.'],
+                          ['informed_consent', 'Tôi đã kiểm tra hồ sơ đồng ý sử dụng và phát hành.'],
+                        ] as const).map(([key, label]) => (
+                          <label key={key} className="flex items-start gap-2 text-[10px] leading-4 text-zinc-300">
+                            <input type="checkbox" checked={manualChecks[src.id]?.[key] === true}
+                              onChange={(event) => setManualChecks((current) => ({...current, [src.id]: {
+                                ...(current[src.id] || {distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false}),
+                                [key]: event.target.checked,
+                              }}))}
+                              className="mt-0.5 h-4 w-4 shrink-0 accent-white" />
+                            {label}
+                          </label>
+                        ))}
+                        <button type="button" disabled={recordActionBusy[src.id] ||
+                          Object.values(manualChecks[src.id] || {}).filter(Boolean).length !== 4 ||
+                          (safetyNotes[src.id] || '').trim().length < 12 ||
+                          (![rightsEvidence[src.id]?.distribution, rightsEvidence[src.id]?.age, rightsEvidence[src.id]?.consent].every((value) => /^https:\/\//i.test((value || '').trim())) || !rightsEvidence[src.id]?.rightsHolder?.trim() || !rightsEvidence[src.id]?.licenseReference?.trim())}
+                          onClick={() => void handleVerifyRights(src)}
+                          className="min-h-[40px] w-full border border-white/[0.2] px-3 text-[11px] text-white disabled:opacity-40">
+                          Lập biên bản xác nhận đủ 4 mục
+                        </button>
+                        <p className="text-[10px] leading-4 text-zinc-500">Chỉ lập biên bản sau khi người quản trị kiểm tra hồ sơ thật, phát thử video và tự xác nhận đủ bốn mục. Không có thao tác tự động đánh dấu.</p>
+                      </div>
+
+                      <div className="space-y-2 border border-white/[0.12] p-2.5">
+                        <p className="text-[11px] font-semibold text-white">Xác nhận an toàn nội dung</p>
+                        <label className="flex items-start gap-2 text-[10px] leading-4 text-zinc-300">
+                          <input type="checkbox" checked={manualChecks[src.id]?.content_safety === true}
+                            onChange={(event) => setManualChecks((current) => ({...current, [src.id]: {
+                              ...(current[src.id] || {distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false}),
+                              content_safety: event.target.checked,
+                            }}))}
+                            className="mt-0.5 h-4 w-4 shrink-0 accent-white" />
+                          Tôi đã phát thử và rà soát video; không phát hiện dấu hiệu xâm hại, người chưa đủ tuổi hoặc nội dung bị cấm.
+                        </label>
+                        <textarea value={safetyNotes[src.id] || ''} onChange={(event) => setSafetyNotes((current) => ({...current, [src.id]: event.target.value}))}
+                          placeholder="Ghi kết quả sau khi phát thử và rà soát toàn bộ video…"
+                          rows={3} className="w-full border border-white/[0.16] bg-black p-2.5 text-[11px] text-white" />
+                        <p className="text-[10px] leading-4 text-zinc-500">Xác nhận này được ghi tên người quản trị và mã nhật ký. Không xác nhận nếu chưa xem toàn bộ video hoặc phát hiện vi phạm.</p>
+                      </div>
+
+                      <div className="border border-white/[0.1] bg-black px-2.5 py-2 font-mono text-[11px] text-zinc-300 truncate" title={src.streamUrl}>
+                        {src.streamUrl || 'Metadata đã nhập · chưa có URL phát'}
+                      </div>
                       </div>
                       {approvalFeedback[src.id] && (
                         <p role="status" aria-live="polite" className="border border-amber-400/40 bg-amber-400/[0.06] px-3 py-2 text-xs leading-5 text-amber-100">{approvalFeedback[src.id]}</p>
                       )}
-
-                      <div className="space-y-2 border-t border-white/[0.1] pt-3">
-                        <label className="block text-[11px] text-zinc-400" htmlFor={'poster-url-' + src.id}>URL ảnh bìa thật (HTTPS)</label>
-                        <input
-                          id={'poster-url-' + src.id}
-                          type="url"
-                          value={posterUrls[src.id] ?? src.thumbnailUrl ?? ''}
-                          onChange={(event) => { setPosterImageErrors((current) => ({...current, [src.id]: false})); setPosterCandidateIndex((current) => ({...current, [src.id]: 0})); setPosterUrls((current) => ({...current, [src.id]: event.target.value})); }}
-                          placeholder="https://cdn.example.com/poster.jpg"
-                          className="min-h-[40px] w-full border border-white/[0.16] bg-black px-2.5 font-mono text-[11px] text-white placeholder:text-zinc-500"
-                        />
-                        <button
-                          type="button"
-                          disabled={posterSavingId === src.id || !/^https:\/\//i.test(posterFor(src).trim())}
-                          onClick={() => void handleSavePoster(src)}
-                          className="min-h-[36px] border border-white/[0.16] px-3 text-[11px] text-zinc-200 disabled:opacity-40"
-                        >
-                          {posterSavingId === src.id ? 'Đang lưu ảnh bìa…' : 'Lưu ảnh bìa'}
-                        </button>
-                      </div>
 
                       <div className="space-y-2 border-t border-white/[0.1] pt-3">
                         {(posterUrls[src.id] ?? src.thumbnailUrl) && !posterImageErrors[src.id] ? (
@@ -1408,19 +1586,6 @@ export default function AdminApp() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.1]">
-                        {src.status === 'pending' && (
-                          <label className="inline-flex min-h-[38px] items-center gap-2 border border-white/[0.14] px-2.5 text-xs text-zinc-200">
-                            <input
-                              type="checkbox"
-                              checked={selectedSourceIds.includes(src.id)}
-                              onChange={(event) => setSelectedSourceIds((current) => event.target.checked
-                                ? [...current, src.id]
-                                : current.filter((id) => id !== src.id))}
-                              className="h-4 w-4 accent-white"
-                            />
-                            Chọn video
-                          </label>
-                        )}
                         <button
                           type="button"
                           onClick={() => void handlePlaySource(src)}
@@ -1431,17 +1596,6 @@ export default function AdminApp() {
                           <span>{src.streamUrl ? 'Phát thử' : 'Chưa có URL phát'}</span>
                         </button>
 
-                        {src.status !== 'approved' && (
-                          <button
-                            type="button"
-                            onClick={() => handleApprove(src)}
-                            aria-label={'Mở duyệt thủ công ' + src.title}
-                            className="inline-flex min-h-[48px] touch-manipulation select-none items-center justify-center gap-1.5 rounded-none border border-emerald-400 bg-emerald-600/30 px-4 py-2 text-sm font-bold text-emerald-100 hover:bg-emerald-600/50 whitespace-nowrap active:scale-[0.98]"
-                          >
-                            <Check className="h-4 w-4" />
-                            <span>Phê duyệt</span>
-                          </button>
-                        )}
 
                         {src.status !== 'rejected' && (
                           <button
@@ -1455,41 +1609,79 @@ export default function AdminApp() {
                         )}
 
                       </div>
-                      {approvalTarget?.id === src.id && (
-                        <section aria-label={'Duyệt thủ công ' + src.title} className="space-y-3 border border-emerald-400/40 bg-emerald-500/[0.04] p-3">
-                          <div>
-                            <h4 className="text-sm font-bold text-emerald-100">Duyệt thủ công</h4>
-                            <p className="mt-1 text-[11px] leading-4 text-zinc-400">Kiểm tra trực tiếp video và đánh dấu đủ bốn điều kiện trước khi ghi nhận.</p>
-                          </div>
-                          {approvalFeedback[src.id] && <p role="alert" className="border border-amber-400/40 p-2 text-xs text-amber-100">{approvalFeedback[src.id]}</p>}
-                          {([
-                            ['distribution_rights', 'Đã xác minh quyền phân phối'],
-                            ['adult_age', 'Đã xác minh người trưởng thành'],
-                            ['informed_consent', 'Đã xác minh sự đồng ý'],
-                            ['content_safety', 'Đã kiểm tra an toàn nội dung'],
-                          ] as const).map(([key, label]) => (
-                            <label key={key} className="flex min-h-[44px] items-center gap-3 border border-white/10 px-2.5 text-xs text-zinc-200">
-                              <input type="checkbox" checked={approvalAttestation[key]} disabled={approvalBusy}
-                                onChange={(event) => setApprovalAttestation((current) => ({...current, [key]: event.target.checked}))}
-                                className="h-5 w-5 shrink-0 accent-white" />
-                              <span>{label}</span>
-                            </label>
-                          ))}
-                          <button type="button" onClick={() => void handleConfirmApproval()}
-                            disabled={approvalBusy || !Object.values(approvalAttestation).every(Boolean)}
-                            className="min-h-[50px] w-full touch-manipulation border border-emerald-300 bg-emerald-500 px-3 text-sm font-bold text-black disabled:cursor-not-allowed disabled:opacity-40">
-                            {approvalBusy ? 'ĐANG GHI NHẬN…' : 'XÁC NHẬN DUYỆT VIDEO'}
-                          </button>
-                          <button type="button" disabled={approvalBusy} onClick={() => setApprovalTarget(null)}
-                            className="min-h-[42px] w-full border border-white/20 text-xs text-zinc-300 disabled:opacity-40">Hủy</button>
-                        </section>
-                      )}
                     </article>
                   );
                 })}
               </div>
             )}
           </section>
+            <section aria-label="Lịch sử video Telegram đang chờ" className="mt-5 space-y-3 border border-white/[0.14] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-white">Lịch sử video Telegram · @hcclip</h2>
+                  <p className="mt-1 text-[11px] text-zinc-400">Nguồn lịch sử riêng, không trộn trạng thái với danh mục HGXXX.</p>
+                </div>
+                <span className="font-mono text-xs text-amber-300">{telegramMedia.length.toLocaleString('vi-VN')} video</span>
+              </div>
+              {telegramMedia.length === 0 ? (
+                <p className="border border-white/10 p-3 text-xs text-zinc-500">Chưa tải được dữ liệu Telegram. Mở mục Telegram Video Source để chạy nhập lịch sử nếu cần.</p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-3">
+                    {telegramMedia.slice(telegramPage * 40, telegramPage * 40 + 40).map((item) => (
+                      <article key={item.id} className="grid grid-cols-[112px_minmax(0,1fr)] gap-3 border border-white/[0.12] p-2.5">
+                        <button type="button" disabled={!item.playback_url} onClick={() => {
+                          if (!item.playback_url) return;
+                          const candidate = {
+                            id: item.id, title: item.title, subtitle: 'Telegram @hcclip',
+                            description: item.description || '', category: 'cinema' as const,
+                            categoryLabel: 'Telegram', durationSec: item.duration_seconds || 0,
+                            views: 0, year: item.release_year || (item.message_date ? new Date(item.message_date).getFullYear() : 0),
+                            resolution: '1080p' as const, hlsTag: item.playback_type || 'VOD',
+                            director: '', thumbnail: item.thumbnail_url || null,
+                            accentGradient: 'from-zinc-900 to-black', streamUrl: item.playback_url,
+                          } as MediaItem;
+                          setActiveVideo(candidate);
+                        }} className="relative flex aspect-[3/4] items-center justify-center border border-white/15 bg-[#080808] disabled:cursor-not-allowed">
+                          {item.thumbnail_url ? <img src={item.thumbnail_url} alt={'Ảnh bài Telegram ' + item.title} className="absolute inset-0 h-full w-full object-cover" loading="lazy" /> : <span className="px-2 text-center text-[10px] text-zinc-500">Chưa có ảnh gốc</span>}
+                          <span className="relative flex h-9 w-9 items-center justify-center border border-white/70 bg-black/80"><Play className="h-4 w-4 fill-current" /></span>
+                        </button>
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="border border-amber-500/30 px-1.5 py-0.5 text-[10px] text-amber-300">{item.moderation_status || 'pending'}</span>
+                            <span className="text-[10px] text-zinc-500">Quyền: {item.rights_status || 'pending'}</span>
+                          </div>
+                          <h3 className="line-clamp-3 text-xs font-semibold text-white">{item.title}</h3>
+                          <p className="text-[10px] text-zinc-500">{item.source_label || '@hcclip'} · {item.message_date || 'Chưa rõ ngày'}{item.release_year ? ' · ' + item.release_year : ''}</p>
+                          <p className="text-[10px] leading-4 text-zinc-400">Tiếp nhận: {item.ingest_status}. {item.playback_url ? 'Có URL phát, cần kiểm tra.' : 'Chưa có file/URL phát; không thể phát thử hoặc công khai.'}</p>
+                          {item.telegram_post_url && <a href={item.telegram_post_url} target="_blank" rel="noreferrer" className="inline-flex min-h-[32px] items-center gap-1 border border-white/20 px-2 text-[10px] text-zinc-200 underline">Mở bài gốc <Link2 className="h-3 w-3" /></a>}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between border-t border-white/10 pt-2">
+                    <button type="button" disabled={telegramPage === 0} onClick={() => setTelegramPage((page) => Math.max(0, page - 1))} className="min-h-[36px] border border-white/20 px-3 text-xs disabled:opacity-40">Trang trước</button>
+                    <span className="text-[10px] text-zinc-500">{telegramPage + 1}/{Math.max(1, Math.ceil(telegramMedia.length / 40))} · 40 mục/trang</span>
+                    <button type="button" disabled={(telegramPage + 1) * 40 >= telegramMedia.length} onClick={() => setTelegramPage((page) => page + 1)} className="min-h-[36px] border border-white/20 px-3 text-xs disabled:opacity-40">Trang sau</button>
+                  </div>
+                </>
+              )}
+            </section>
+            <section aria-label="Ứng viên ảnh Telegram" className="mt-3 space-y-2 border border-white/[0.14] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-white">Bài ảnh Telegram chưa ghép</h2>
+                <span className="font-mono text-xs text-zinc-400">{telegramAssets.length.toLocaleString('vi-VN')} ảnh tham chiếu</span>
+              </div>
+              <p className="text-[11px] leading-5 text-zinc-400">Đây là liên kết bài ảnh, không phải file ảnh đã tải. Chưa tự ghép làm poster khi chưa xác định đúng video.</p>
+              <div className="grid grid-cols-2 gap-2">
+                {telegramAssets.slice(0, 24).map((asset) => (
+                  <a key={asset.id} href={asset.telegram_post_url} target="_blank" rel="noreferrer" className="min-w-0 border border-white/10 p-2">
+                    {asset.thumbnail_url ? <img src={asset.thumbnail_url} alt="" loading="lazy" className="mb-2 aspect-video w-full object-cover" /> : <div className="mb-2 flex aspect-video items-center justify-center border border-white/10 text-[10px] text-zinc-500">Chưa có ảnh tải về</div>}
+                    <span className="block line-clamp-2 text-[10px] text-zinc-300">{asset.caption_text || 'Bài ảnh Telegram #' + asset.telegram_post_url.split('/').pop()}</span>
+                  </a>
+                ))}
+              </div>
+            </section>
           </>}
 
           {adminPage === 'posters' && (

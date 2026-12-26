@@ -11,7 +11,7 @@ const origin = 'https://preview.example.test';
 const email = 'member@example.test';
 const cookieName = '__Host-vitamin_live_session';
 const clientIp = '192.0.2.1';
-const migrations = ['0001_vitamin_live.sql', '0002_user_auth.sql', '0003_telegram_video_source.sql', '0005_admin_review_audit.sql'].map((file) =>
+const migrations = ['0001_vod_member_core.sql', '0002_user_auth.sql', '0003_telegram_video_source.sql', '0005_admin_review_audit.sql'].map((file) =>
   readFileSync(new URL(`./migrations/${file}`, import.meta.url), 'utf8'),
 );
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -329,21 +329,6 @@ test('platform status distinguishes a partial schema from a ready database', asy
   assert.equal(status.capabilities.payments, 'disabled');
 });
 
-test('Creator and Live public APIs are disabled without mutating retained records', async (t) => {
-  const {db, request} = setup(t);
-  db.exec(`
-    INSERT INTO app_users(id) VALUES ('u1');
-    INSERT INTO creator_profiles(id,user_id,handle,display_name,verification_status)
-      VALUES ('c1','u1','legacy','Legacy Creator','verified');
-    INSERT INTO live_rooms(id,creator_id,title,status) VALUES ('r1','c1','Legacy room','ended');
-  `);
-  await assertError(await request('/api/public/creators'), 404, 'not_found');
-  await assertError(await request('/api/public/live-rooms'), 404, 'not_found');
-  await assertError(await request('/api/creator/me'), 404, 'not_found');
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM creator_profiles').get()?.count, 1);
-  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM live_rooms').get()?.count, 1);
-});
-
 test('disabled features fail closed and API requests never fall through to assets', async (t) => {
   const {db, env, request} = setup(t, {migrate: false});
   await assertError(await request('/api/age-verification/start', {method: 'POST'}), 503, 'age_verification_provider_not_configured');
@@ -353,7 +338,6 @@ test('disabled features fail closed and API requests never fall through to asset
   }
   await assertError(await request('/api/unknown'), 404, 'not_found');
   await assertError(await request('/api/public/creators'), 404, 'not_found');
-  await assertError(await request('/api/public/live-rooms'), 404, 'not_found');
   const assetFetch = t.mock.method(env.ASSETS, 'fetch', async (_request: Request) => new Response('asset'));
   assert.equal(await (await request('/auth.html')).text(), 'asset');
   assert.equal(assetFetch.mock.callCount(), 1);
@@ -421,12 +405,13 @@ const verifiedCatalogEvidence = {
   rights_status: 'approved',
   publication_status: 'published',
   safety_classification: 'SAFE',
+  safety_status: 'SAFE',
   distribution_rights_verified: true,
   age_verified: true,
   consent_verified: true,
-  distribution_evidence_ref: 'vault:license',
-  age_evidence_ref: 'vault:age',
-  consent_evidence_ref: 'vault:consent',
+  distribution_evidence_ref: 'https://evidence.example.test/license.pdf',
+  age_evidence_ref: 'https://evidence.example.test/age.pdf',
+  consent_evidence_ref: 'https://evidence.example.test/consent.pdf',
   verification_method: 'server_evidence_verifier',
   verification_attestation_id: 'attestation:approved',
   valid_until: '2099-12-31T23:59:59.000Z',
@@ -444,8 +429,8 @@ test('HXX catalog adapter exposes only playable MP4/HLS cards and converts appro
       assert.equal(url.searchParams.get('page'), '1');
       assert.equal(url.searchParams.get('limit'), '100');
       return Response.json({items: [
-        {id: 'hxx-hls-1', title: 'Licensed HLS', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'hls', poster_url: 'https://img.example.test/hls.jpg'},
-        {id: 'hxx-mp4-1', title: 'Licensed MP4', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'mp4', poster_url: 'https://img.example.test/mp4.jpg'},
+        {id: 'hxx-hls-1', title: 'Licensed HLS', publication_status: 'published', rights_status: 'approved_stream', performer_age_verified: true, performer_consent_verified: true, rights_holder: 'Verified rights holder', license_reference: 'LIC-001', rights_evidence_url: 'https://evidence.example.test/rights.pdf', safety_status: 'SAFE', playback_available: true, playback_type: 'hls', poster_url: 'https://img.example.test/hls.jpg'},
+        {id: 'hxx-mp4-1', title: 'Licensed MP4', publication_status: 'published', rights_status: 'approved_stream', performer_age_verified: true, performer_consent_verified: true, rights_holder: 'Verified rights holder', license_reference: 'LIC-002', rights_evidence_url: 'https://evidence.example.test/rights-2.pdf', safety_status: 'SAFE', playback_available: true, playback_type: 'mp4', poster_url: 'https://img.example.test/mp4.jpg'},
         {id: 'hxx-iframe-1', title: 'Iframe not supported in native player', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'iframe'},
         {id: 'hxx-no-poster-1', title: 'No real cover', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'hls'},
         {id: 'hxx-blocked-1', title: 'Blocked source', playback_available: false, playback_type: 'hls'},
@@ -476,6 +461,40 @@ test('HXX catalog adapter exposes only playable MP4/HLS cards and converts appro
   assert.equal(upstream.mock.callCount(), 2);
 });
 
+test('HXX sparse catalog pages keep pagination alive when poster filtering removes a full page', async (t) => {
+  const env = {...fixtures(t), HXX_VIDEO_API_BASE: 'https://hxx-api.example.test'};
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo) => {
+    const url = new URL(String(input));
+    calls.push(url.searchParams.get('page') || '');
+    if (url.pathname !== '/api/videos') return Response.json({error: 'unexpected_path'}, {status: 404});
+    if (url.searchParams.get('page') === '1') {
+      return Response.json({
+        items: [{id: 'filtered-without-poster', title: 'No poster', playback_available: true, playback_type: 'hls'}],
+        has_more: true,
+      });
+    }
+    return Response.json({
+      items: [{id: 'later-valid-video', title: 'Later page video', ...verifiedCatalogEvidence, playback_available: true, playback_type: 'mp4', poster_url: 'https://img.example.test/later.jpg'}],
+      has_more: false,
+    });
+  });
+
+  const first = await worker.fetch(new Request(origin + '/api/video-catalog?limit=100&offset=0'), env);
+  assert.equal(first.status, 200);
+  const firstPayload = await first.json() as {items: unknown[]; total: number; has_more: boolean};
+  assert.equal(firstPayload.items.length, 0);
+  assert.equal(firstPayload.has_more, true);
+  assert.ok(firstPayload.total > 100);
+
+  const second = await worker.fetch(new Request(origin + '/api/video-catalog?limit=100&offset=100'), env);
+  assert.equal(second.status, 200);
+  const secondPayload = await second.json() as {items: Array<{id: string}>; has_more: boolean};
+  assert.deepEqual(secondPayload.items.map((item) => item.id), ['later-valid-video']);
+  assert.equal(secondPayload.has_more, false);
+  assert.deepEqual(calls, ['1', '2']);
+});
+
 test('public catalog exposes only approved cards with a verified playable source', async (t) => {
   const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, options: RequestInit) => {
@@ -489,7 +508,9 @@ test('public catalog exposes only approved cards with a verified playable source
       assert.equal(url.searchParams.get('limit'), '200');
       assert.equal(url.searchParams.get('offset'), '0');
       return Response.json({items: [
-        {id: 'approved-1', title: 'Approved video', status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/approved.jpg'},
+        {id: 'approved-1', title: 'Approved video', status: 'approved', ...verifiedCatalogEvidence, playback_available: true, thumbnail_url: 'https://img.example.test/approved.jpg'},
+        {id: 'approved-without-rights', title: 'Approved but no rights evidence', status: 'approved', playback_available: true, publication_status: 'published', age_verified: true, consent_verified: true, safety_status: 'SAFE', thumbnail_url: 'https://img.example.test/no-rights.jpg'},
+        {id: 'approved-without-safety', title: 'Approved but no safety review', status: 'approved', ...verifiedCatalogEvidence, safety_status: undefined, safety_classification: undefined, playback_available: true, thumbnail_url: 'https://img.example.test/no-safety.jpg'},
         {id: 'pending-1', title: 'Pending video', status: 'pending_review', thumbnail_url: 'https://img.example.test/pending.jpg'},
         {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
         {id: 'live-title-1', title: 'Live stream test', status: 'approved', thumbnail_url: 'https://img.example.test/live.jpg'},
@@ -543,6 +564,13 @@ test('public VOD catalog accepts a persisted manual admin attestation with audit
     distribution_rights_verified: true,
     age_verified: true,
     consent_verified: true,
+    distribution_evidence_ref: 'https://evidence.example.test/distribution.pdf',
+    rights_evidence_url: 'https://evidence.example.test/distribution.pdf',
+    rights_holder: 'Verified rights holder',
+    license_reference: 'LIC-TEST-001',
+    age_evidence_ref: 'https://evidence.example.test/age.pdf',
+    consent_evidence_ref: 'https://evidence.example.test/consent.pdf',
+    valid_until: '2099-12-31T23:59:59.000Z',
     safety_status: 'ADMIN_REVIEWED_SAFE',
     verification_method: 'manual_admin_attestation',
     verification_attestation_id: 'audit-manual-1',
@@ -670,9 +698,9 @@ test('playback forwards the backend authorization rejection for a pending source
 test('public catalog forwards bounded page offsets without duplicating videos', async (t) => {
   const env = fixtures(t);
   const pages = [
-    Array.from({length: 200}, (_, index) => ({id: 'video-' + index, title: 'Video ' + index, status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/video-' + index + '.jpg'})),
-    Array.from({length: 200}, (_, index) => ({id: 'video-' + (200 + index), title: 'Video ' + (200 + index), status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/video-' + (200 + index) + '.jpg'})),
-    Array.from({length: 160}, (_, index) => ({id: 'video-' + (400 + index), title: 'Video ' + (400 + index), status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/video-' + (400 + index) + '.jpg'})),
+    Array.from({length: 200}, (_, index) => ({id: 'video-' + index, title: 'Video ' + index, status: 'approved', ...verifiedCatalogEvidence, playback_available: true, thumbnail_url: 'https://img.example.test/video-' + index + '.jpg'})),
+    Array.from({length: 200}, (_, index) => ({id: 'video-' + (200 + index), title: 'Video ' + (200 + index), status: 'approved', ...verifiedCatalogEvidence, playback_available: true, thumbnail_url: 'https://img.example.test/video-' + (200 + index) + '.jpg'})),
+    Array.from({length: 160}, (_, index) => ({id: 'video-' + (400 + index), title: 'Video ' + (400 + index), status: 'approved', ...verifiedCatalogEvidence, playback_available: true, thumbnail_url: 'https://img.example.test/video-' + (400 + index) + '.jpg'})),
   ];
   const offsets: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
@@ -1065,17 +1093,6 @@ test('admin source validation rejects HTML pages before import while keeping upl
   assert.equal(upstreamCalls, 1);
 });
 
-test('Creator Live write endpoints are disabled and cannot create provider inputs', async (t) => {
-  const env = {...fixtures(t), STREAM_ACCOUNT_ID: 'fixture-account', STREAM_API_TOKEN: 'fixture-stream-token'};
-  const response = await worker.fetch(new Request(origin + '/api/creator/live/start', {
-    method: 'POST', headers: {origin, 'content-type': 'application/json'},
-    body: JSON.stringify({title: 'Should not create'}),
-  }), env);
-  assert.equal(response.status, 404);
-  assert.deepEqual(await response.json(), {error: 'not_found'});
-  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS count FROM live_rooms').get()?.count, 0);
-});
-
 test('inactive accounts consume the OTP without getting a wallet or session', async (t) => {
   const env = fixtures(t);
   const db = env.DB.sqlite;
@@ -1102,26 +1119,42 @@ test('inactive accounts consume the OTP without getting a wallet or session', as
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM user_sessions').get()?.count,0);
 });
 
-test('manual admin attestations require all four checks and are written to the Preview audit log', async (t) => {
+test('approval is bulk-only and rights evidence must pass the server verifier', async (t) => {
   const env = fixtures(t);
   const token = await issueSession(env);
+  env.EVIDENCE_VERIFIER_URL = 'https://evidence.example.test/verify';
+  env.EVIDENCE_VERIFIER_TOKEN = 'fixture-evidence-verifier-token';
   const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
   const calls: Array<{url: string; body: Record<string, unknown>}> = [];
   t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, init?: RequestInit) => {
     const url = String(input);
-    calls.push({url, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>});
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    calls.push({url, body});
+    if (url === env.EVIDENCE_VERIFIER_URL) {
+      return Response.json({
+        verified: true, attestation_id: 'server-attestation-1',
+        expires_at: '2099-12-31T00:00:00.000Z',
+        checks: {distribution_rights: 'verified', age: 'verified', consent: 'verified'},
+      });
+    }
     return Response.json({saved: true});
   });
   const request = (path: string, method: string, body?: unknown) => worker.fetch(new Request(origin + path, {
     method, headers, ...(body === undefined ? {} : {body: JSON.stringify(body)}),
   }), env);
 
-  const incomplete = await request(adminPath + '/source-1/review', 'PATCH', {
-    action: 'approve', reason: 'Incomplete manual review',
-    manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true},
+  const individualApprove = await request(adminPath + '/source-1/review', 'PATCH', {
+    action: 'approve', reason: 'Try individual approval without evidence.',
   });
-  assert.equal(incomplete.status, 400);
-  assert.equal((await incomplete.json()).error, 'manual_attestation_required');
+  assert.equal(individualApprove.status, 400);
+  assert.equal((await individualApprove.json()).error, 'bulk_approval_required');
+  assert.equal(calls.length, 0);
+
+  const missingEvidence = await request(adminPath + '/source-1/rights', 'PATCH', {
+    reason: 'Missing evidence references.',
+  });
+  assert.equal(missingEvidence.status, 400);
+  assert.equal((await missingEvidence.json()).error, 'complete_rights_evidence_required');
   assert.equal(calls.length, 0);
 
   const secondPage = await request(adminPath + '?limit=500&offset=500', 'GET');
@@ -1136,49 +1169,116 @@ test('manual admin attestations require all four checks and are written to the P
   assert.equal(poster.status, 200);
   assert.ok(calls.some((call) => call.url.endsWith('/source-1') && call.body.thumbnail_url === 'https://img.example.test/source-1-poster.jpg'));
 
-  const manualAttestation = {
-    distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+  const evidenceRefs = {
+    distribution_evidence_ref: 'https://evidence.example.test/distribution.pdf',
+    age_evidence_ref: 'https://evidence.example.test/age.pdf',
+    consent_evidence_ref: 'https://evidence.example.test/consent.pdf',
+    rights_holder: 'Verified rights holder',
+    license_reference: 'LIC-TEST-001',
   };
   const rights = await request(adminPath + '/source-1/rights', 'PATCH', {
-    reason: 'Admin checked rights, age, consent and safety.',
-    manual_attestation: manualAttestation,
+    reason: 'Verify evidence through the configured server verifier.', ...evidenceRefs,
   });
   assert.equal(rights.status, 200);
-  const rightsBody = calls.find((call) => call.url.endsWith('/source-1/rights'))?.body;
-  assert.equal(rightsBody?.verification_method, 'manual_admin_attestation');
-  assert.equal(rightsBody?.distribution_rights_verified, true);
-  assert.equal(rightsBody?.safety_status, 'ADMIN_REVIEWED_SAFE');
-  assert.equal(rightsBody?.rights_status, 'verified');
-  assert.equal(rightsBody?.publication_status, 'published');
-  const rightsMetadata = rightsBody?.metadata as Record<string, unknown>;
-  assert.equal(rightsMetadata.rights_status, 'verified');
-  assert.equal(rightsMetadata.publication_status, 'published');
-  assert.equal((rightsBody?.manual_attestation as Record<string, unknown>).reviewer_id, 'kinostream-admin');
+  const rightsCall = calls.find((call) => call.url.endsWith('/source-1/rights'));
+  assert.ok(rightsCall);
+  assert.equal(rightsCall.body.distribution_rights_verified, true);
+  assert.equal(rightsCall.body.age_verified, true);
+  assert.equal(rightsCall.body.consent_verified, true);
+  assert.equal(rightsCall.body.rights_holder, 'Verified rights holder');
+  assert.equal(rightsCall.body.license_reference, 'LIC-TEST-001');
+  assert.equal(rightsCall.body.rights_evidence_url, evidenceRefs.distribution_evidence_ref);
+  assert.equal(rightsCall.body.valid_until, '2099-12-31T00:00:00.000Z');
+  assert.equal('manual_attestation' in rightsCall.body, false);
+  assert.equal('safety_status' in rightsCall.body, false);
+  assert.equal('publication_status' in rightsCall.body, false);
 
-  const review = await request(adminPath + '/source-1/review', 'PATCH', {
-    action: 'approve', reason: 'Admin approved after manual review.',
-    manual_attestation: manualAttestation,
+  const requestChanges = await request(adminPath + '/source-1/review', 'PATCH', {
+    action: 'request_changes', reason: 'Please supply the missing source evidence.',
   });
-  assert.equal(review.status, 200);
-  const reviewBody = calls.find((call) => call.url.endsWith('/source-1/review'))?.body;
-  assert.equal(reviewBody?.action, 'approve');
-  assert.equal(reviewBody?.verification_method, 'manual_admin_attestation');
-  assert.equal(reviewBody?.rights_status, 'verified');
-  assert.equal(reviewBody?.publication_status, 'published');
-  const reviewMetadata = reviewBody?.metadata as Record<string, unknown>;
-  assert.equal(reviewMetadata.rights_status, 'verified');
-  assert.equal(reviewMetadata.publication_status, 'published');
+  assert.equal(requestChanges.status, 200);
+  const requestCall = calls.find((call) => call.url.endsWith('/source-1/review'));
+  assert.equal(requestCall?.body.action, 'request_changes');
+  assert.equal('manual_attestation' in (requestCall?.body || {}), false);
 
   const audit = await request(adminPath + '/audit', 'GET');
   assert.equal(audit.status, 200);
   const auditItems = (await audit.json() as {items: Array<Record<string, unknown>>}).items;
   assert.equal(auditItems.length, 3);
   assert.ok(auditItems.some((item) => item.action === 'poster_update'));
+  assert.ok(auditItems.some((item) => item.action === 'rights'));
+  assert.ok(auditItems.some((item) => item.action === 'request_changes'));
   assert.ok(auditItems.every((item) => item.reviewer_id === 'kinostream-admin' && item.outcome === 'succeeded'));
   assert.ok(auditItems.every((item) => typeof item.completed_at === 'string'));
 });
 
-test('bulk manual approval is proxied and audited per selected video', async (t) => {
+test('manual admin attestation requires all four explicit checks and stores an audit-bound attestation', async (t) => {
+  const env = fixtures(t);
+  const token = await issueSession(env);
+  env.AI_BOT_API_BASE = 'https://ai-bot-preview.opeclax-ai.workers.dev';
+  env.ADMIN_TOKEN = 'preview-admin-token';
+  const headers = {cookie: '__Host-kinostream_admin=' + token, origin, 'content-type': 'application/json'};
+  const calls: Array<{url: string; body: Record<string, any>}> = [];
+  t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, init?: RequestInit) => {
+    calls.push({url: String(input), body: JSON.parse(String(init?.body ?? '{}')) as Record<string, any>});
+    return Response.json({saved: true});
+  });
+  const evidence = {
+    distribution_evidence_ref: 'https://evidence.example.test/license.pdf',
+    age_evidence_ref: 'https://evidence.example.test/age-record.pdf',
+    consent_evidence_ref: 'https://evidence.example.test/consent.pdf',
+    rights_holder: 'Verified rights holder',
+    license_reference: 'LIC-MANUAL-001',
+  };
+  const missing = await worker.fetch(new Request(origin + adminPath + '/source-manual/rights', {
+    method: 'PATCH', headers, body: JSON.stringify({
+      ...evidence, verification_mode: 'manual_admin_attestation',
+      manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true, content_safety: false},
+      safety_review_notes: 'Reviewed the video and records.',
+      reason: 'Manual evidence review with one missing confirmation.',
+    }),
+  }), env);
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).error, 'complete_manual_attestation_required');
+  assert.equal(calls.length, 0);
+
+  const response = await worker.fetch(new Request(origin + adminPath + '/source-manual/rights', {
+    method: 'PATCH', headers, body: JSON.stringify({
+      ...evidence,
+      verification_mode: 'manual_admin_attestation',
+      manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true},
+      safety_review_notes: 'Reviewed the complete VOD and all four evidence categories.',
+      reason: 'Admin manually checked all four VOD publication requirements.',
+    }),
+  }), env);
+  assert.equal(response.status, 200);
+  const forwarded = calls.find((call) => call.url.endsWith('/source-manual/rights'));
+  assert.ok(forwarded);
+  assert.equal(forwarded.body.rights_status, 'verified');
+  assert.equal(forwarded.body.safety_status, 'ADMIN_REVIEWED_SAFE');
+  assert.equal(forwarded.body.distribution_rights_verified, true);
+  assert.equal(forwarded.body.age_verified, true);
+  assert.equal(forwarded.body.consent_verified, true);
+  assert.equal(forwarded.body.rights_holder, 'Verified rights holder');
+  assert.equal(forwarded.body.license_reference, 'LIC-MANUAL-001');
+  assert.equal(forwarded.body.rights_evidence_url, evidence.distribution_evidence_ref);
+  assert.equal(forwarded.body.verification_method, 'manual_admin_attestation');
+  assert.equal(forwarded.body.manual_attestation.content_safety, true);
+  assert.equal(forwarded.body.manual_attestation.audit_id, forwarded.body.verification_attestation_id);
+  assert.ok(Date.parse(forwarded.body.valid_until) > Date.now());
+
+  const audit = await worker.fetch(new Request(origin + adminPath + '/audit', {headers}), env);
+  assert.equal(audit.status, 200);
+  const items = (await audit.json() as {items: Array<Record<string, any>>}).items;
+  const entry = items.find((item) => item.source_id === 'source-manual' && item.action === 'rights');
+  assert.ok(entry);
+  assert.equal(entry.outcome, 'succeeded');
+  const auditAttestation = typeof entry.attestation_json === 'string' ? JSON.parse(entry.attestation_json) : entry.attestation_json;
+  assert.equal(auditAttestation.verification_method, 'manual_admin_attestation');
+  assert.equal(auditAttestation.manual_checks.content_safety, true);
+});
+
+test('bulk approval is proxied and audited without per-video attestation checkboxes', async (t) => {
   const env = fixtures(t);
   const token = await issueSession(env);
   env.AI_BOT_API_BASE = 'https://ai-bot-preview.opeclax-ai.workers.dev';
@@ -1191,9 +1291,8 @@ test('bulk manual approval is proxied and audited per selected video', async (t)
   });
   const body = {
     action: 'approve',
-    reason: 'Admin completed the four-point review for each selected VOD.',
+    reason: 'Owner bulk approval; backend independently checks rights, safety and VOD eligibility.',
     source_ids: ['source-1', 'source-2'],
-    manual_attestation: {distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true},
   };
   const response = await worker.fetch(new Request(origin + adminPath + '/review-bulk', {
     method: 'POST', headers, body: JSON.stringify(body),
@@ -1203,7 +1302,7 @@ test('bulk manual approval is proxied and audited per selected video', async (t)
   assert.equal(calls.length, 1);
   assert.equal(new URL(calls[0].url).pathname, '/api/admin/video-sources/review-bulk');
   assert.deepEqual(calls[0].body.source_ids, ['source-1', 'source-2']);
-  assert.deepEqual(calls[0].body.manual_attestation, body.manual_attestation);
+  assert.equal('manual_attestation' in calls[0].body, false);
 
   const audit = await worker.fetch(new Request(origin + adminPath + '/audit', {headers}), env);
   assert.equal(audit.status, 200);
