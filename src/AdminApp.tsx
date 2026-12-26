@@ -128,7 +128,7 @@ export default function AdminApp() {
     setSources(mappedSources);
     const autoCandidates = mappedSources.filter((record) =>
       record.status === 'pending' && !record.isLive &&
-      !/\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
+      !/\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title) &&
       (record.autoPosterNeedsSave || record.autoPlaybackNeedsSave)
     );
     void (async () => {
@@ -656,7 +656,7 @@ export default function AdminApp() {
         body: JSON.stringify({
           action: 'approve',
           reason: 'Manual review and attestation by authenticated KinoStream admin.',
-          manual_attestation: manualAttestation,
+          manual_attestation: approvalAttestation,
         }),
       });
       await reloadSources();
@@ -732,9 +732,9 @@ export default function AdminApp() {
           try {
             const posterUrl = posterFor(record).trim();
             const streamUrl = (record.streamUrl || '').trim();
-            if (!/^https:\\/\\//i.test(streamUrl) || !/^https:\\/\\//i.test(posterUrl) ||
-                /\\/live-bvc\\/|\\/live\\//i.test(streamUrl) ||
-                /\\b(live|livestream)\\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
+            if (!/^https:\/\/\//i.test(streamUrl) || !/^https:\/\/\//i.test(posterUrl) ||
+                /\/live-bvc\/|\/live\//i.test(streamUrl) ||
+                /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
               throw new Error('Thiếu URL VOD HTTPS hoặc ảnh bìa HTTPS hợp lệ; video vẫn ở hàng chờ.');
             }
             if (posterUrl !== (record.thumbnailUrl || '')) {
