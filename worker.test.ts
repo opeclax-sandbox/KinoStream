@@ -405,12 +405,13 @@ const verifiedCatalogEvidence = {
   rights_status: 'approved',
   publication_status: 'published',
   safety_classification: 'SAFE',
+  safety_status: 'SAFE',
   distribution_rights_verified: true,
   age_verified: true,
   consent_verified: true,
-  distribution_evidence_ref: 'vault:license',
-  age_evidence_ref: 'vault:age',
-  consent_evidence_ref: 'vault:consent',
+  distribution_evidence_ref: 'https://evidence.example.test/license.pdf',
+  age_evidence_ref: 'https://evidence.example.test/age.pdf',
+  consent_evidence_ref: 'https://evidence.example.test/consent.pdf',
   verification_method: 'server_evidence_verifier',
   verification_attestation_id: 'attestation:approved',
   valid_until: '2099-12-31T23:59:59.000Z',
@@ -428,8 +429,8 @@ test('HXX catalog adapter exposes only playable MP4/HLS cards and converts appro
       assert.equal(url.searchParams.get('page'), '1');
       assert.equal(url.searchParams.get('limit'), '100');
       return Response.json({items: [
-        {id: 'hxx-hls-1', title: 'Licensed HLS', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'hls', poster_url: 'https://img.example.test/hls.jpg'},
-        {id: 'hxx-mp4-1', title: 'Licensed MP4', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'mp4', poster_url: 'https://img.example.test/mp4.jpg'},
+        {id: 'hxx-hls-1', title: 'Licensed HLS', publication_status: 'published', rights_status: 'approved_stream', performer_age_verified: true, performer_consent_verified: true, rights_holder: 'Verified rights holder', license_reference: 'LIC-001', rights_evidence_url: 'https://evidence.example.test/rights.pdf', safety_status: 'SAFE', playback_available: true, playback_type: 'hls', poster_url: 'https://img.example.test/hls.jpg'},
+        {id: 'hxx-mp4-1', title: 'Licensed MP4', publication_status: 'published', rights_status: 'approved_stream', performer_age_verified: true, performer_consent_verified: true, rights_holder: 'Verified rights holder', license_reference: 'LIC-002', rights_evidence_url: 'https://evidence.example.test/rights-2.pdf', safety_status: 'SAFE', playback_available: true, playback_type: 'mp4', poster_url: 'https://img.example.test/mp4.jpg'},
         {id: 'hxx-iframe-1', title: 'Iframe not supported in native player', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'iframe'},
         {id: 'hxx-no-poster-1', title: 'No real cover', publication_status: 'published', rights_status: 'approved_stream', playback_available: true, playback_type: 'hls'},
         {id: 'hxx-blocked-1', title: 'Blocked source', playback_available: false, playback_type: 'hls'},
@@ -474,7 +475,7 @@ test('HXX sparse catalog pages keep pagination alive when poster filtering remov
       });
     }
     return Response.json({
-      items: [{id: 'later-valid-video', title: 'Later page video', playback_available: true, playback_type: 'mp4', poster_url: 'https://img.example.test/later.jpg'}],
+      items: [{id: 'later-valid-video', title: 'Later page video', ...verifiedCatalogEvidence, playback_available: true, playback_type: 'mp4', poster_url: 'https://img.example.test/later.jpg'}],
       has_more: false,
     });
   });
@@ -507,7 +508,7 @@ test('public catalog exposes only approved cards with a verified playable source
       assert.equal(url.searchParams.get('limit'), '200');
       assert.equal(url.searchParams.get('offset'), '0');
       return Response.json({items: [
-        {id: 'approved-1', title: 'Approved video', status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/approved.jpg'},
+        {id: 'approved-1', title: 'Approved video', status: 'approved', ...verifiedCatalogEvidence, playback_available: true, thumbnail_url: 'https://img.example.test/approved.jpg'},
         {id: 'pending-1', title: 'Pending video', status: 'pending_review', thumbnail_url: 'https://img.example.test/pending.jpg'},
         {id: 'rejected-1', title: 'Rejected video', status: 'rejected'},
         {id: 'live-title-1', title: 'Live stream test', status: 'approved', thumbnail_url: 'https://img.example.test/live.jpg'},
@@ -561,6 +562,10 @@ test('public VOD catalog accepts a persisted manual admin attestation with audit
     distribution_rights_verified: true,
     age_verified: true,
     consent_verified: true,
+    distribution_evidence_ref: 'https://evidence.example.test/distribution.pdf',
+    age_evidence_ref: 'https://evidence.example.test/age.pdf',
+    consent_evidence_ref: 'https://evidence.example.test/consent.pdf',
+    valid_until: '2099-12-31T23:59:59.000Z',
     safety_status: 'ADMIN_REVIEWED_SAFE',
     verification_method: 'manual_admin_attestation',
     verification_attestation_id: 'audit-manual-1',
@@ -688,9 +693,9 @@ test('playback forwards the backend authorization rejection for a pending source
 test('public catalog forwards bounded page offsets without duplicating videos', async (t) => {
   const env = fixtures(t);
   const pages = [
-    Array.from({length: 200}, (_, index) => ({id: 'video-' + index, title: 'Video ' + index, status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/video-' + index + '.jpg'})),
-    Array.from({length: 200}, (_, index) => ({id: 'video-' + (200 + index), title: 'Video ' + (200 + index), status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/video-' + (200 + index) + '.jpg'})),
-    Array.from({length: 160}, (_, index) => ({id: 'video-' + (400 + index), title: 'Video ' + (400 + index), status: 'approved', playback_available: true, thumbnail_url: 'https://img.example.test/video-' + (400 + index) + '.jpg'})),
+    Array.from({length: 200}, (_, index) => ({id: 'video-' + index, title: 'Video ' + index, status: 'approved', ...verifiedCatalogEvidence, playback_available: true, thumbnail_url: 'https://img.example.test/video-' + index + '.jpg'})),
+    Array.from({length: 200}, (_, index) => ({id: 'video-' + (200 + index), title: 'Video ' + (200 + index), status: 'approved', ...verifiedCatalogEvidence, playback_available: true, thumbnail_url: 'https://img.example.test/video-' + (200 + index) + '.jpg'})),
+    Array.from({length: 160}, (_, index) => ({id: 'video-' + (400 + index), title: 'Video ' + (400 + index), status: 'approved', ...verifiedCatalogEvidence, playback_available: true, thumbnail_url: 'https://img.example.test/video-' + (400 + index) + '.jpg'})),
   ];
   const offsets: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
