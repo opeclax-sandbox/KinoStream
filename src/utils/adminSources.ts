@@ -10,6 +10,7 @@ export interface AdminSourceRecord {
   category: Exclude<MediaCategory, 'all'>;
   categoryLabel: string;
   streamUrl: string;
+  sourcePageUrl?: string;
   thumbnailUrl?: string;
   posterCandidates?: string[];
   storedThumbnailUrl?: string;
@@ -523,6 +524,88 @@ function parseM3uPlaylist(rawText: string): M3uChannel[] {
   return channels;
 }
 
+function parseCsvRows(rawText: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  const input = rawText.replace(/^\\uFEFF/, '');
+  for (let index = 0; index < input.length; index += 1) {
+    const char = input[index];
+    if (char === '"') {
+      if (quoted && input[index + 1] === '"') { field += '"'; index += 1; }
+      else quoted = !quoted;
+    } else if (char === ',' && !quoted) {
+      row.push(field); field = '';
+    } else if ((char === '\\n' || char === '\\r') && !quoted) {
+      if (char === '\\r' && input[index + 1] === '\\n') index += 1;
+      row.push(field); field = '';
+      if (row.some((cell) => cell.trim())) rows.push(row);
+      row = [];
+    } else {
+      field += char;
+    }
+  }
+  row.push(field);
+  if (row.some((cell) => cell.trim())) rows.push(row);
+  return rows;
+}
+
+function parseCsnCsvCandidates(rawText: string, fileName: string): {
+  records: AdminSourceRecord[];
+  blockedCount: number;
+  invalidCount: number;
+} {
+  const rows = parseCsvRows(rawText);
+  if (rows.length < 2) throw new Error('CSV không có dòng dữ liệu.');
+  const headers = rows[0].map((header) => header.trim().replace(/^\\uFEFF/, '').toLowerCase());
+  const column = (...names: string[]) => headers.findIndex((header) => names.includes(header));
+  const titleIndex = column('tiêu đề', 'title', 'mục', 'name');
+  const pageIndex = column('url gốc', 'url cuối', 'source_url', 'page_url');
+  const playbackIndex = column('link phát trực tiếp', 'playback_url', 'playbackurl', 'direct_url');
+  if (titleIndex < 0 || playbackIndex < 0) {
+    throw new Error('CSV cần có cột Tiêu đề và Link phát trực tiếp. Không dùng URL gốc hoặc URL cuối làm link phát.');
+  }
+
+  const records: AdminSourceRecord[] = [];
+  let blockedCount = 0;
+  let invalidCount = 0;
+  rows.slice(1).forEach((cells, index) => {
+    const title = (cells[titleIndex] || '').trim();
+    const playbackUrl = (cells[playbackIndex] || '').trim();
+    if (!title || !playbackUrl) { invalidCount += 1; return; }
+    const checked = validateDirectStreamUrl(playbackUrl);
+    let directMedia = false;
+    try {
+      const parsed = new URL(checked.normalizedUrl || '');
+      directMedia = checked.valid && parsed.protocol === 'https:' &&
+        /\\.(m3u8?|mp4|m4v|webm|mov|mpd)$/i.test(parsed.pathname);
+    } catch { directMedia = false; }
+    // Landing pages, redirects and app-download URLs are not VOD playback URLs.
+    if (!directMedia) { invalidCount += 1; return; }
+    if (BLOCKED_TERMS_PATTERN.test(title + ' ' + playbackUrl)) { blockedCount += 1; return; }
+    const sourcePageUrl = pageIndex >= 0 ? (cells[pageIndex] || '').trim() : '';
+    records.push({
+      id: 'csn-' + String(index + 1),
+      title,
+      subtitle: '51福利导航 · Csn · Chờ phân loại',
+      description: 'Nguồn media trực tiếp trích từ cột Link phát trực tiếp của ' + fileName +
+        '. Trang nguồn: ' + (sourcePageUrl || 'không có') +
+        '. Chưa có ảnh bìa và chưa có bằng chứng xác minh quyền phát hành.',
+      category: 'cinema',
+      categoryLabel: 'Chờ phân loại',
+      streamUrl: checked.normalizedUrl as string,
+      sourcePageUrl: /^https:\\/\\//i.test(sourcePageUrl) ? sourcePageUrl : undefined,
+      resolution: '1080p',
+      durationSec: 0,
+      origin: fileName,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    });
+  });
+  return {records, blockedCount, invalidCount};
+}
+
 export function parseAdminCandidateImport(
   rawText: string,
   fileName: string
@@ -532,9 +615,10 @@ export function parseAdminCandidateImport(
   invalidCount: number;
 } {
   const lowerName = fileName.toLowerCase();
-  if (/\.(csv|xlsx?|xlsm)$/i.test(lowerName)) {
-    throw new Error('Tệp CSV/Excel không phải danh mục VOD đã chuẩn hóa. Không tự chuyển URL trong bảng thành nguồn phát; hãy rà soát quyền phân phối, độ tuổi, sự đồng ý và URL media trực tiếp trước khi tạo tệp JSON/M3U.');
+  if (/\\.(xlsx?|xlsm)$/i.test(lowerName)) {
+    throw new Error('Tệp Excel cần được xuất thành CSV UTF-8 trước khi nhập. Chỉ cột Link phát trực tiếp có URL media thật mới được đưa vào hàng chờ.');
   }
+  if (lowerName.endsWith('.csv')) return parseCsnCsvCandidates(rawText, fileName);
   if (lowerName.endsWith('.txt') && !rawText.trim().startsWith('#EXTM3U')) {
     throw new Error('Tệp TXT dạng danh sách liên kết không được nhập trực tiếp. Liên kết trang trung gian, chuyển hướng hoặc trang tải ứng dụng không phải URL phát video.');
   }
