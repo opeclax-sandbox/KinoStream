@@ -86,6 +86,7 @@ test('bulk approval approves eligible VODs and automatically requests missing ev
   await expect(page.getByText('Bulk VOD blocked')).toBeVisible();
   await expect(page.getByText(/Cách bổ sung:/).first()).toBeVisible();
   await expect.poll(() => remediationWrites.length).toBe(1);
+  await expect(page.getByText(/chưa có địa chỉ Telegram của người phụ trách/)).toBeVisible();
 
   await page.getByRole('checkbox', {name: /Chọn tất cả video cần xác minh/}).check();
   await page.getByRole('button', {name: 'XÁC NHẬN VÀ DUYỆT CẢ LÔ'}).click();
@@ -94,6 +95,7 @@ test('bulk approval approves eligible VODs and automatically requests missing ev
   expect(bulkWrites[0].method).toBe('POST');
   expect(bulkWrites[0].body.action).toBe('approve');
   expect(bulkWrites[0].body.source_ids).toEqual(['bulk-ready']);
+  expect('manual_attestation' in bulkWrites[0].body).toBe(false);
   expect(remediationWrites[0].body.action).toBe('request_changes');
   expect(remediationWrites[0].body.reason).toContain('Thiếu xác minh quyền phân phối');
 });
