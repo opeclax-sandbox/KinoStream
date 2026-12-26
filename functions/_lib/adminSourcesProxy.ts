@@ -396,7 +396,7 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json({error: 'invalid_payload'}, 400);
       const item = payload as Record<string, unknown>;
       const action = sourceUpdate
-        ? (item.safety_status !== undefined ? 'safety_review' : 'media_update')
+        ? (item.safety_status !== undefined ? 'safety_review' : item.thumbnail_url !== undefined ? 'poster_update' : 'media_update')
         : recordAction![2] === 'rights' ? 'rights' : String(item.action || 'review');
       const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
       if (!reason || reason.length > 2000) return json({error: 'invalid_review_reason'}, 400);
