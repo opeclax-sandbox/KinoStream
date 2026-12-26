@@ -12,7 +12,7 @@ const catalog = Array.from({length: 36}, (_, index) => ({
 }));
 
 async function openFeed(page: import('@playwright/test').Page, items = catalog) {
-  await page.route('**/api/video-catalog', route => route.fulfill({
+  await page.route('**/api/video-catalog**', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({items}),
