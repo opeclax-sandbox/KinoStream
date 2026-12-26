@@ -476,6 +476,43 @@ test('HXX catalog adapter exposes only playable MP4/HLS cards and converts appro
   assert.equal(upstream.mock.callCount(), 2);
 });
 
+test('KinoStream Preview merges Storage videos as visible library records without granting playback', async (t) => {
+  const env = {...fixtures(t), AI_BOT_API_BASE: '', STORAGE_VIDEO_API_BASE: 'https://storage.example.test'};
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, options: RequestInit) => {
+    const url = new URL(String(input));
+    calls.push(url.pathname);
+    assert.equal(url.origin, env.STORAGE_VIDEO_API_BASE);
+    assert.equal(options.method, 'GET');
+    assert.equal(options.redirect, 'error');
+    assert.equal(new Headers(options.headers).get('user-agent'), 'KinoStream-Worker/1.0');
+    return Response.json({
+      total: 2,
+      videos: [
+        {id: 'storage-1', name: 'Imported MKV', mime_type: 'video/x-matroska', size_bytes: 1234, url: 'https://storage.example.test/f/uploads/video.mkv', thumbnail_url: 'https://storage.example.test/f/thumbnails/storage-1.jpg', original_path: 'archive/Imported MKV.mkv'},
+        {id: 'storage-2', name: 'Imported MP4', mime_type: 'video/mp4', size_bytes: 5678, url: 'https://storage.example.test/f/uploads/video.mp4', thumbnail_url: null, original_path: 'archive/Imported MP4.mp4'},
+      ],
+    });
+  });
+  const response = await worker.fetch(new Request(origin + '/api/video-catalog?limit=1&offset=0'), env);
+  assert.equal(response.status, 200);
+  const payload = await response.json() as {items: Array<Record<string, unknown>>; total: number; has_more: boolean};
+  assert.equal(payload.total, 2);
+  assert.equal(payload.has_more, true);
+  assert.equal(payload.items.length, 1);
+  assert.equal(payload.items[0].id, 'storage:storage-1');
+  assert.equal(payload.items[0].status, 'pending');
+  assert.equal(payload.items[0].playback_available, false);
+  assert.equal(payload.items[0].provider, 'OPECLAX Cloud Storage');
+  assert.equal(payload.items[0].thumbnail_url, 'https://storage.example.test/f/thumbnails/storage-1.jpg');
+  assert.equal('url' in payload.items[0], false);
+  assert.deepEqual(calls, ['/api/videos']);
+  const second = await worker.fetch(new Request(origin + '/api/video-catalog?limit=1&offset=1'), env);
+  const next = await second.json() as {items: Array<{id: string}>; has_more: boolean};
+  assert.deepEqual(next.items.map(item => item.id), ['storage:storage-2']);
+  assert.equal(next.has_more, false);
+});
+
 test('public catalog exposes only approved cards with a verified playable source', async (t) => {
   const env = fixtures(t);
   const upstream = t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, options: RequestInit) => {
