@@ -43,6 +43,8 @@ test('review cards collect four evidence attestations but keep approval bulk-onl
   await expect(page.locator('#poster-url-one-card-only')).toBeVisible();
   await expect(card.getByText('Hồ sơ 3 xác nhận bắt buộc')).toBeVisible();
   await expect(card.getByText('Xác nhận an toàn nội dung').first()).toBeVisible();
+  await page.getByRole('checkbox', {name: /Chọn tất cả video cần xác minh/}).check();
+  await expect(page.getByRole('button', {name: 'CHƯA CÓ VIDEO ĐỦ ĐIỀU KIỆN'})).toBeDisabled();
   await page.locator('#admin-source-search').fill('source-item');
   await expect(card).toBeVisible();
 });
@@ -96,7 +98,7 @@ test('bulk approval approves eligible VODs and automatically requests missing ev
   await expect(page.getByText(/chưa có địa chỉ Telegram của người phụ trách/)).toBeVisible();
 
   await page.getByRole('checkbox', {name: /Chọn tất cả video cần xác minh/}).check();
-  await page.getByRole('button', {name: 'XÁC NHẬN VÀ DUYỆT CẢ LÔ'}).click();
+  await page.getByRole('button', {name: 'KIỂM TRA VÀ DUYỆT VIDEO ĐỦ ĐIỀU KIỆN'}).click();
 
   await expect.poll(() => bulkWrites.length).toBe(1);
   expect(bulkWrites[0].method).toBe('POST');
