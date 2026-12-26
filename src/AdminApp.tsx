@@ -25,7 +25,11 @@ const normalizedEvidenceUrl = (value: unknown): string | null => {
         ['localhost', 'test', 'invalid', 'example', 'example.com', 'example.org', 'example.net'].includes(host) ||
         host.endsWith('.localhost') || host.endsWith('.local') ||
         host.endsWith('.test') || host.endsWith('.invalid') || host.endsWith('.example')) return null;
-    return url.origin.toLowerCase() + (url.pathname.replace(/\/+$/, '') || '/');
+    const pathname = url.pathname.replace(/\/+$/, '') || '/';
+    for (const key of [...url.searchParams.keys()]) if (/^utm_/i.test(key) || ['fbclid', 'gclid', 'msclkid'].includes(key.toLowerCase())) url.searchParams.delete(key);
+    url.searchParams.sort();
+    const query = url.searchParams.toString();
+    return url.origin.toLowerCase() + pathname + (query ? '?' + query : '');
   } catch { return null; }
 };
 const meaningfulRightsValue = (value: unknown, min = 2, max = 3000): boolean => {
