@@ -217,7 +217,15 @@ export default function App() {
         body: JSON.stringify({password: adminPassword}),
       });
       if (!response.ok) {
-        setAdminLoginError(response.status === 401 ? 'Mật khẩu quản trị không chính xác.' : 'Không thể xác thực quản trị. Hãy thử lại.');
+        const payload = await response.json().catch(() => ({})) as {error?: string};
+        const message = response.status === 401
+          ? 'Mật khẩu quản trị không chính xác.'
+          : response.status === 403 && payload.error === 'forbidden_origin'
+            ? 'Nguồn đăng nhập không được phép. Hãy mở đúng trang Preview của quản trị.'
+            : response.status === 503 && payload.error === 'admin_auth_not_configured'
+              ? 'Máy chủ xác thực quản trị chưa được cấu hình đầy đủ.'
+              : 'Không thể xác thực quản trị (HTTP ' + response.status + '). Hãy thử lại.';
+        setAdminLoginError(message);
         return;
       }
       setAdminPassword('');
