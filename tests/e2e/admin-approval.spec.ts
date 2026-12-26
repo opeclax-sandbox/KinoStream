@@ -143,3 +143,37 @@ test('legacy approved records with publication blockers can be re-attested', asy
     'PATCH /api/admin/video-sources/legacy-approved-needs-attestation/review',
   ]);
 });
+
+test('bulk approval requires one batch attestation, not per-video checkboxes', async ({page}) => {
+  const writes: string[] = [];
+  await page.route('**/api/session', route => route.fulfill({json: {authenticated: false, configured: true}}));
+  await page.route('**/api/session/login', route => route.fulfill({json: {authenticated: true}}));
+  await page.route('**/api/admin/video-sources/audit', route => route.fulfill({json: {items: []}}));
+  await page.route('**/api/admin/video-sources?**', route => route.fulfill({
+    json: {total: 2, items: ['one', 'two'].map(id => ({
+      id: 'bulk-' + id, title: 'Bulk VOD ' + id, provider: 'kinostream',
+      status: 'pending_review', stream_url: 'https://media.example.test/' + id + '.mp4',
+      thumbnail_url: 'https://images.example.test/' + id + '.jpg', metadata: {},
+    }))},
+  }));
+  await page.route('**/api/admin/video-sources/bulk-*', async route => {
+    const url = new URL(route.request().url());
+    writes.push(route.request().method() + ' ' + url.pathname);
+    if (url.pathname.endsWith('/rights')) return route.fulfill({json: {ok: true}});
+    if (url.pathname.endsWith('/review')) return route.fulfill({json: {ok: true, status: 'approved'}});
+    return route.fulfill({json: {ok: true}});
+  });
+
+  await page.goto('/admin.html');
+  await page.locator('#hgxxx-admin-password').fill('preview-test-password');
+  await page.getByRole('button', {name: 'Đăng nhập'}).click();
+  await expect(page.getByText('Bulk VOD one')).toBeVisible();
+  await page.getByRole('checkbox', {name: /Chọn tất cả video cần xác minh/}).check();
+  const batchCheck = page.getByRole('checkbox', {name: /Tôi xác nhận cho TẤT CẢ video đã chọn/});
+  await expect(batchCheck).toBeVisible();
+  await batchCheck.check();
+  await page.getByRole('button', {name: 'XÁC NHẬN VÀ DUYỆT CẢ LÔ'}).click();
+  await expect.poll(() => writes.length).toBe(4);
+  expect(writes.filter(path => path.endsWith('/rights'))).toHaveLength(2);
+  expect(writes.filter(path => path.endsWith('/review'))).toHaveLength(2);
+});
