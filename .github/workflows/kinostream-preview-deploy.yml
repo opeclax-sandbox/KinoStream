@@ -74,6 +74,9 @@ jobs:
           grep -q 'notification_sent' src/AdminApp.tsx
           grep -q 'Chọn tất cả video cần xác minh' src/AdminApp.tsx
           grep -q 'KIỂM TRA VÀ DUYỆT VIDEO ĐỦ ĐIỀU KIỆN' src/AdminApp.tsx
+          grep -q 'Chủ thể nắm giữ quyền phân phối' src/AdminApp.tsx
+          grep -q 'Mã giấy phép / hợp đồng phân phối' src/AdminApp.tsx
+          grep -q 'rights_holder_and_license_reference_required' functions/_lib/adminSourcesProxy.ts
 
       - name: Run Worker and Preview tests
         run: npm run test:worker
