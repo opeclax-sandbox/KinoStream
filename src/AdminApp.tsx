@@ -20,6 +20,20 @@ type TelegramPhotoCandidate = {id:string;telegram_post_url:string;caption_text?:
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const LEGACY_API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
 
+function publicationGuidance(reason: string): string {
+  const text = reason.toLowerCase();
+  if (text.includes('quyền phân phối')) return 'Bổ sung hồ sơ quyền phân phối hoặc giấy phép sử dụng hợp lệ, rồi cập nhật trạng thái xác minh trên nguồn dữ liệu.';
+  if (text.includes('người trưởng thành')) return 'Bổ sung kết quả xác minh độ tuổi của người xuất hiện trong video từ hồ sơ hợp lệ; không tự đánh dấu khi chưa có căn cứ.';
+  if (text.includes('sự đồng ý')) return 'Bổ sung hồ sơ đồng ý sử dụng/phát hành của người liên quan và liên kết hồ sơ vào bản ghi video.';
+  if (text.includes('an toàn nội dung')) return 'Mở video để rà soát nội dung, ghi kết quả kiểm duyệt an toàn và cập nhật safety_status phù hợp.';
+  if (text.includes('biên bản xác nhận')) return 'Tạo biên bản kiểm duyệt có người duyệt, thời điểm, mã nhật ký và các mục xác nhận; kiểm tra lại bản ghi rights/review.';
+  if (text.includes('trạng thái xuất bản')) return 'Sau khi hoàn tất các điều kiện bắt buộc, cập nhật publication_status thành public/published qua API quản trị.';
+  if (text.includes('nguồn phát vod')) return 'Thêm URL phát VOD trực tiếp HTTPS (MP4/HLS), kiểm tra URL trả về media thật; không dùng trang trung gian hoặc luồng Live.';
+  if (text.includes('ảnh bìa')) return 'Nhập URL ảnh bìa HTTPS trực tiếp, mở được ảnh thật; bấm “Lưu ảnh bìa” rồi tải lại danh sách để kiểm tra.';
+  if (text.includes('live')) return 'Thay bằng nguồn VOD đã ghi hình hợp lệ. Nguồn phát trực tiếp không được đưa vào danh mục VOD.';
+  return 'Mở chi tiết nguồn, bổ sung dữ liệu còn thiếu và tải lại danh sách để hệ thống kiểm tra lại.';
+}
+
 const STATUS_BADGE: Record<AdminSourceStatus, {label: string; className: string}> = {
   pending: {
     label: 'Chờ duyệt',
@@ -1352,7 +1366,12 @@ export default function AdminApp() {
                           <div className="border border-amber-500/30 bg-amber-500/[0.05] p-2.5" aria-label="Điều kiện còn thiếu để công khai">
                             <p className="mb-1.5 text-[11px] font-semibold text-amber-200">Chưa đủ điều kiện công khai · {src.publicationBlockers?.length} mục</p>
                             <ul className="space-y-1 text-[11px] leading-4 text-zinc-300">
-                              {src.publicationBlockers?.map((reason) => <li key={reason} className="flex gap-2"><span className="text-amber-400">•</span><span>{reason}</span></li>)}
+                              {src.publicationBlockers?.map((reason) => (
+                                <li key={reason} className="border-t border-amber-500/10 pt-1.5">
+                                  <div className="flex gap-2"><span className="text-amber-400">•</span><span className="font-medium">{reason}</span></div>
+                                  <p className="pl-3.5 pt-0.5 text-[10px] leading-4 text-amber-100/75">Cách bổ sung: {publicationGuidance(reason)}</p>
+                                </li>
+                              ))}
                             </ul>
                           </div>
                         )}
