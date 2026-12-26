@@ -33,6 +33,8 @@ jobs:
         run: npm run lint
       - name: Worker tests
         run: npm run test:worker
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
       - name: UI tests
         run: npm run test:ui
       - name: Production build validation (no deployment)
