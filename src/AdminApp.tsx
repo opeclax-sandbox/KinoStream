@@ -528,7 +528,7 @@ export default function AdminApp() {
           method: 'PATCH',
           body: JSON.stringify({
             reason: 'Manual review and attestation by authenticated KinoStream admin.',
-            manual_attestation: approvalAttestation,
+            manual_attestation: manualAttestation,
           }),
         });
         await apiRequest('/api/admin/video-sources/' + encodeURIComponent(sourceId) + '/review', {
@@ -737,7 +737,26 @@ export default function AdminApp() {
     );
     const skipped = targets.filter((record) => !ready.some((item) => item.id === record.id));
     if (!ready.length) {
-      setNotice({type: 'error', message: 'Chưa có video nào đủ bốn xác nhận, URL phát VOD và ảnh bìa HTTPS hợp lệ.'});
+      const diagnostics = targets.map((record) => {
+        const missingChecks = ([
+          ['distribution_rights', 'quyền phân phối'],
+          ['adult_age', 'độ tuổi'],
+          ['informed_consent', 'sự đồng ý'],
+          ['content_safety', 'an toàn nội dung'],
+        ] as const)
+          .filter(([key]) => bulkEvidence[record.id]?.[key] !== true)
+          .map(([, label]) => label);
+        const issues = [...missingChecks];
+        const stream = (record.streamUrl || '').trim();
+        if (!/^https:\/\//i.test(stream) || isLiveSourceRecord(record)) issues.push('URL VOD HTTPS hợp lệ');
+        if (!/^https:\/\//i.test(posterFor(record).trim())) issues.push('ảnh bìa HTTPS');
+        return record.title + ': thiếu ' + (issues.length ? issues.join(', ') : 'kiểm tra lại dữ liệu');
+      });
+      setNotice({
+        type: 'error',
+        message: 'Chưa có video đủ điều kiện. ' + diagnostics.slice(0, 4).join(' · ') +
+          (diagnostics.length > 4 ? ' · Và ' + (diagnostics.length - 4) + ' video khác.' : ''),
+      });
       return;
     }
     const manualAttestation: ManualAttestation = {
@@ -1147,11 +1166,14 @@ export default function AdminApp() {
               {counts.pending > 0 && (
                 <button
                   type="button"
-                  onClick={handleApproveAll}
+                  onClick={() => setSelectedSourceIds((current) => Array.from(new Set([
+                    ...current,
+                    ...sources.filter((item) => !isLiveSourceRecord(item) && item.status === 'pending').map((item) => item.id),
+                  ])))}
                   className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-none bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 whitespace-nowrap"
                 >
                   <Check className="h-4 w-4" />
-                  <span>Phê duyệt tất cả ({counts.pending})</span>
+                  <span>Chọn tất cả để duyệt ({counts.pending})</span>
                 </button>
               )}
             </div>
