@@ -28,6 +28,7 @@
   },
   "vars": {
     "STREAM_ACCOUNT_ID": "ee993067bd4da71941f80f7bee8b9793",
+    "ADMIN_ALLOWED_ORIGINS": "https://kino-stream-git-preview-kinostream-telegram-0e4787-adminthuong.vercel.app,https://kino-stream-hauqhjeyc-adminthuong.vercel.app",
   },
   "preview_urls": true,
   "previews": {
