@@ -2,7 +2,7 @@ import {Env, PagesContext, issueSession, json, sameOrigin, sessionCookie, validC
 
 export async function onRequestPost(context: PagesContext): Promise<Response> {
   const {request, env} = context;
-  if (!sameOrigin(request)) return json({error: "forbidden_origin"}, 403);
+  if (!sameOrigin(request, env.ADMIN_ALLOWED_ORIGINS)) return json({error: "forbidden_origin"}, 403);
   if (!validConfig(env)) return json({error: "admin_auth_not_configured"}, 503);
   let body: {password?: unknown};
   try { body = await request.json() as {password?: unknown}; } catch { return json({error: "invalid_json"}, 400); }
