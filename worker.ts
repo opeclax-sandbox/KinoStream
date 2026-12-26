@@ -340,7 +340,12 @@ async function proxyPublicCatalog(request:Request,env:WorkerEnv):Promise<Respons
         }];
       });
       const hasMore=payload.has_more===true;
-      const total=Number.isFinite(Number(payload.total))?Number(payload.total):(useHxx?offset+items.length+(hasMore?limit:0):items.length);
+      // HXX intentionally omits a total count. When filtering removes some rows,
+      // estimating total from visible items can stop the storefront before later
+      // pages are fetched. Keep pagination alive while the upstream says has_more.
+      const reportedTotal=typeof payload.total==="number"&&Number.isFinite(payload.total)&&payload.total>=0
+        ?payload.total:null;
+      const total=reportedTotal??(hasMore?offset+limit+1:offset+items.length);
       return json({items,total,limit,offset,has_more:hasMore},200,{"cache-control":"no-store","x-content-type-options":"nosniff"});
     }
 
