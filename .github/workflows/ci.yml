@@ -1,4 +1,4 @@
-name: KinoStream CI # Storage library integration validation
+name: KinoStream CI # Final storage library validation # Storage library integration validation
 
 on:
   pull_request:
