@@ -272,6 +272,14 @@ export default function AdminApp() {
   const [notice, setNotice] = useState<{type: 'success' | 'error'; message: string} | null>(null);
 
   useEffect(() => {
+    if (!isApiConnected) return;
+    const refreshId = window.setInterval(() => {
+      void reloadSources().catch(() => undefined);
+    }, 60_000);
+    return () => window.clearInterval(refreshId);
+  }, [isApiConnected, connection]);
+
+  useEffect(() => {
     // Discard both plaintext and encrypted credentials from older releases.
     try { window.localStorage.removeItem(LEGACY_API_TOKEN_STORAGE_KEY); } catch { /* storage may be unavailable */ }
     let active = true;
