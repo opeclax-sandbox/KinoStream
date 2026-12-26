@@ -579,7 +579,7 @@ function parseCsnCsvCandidates(rawText: string, fileName: string): {
     try {
       const parsed = new URL(checked.normalizedUrl || '');
       directMedia = checked.valid && parsed.protocol === 'https:' &&
-        /\\.(m3u8?|mp4|m4v|webm|mov|mpd)$/i.test(parsed.pathname);
+        /\.(m3u8?|mp4|m4v|webm|mov|mpd)$/i.test(parsed.pathname);
     } catch { directMedia = false; }
     // Landing pages, redirects and app-download URLs are not VOD playback URLs.
     if (!directMedia) { invalidCount += 1; return; }
