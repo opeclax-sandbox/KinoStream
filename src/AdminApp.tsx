@@ -16,6 +16,25 @@ type AdminPage = 'overview' | 'review' | 'posters';
 type TelegramQueueRecord = {id:string;title:string;description?:string;duration_seconds?:number|null;thumbnail_url?:string|null;playback_url?:string|null;playback_type?:string|null;moderation_status:string;rights_status:string;ingest_status:string;telegram_post_url?:string|null;caption_text?:string;message_date?:string|null;source_label?:string;release_year?:number|null};
 type TelegramPhotoCandidate = {id:string;telegram_post_url:string;caption_text?:string;message_date?:string|null;thumbnail_url?:string|null;source_label?:string};
 
+const normalizedEvidenceUrl = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value.trim());
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || !host || url.username || url.password ||
+        host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+        host.endsWith('.test') || host.endsWith('.invalid') || host.endsWith('.example') ||
+        ['example.com', 'example.org', 'example.net'].includes(host)) return null;
+    return url.origin.toLowerCase() + (url.pathname.replace(/\\/+$/, '') || '/');
+  } catch { return null; }
+};
+const meaningfulRightsValue = (value: unknown, min = 2, max = 3000): boolean => {
+  if (typeof value !== 'string') return false;
+  const clean = value.trim();
+  return clean.length >= min && clean.length <= max &&
+    !['18', 'ok', 'n/a', 'na', 'none', 'unknown', 'test', 'tbd', 'pending', 'verified', 'null', '-'].includes(clean.toLowerCase());
+};
+
 const SAVED_STORAGE_KEY = 'kinostream_saved_ids_v1';
 const LEGACY_API_TOKEN_STORAGE_KEY = 'kinostream_hgxxx_admin_token_v1';
 
@@ -155,11 +174,23 @@ export default function AdminApp() {
       const method = value('verification_method');
       const attestationId = value('verification_attestation_id');
       const evidenceRefs = ['distribution_evidence_ref', 'age_evidence_ref', 'consent_evidence_ref'].map(value);
+      const normalizedEvidenceRefs = evidenceRefs.map(normalizedEvidenceUrl);
+      const sourceAndPosterRefs = [value('source_url') || value('source_page_url'), item.thumbnail_url || safeMetadata?.thumbnail_url].map(normalizedEvidenceUrl).filter(Boolean);
+      const independentEvidence = normalizedEvidenceRefs.every((ref): ref is string => Boolean(ref)) &&
+        new Set(normalizedEvidenceRefs).size === 3 &&
+        !normalizedEvidenceRefs.some((ref) => sourceAndPosterRefs.includes(ref));
+      const rightsHolder = value('rights_holder');
+      const licenseReference = value('license_reference');
+      const safetyReviewNote = value('safety_review_note') || value('safety_review_notes');
+      if (!meaningfulRightsValue(rightsHolder, 2, 300)) blockers.push('Thiếu chủ thể quyền hợp lệ');
+      if (!meaningfulRightsValue(licenseReference, 3, 300)) blockers.push('Thiếu mã giấy phép hợp lệ');
+      if (!meaningfulRightsValue(safetyReviewNote, 12, 3000)) blockers.push('Thiếu ghi chú kiểm duyệt an toàn');
+      if (!independentEvidence) blockers.push('Thiếu 3 liên kết HTTPS bằng chứng độc lập');
       const validUntil = Date.parse(String(value('valid_until') || ''));
       const manual = value('manual_attestation') && typeof value('manual_attestation') === 'object'
         ? value('manual_attestation') as Record<string, unknown> : {};
       const serverAttested = method === 'server_evidence_verifier' &&
-        evidenceRefs.every((ref) => typeof ref === 'string' && Boolean(ref.trim())) &&
+        independentEvidence &&
         typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
         Number.isFinite(validUntil) && validUntil > Date.now();
       const adminAttested = method === 'manual_admin_attestation' &&
@@ -167,7 +198,7 @@ export default function AdminApp() {
         typeof manual.audit_id === 'string' && Boolean(manual.audit_id.trim()) &&
         typeof manual.reviewer_id === 'string' && Boolean(manual.reviewer_id.trim()) &&
         typeof manual.reviewed_at === 'string' && Boolean(manual.reviewed_at.trim()) &&
-        evidenceRefs.every((ref) => typeof ref === 'string' && /^https:\/\//i.test(ref.trim())) &&
+        independentEvidence &&
         typeof attestationId === 'string' && Boolean(attestationId.trim()) &&
         Number.isFinite(validUntil) && validUntil > Date.now();
       if (!serverAttested && !adminAttested) blockers.push('Thiếu biên bản xác nhận kiểm duyệt hợp lệ');
@@ -763,12 +794,16 @@ export default function AdminApp() {
   const handleVerifyRights = async (record: AdminSourceRecord) => {
     const evidence = rightsEvidence[record.id] || {distribution: '', age: '', consent: '', rightsHolder: '', licenseReference: ''};
     const checks = manualChecks[record.id] || {distribution_rights: false, adult_age: false, informed_consent: false, content_safety: false};
-    if (![evidence.distribution, evidence.age, evidence.consent].every((value) => /^https:\/\//i.test(value.trim())) ||
-        !evidence.rightsHolder.trim() || !evidence.licenseReference.trim()) {
-      setNotice({type: 'error', message: 'Cần nhập đủ 3 URL hồ sơ HTTPS, tên chủ thể quyền và mã/số giấy phép thực tế.'});
+    const evidenceLinks = [evidence.distribution, evidence.age, evidence.consent].map(normalizedEvidenceUrl);
+    const sourceAndPoster = [record.sourcePageUrl, record.storedThumbnailUrl].map(normalizedEvidenceUrl).filter(Boolean);
+    if (!evidenceLinks.every((value): value is string => Boolean(value)) ||
+        new Set(evidenceLinks).size !== 3 || evidenceLinks.some((value) => sourceAndPoster.includes(value)) ||
+        !meaningfulRightsValue(evidence.rightsHolder, 2, 300) ||
+        !meaningfulRightsValue(evidence.licenseReference, 3, 300)) {
+      setNotice({type: 'error', message: 'Cần 3 URL HTTPS độc lập (không trùng trang nguồn/ảnh bìa), chủ thể quyền và mã giấy phép hợp lệ.'});
       return;
     }
-    if (Object.values(checks).some((checked) => checked !== true) || (safetyNotes[record.id] || '').trim().length < 12) {
+    if (Object.values(checks).some((checked) => checked !== true) || !meaningfulRightsValue(safetyNotes[record.id] || '', 12, 3000)) {
       setNotice({type: 'error', message: 'Cần xác nhận đủ 4 mục và ghi kết quả kiểm duyệt an toàn trước khi lập biên bản.'});
       return;
     }
