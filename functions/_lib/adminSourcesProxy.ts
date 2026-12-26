@@ -442,25 +442,61 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
           age_evidence_ref: typeof item.age_evidence_ref === 'string' ? item.age_evidence_ref.trim() : '',
           consent_evidence_ref: typeof item.consent_evidence_ref === 'string' ? item.consent_evidence_ref.trim() : '',
         };
-        if (!references.distribution_evidence_ref || !references.age_evidence_ref || !references.consent_evidence_ref) {
-          return json({error: 'complete_rights_evidence_required'}, 400);
+        if (![references.distribution_evidence_ref, references.age_evidence_ref, references.consent_evidence_ref].every(isSafeHttps)) {
+          return json({error: 'complete_https_rights_evidence_required'}, 400);
         }
         let sourceId: string;
         try { sourceId = decodeURIComponent(recordAction[1]); }
         catch { return json({error: 'invalid_id'}, 400); }
-        const verification = await verifyEvidence(env, sourceId, references);
-        if (!verification.attestation) {
-          return verification.response || json({error: 'evidence_verification_failed'}, 422);
+        if (item.verification_mode === 'manual_admin_attestation') {
+          const supplied = item.manual_attestation && typeof item.manual_attestation === 'object' && !Array.isArray(item.manual_attestation)
+            ? item.manual_attestation as Record<string, unknown> : {};
+          const requiredChecks = ['distribution_rights', 'adult_age', 'informed_consent', 'content_safety'];
+          const safetyNotes = typeof item.safety_review_notes === 'string' ? item.safety_review_notes.trim() : '';
+          if (requiredChecks.some((key) => supplied[key] !== true) || safetyNotes.length < 12) {
+            return json({
+              error: 'complete_manual_attestation_required',
+              message: 'Cần xác nhận đủ quyền phân phối, người trưởng thành, sự đồng ý, an toàn nội dung và ghi chú kiểm duyệt trước khi lập biên bản.',
+            }, 400);
+          }
+          auditId = crypto.randomUUID();
+          const reviewedAt = new Date().toISOString();
+          const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
+          const attestation = {
+            distribution_rights: true, adult_age: true, informed_consent: true, content_safety: true,
+            method: 'manual_admin_attestation', reviewer_id: 'kinostream-admin',
+            reviewed_at: reviewedAt, audit_id: auditId,
+          };
+          Object.assign(item, {
+            ...references,
+            rights_status: 'verified',
+            distribution_rights_verified: true,
+            age_verified: true,
+            consent_verified: true,
+            safety_status: 'ADMIN_REVIEWED_SAFE',
+            safety_review_notes: safetyNotes,
+            verification_method: 'manual_admin_attestation',
+            verification_attestation_id: auditId,
+            valid_until: expiresAt,
+            manual_attestation: attestation,
+            evidence_notes: 'Manual admin attestation recorded in audit ' + auditId,
+          });
+          bodyText = JSON.stringify(item);
+        } else {
+          const verification = await verifyEvidence(env, sourceId, references);
+          if (!verification.attestation) {
+            return verification.response || json({error: 'evidence_verification_failed'}, 422);
+          }
+          Object.assign(item, {
+            ...references,
+            distribution_rights_verified: true,
+            age_verified: true,
+            consent_verified: true,
+            valid_until: verification.attestation.expires_at,
+            evidence_notes: 'Server evidence verifier attestation: ' + verification.attestation.attestation_id,
+          });
+          bodyText = JSON.stringify(item);
         }
-        Object.assign(item, {
-          ...references,
-          distribution_rights_verified: true,
-          age_verified: true,
-          consent_verified: true,
-          valid_until: verification.attestation.expires_at,
-          evidence_notes: 'Server evidence verifier attestation: ' + verification.attestation.attestation_id,
-        });
-        bodyText = JSON.stringify(item);
       }
 
       if (!env.DB) return json({error: 'admin_audit_not_configured'}, 503);
@@ -481,7 +517,11 @@ export async function proxyAdminSources(context: PagesContext): Promise<Response
                 ...(typeof item.safety_status === 'string' ? ['safety_status', 'safety_review_notes'] : []),
               ]}
             : recordAction?.[2] === 'rights'
-              ? {verification_method: 'server_evidence_verifier', evidence_refs_present: true}
+              ? {
+                  verification_method: (item as Record<string, unknown>).verification_mode === 'manual_admin_attestation' ? 'manual_admin_attestation' : 'server_evidence_verifier',
+                  evidence_refs_present: true,
+                  ...(auditId ? {attestation_id: auditId, manual_checks: (item as Record<string, any>).manual_attestation} : {}),
+                }
               : {review_action: action}),
           'pending',
         ).run();
