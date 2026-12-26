@@ -1219,8 +1219,9 @@ test('manual admin attestation requires all four explicit checks and stores an a
   const entry = items.find((item) => item.source_id === 'source-manual' && item.action === 'rights');
   assert.ok(entry);
   assert.equal(entry.outcome, 'succeeded');
-  assert.equal(entry.attestation_json.verification_method, 'manual_admin_attestation');
-  assert.equal(entry.attestation_json.manual_checks.content_safety, true);
+  const auditAttestation = typeof entry.attestation_json === 'string' ? JSON.parse(entry.attestation_json) : entry.attestation_json;
+  assert.equal(auditAttestation.verification_method, 'manual_admin_attestation');
+  assert.equal(auditAttestation.manual_checks.content_safety, true);
 });
 
 test('bulk approval is proxied and audited without per-video attestation checkboxes', async (t) => {
