@@ -46,7 +46,7 @@ function preview(t: TestContext, options: {migrate?: boolean; stream?: boolean} 
     });
   }
 
-  return {db, request, mutate};
+  return {db, request, mutate, env};
 }
 
 async function expectError(response: Response, status: number, error: string) {
@@ -80,6 +80,30 @@ test('Preview distinguishes an incomplete schema from healthy routes and static 
   await expectError(await request('/api/platform/status', {method: 'POST'}), 405, 'method_not_allowed');
   await expectError(await request('/api/unknown'), 404, 'not_found');
   assert.equal(await (await request('/')).text(), 'static asset');
+});
+
+test('admin login accepts the configured Vercel Preview origin through the Worker rewrite', async (t) => {
+  const {env} = preview(t);
+  const vercelOrigin = 'https://kino-stream-git-preview-kinostream-telegram-0e4787-adminthuong.vercel.app';
+  env.ADMIN_ALLOWED_ORIGINS = vercelOrigin;
+  const response = await worker.fetch(new Request('https://kinostream-preview.example.workers.dev/api/session/login', {
+    method: 'POST',
+    headers: {origin: vercelOrigin, 'content-type': 'application/json'},
+    body: JSON.stringify({password: 'fixture-admin-password'}),
+  }), env);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('set-cookie') ?? '', /^__Host-kinostream_admin=/);
+});
+
+test('admin login still rejects an untrusted forwarded origin', async (t) => {
+  const {env} = preview(t);
+  env.ADMIN_ALLOWED_ORIGINS = 'https://kino-stream-git-preview-kinostream-telegram-0e4787-adminthuong.vercel.app';
+  const response = await worker.fetch(new Request('https://kinostream-preview.example.workers.dev/api/session/login', {
+    method: 'POST',
+    headers: {origin: 'https://attacker.example.test', 'content-type': 'application/json'},
+    body: JSON.stringify({password: 'fixture-admin-password'}),
+  }), env);
+  await expectError(response, 403, 'forbidden_origin');
 });
 
 test('admin routes reject a member app session and malformed source IDs', async (t) => {
