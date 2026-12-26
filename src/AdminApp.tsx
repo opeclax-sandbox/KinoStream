@@ -345,8 +345,10 @@ export default function AdminApp() {
     });
   }, [sources, filterTab, searchQuery]);
 
-  const visiblePendingSources = filteredSources.filter((item) => item.status === 'pending');
-  const selectedPendingSources = sources.filter((item) => !isLiveSourceRecord(item) && item.status === 'pending' && selectedSourceIds.includes(item.id));
+  const needsPublicationReview = (item: AdminSourceRecord) =>
+    item.status === 'pending' || (item.status === 'approved' && Boolean(item.publicationBlockers?.length));
+  const visiblePendingSources = filteredSources.filter(needsPublicationReview);
+  const selectedPendingSources = sources.filter((item) => !isLiveSourceRecord(item) && needsPublicationReview(item) && selectedSourceIds.includes(item.id));
   const allVisiblePendingSelected = visiblePendingSources.length > 0 &&
     visiblePendingSources.every((item) => selectedSourceIds.includes(item.id));
 
@@ -661,8 +663,25 @@ export default function AdminApp() {
       setNotice({type: 'error', message: 'Nguồn phải là video VOD HTTPS hợp lệ; Live không được công khai.'});
       return;
     }
+    const posterUrl = posterFor(record).trim();
+    if (!/^https:\/\//i.test(posterUrl)) {
+      setNotice({type: 'error', message: 'Cần lưu ảnh bìa HTTPS hợp lệ trước khi xác minh và công khai video.'});
+      return;
+    }
     setApprovalBusy(true);
     try {
+      if (record.autoPlaybackNeedsSave) {
+        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+          method: 'PATCH',
+          body: JSON.stringify({stream_url: streamUrl, reason: 'Admin saved the verified HTTPS VOD playback URL before approval.'}),
+        });
+      }
+      if (posterUrl !== (record.storedThumbnailUrl || '')) {
+        await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+          method: 'PATCH',
+          body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin saved the verified HTTPS poster before approval.'}),
+        });
+      }
       await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id) + '/rights', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -776,7 +795,13 @@ export default function AdminApp() {
           try {
             const posterUrl = posterFor(record).trim();
             const reason = 'Manual batch review and attestation by authenticated KinoStream admin.';
-            if (posterUrl !== (record.thumbnailUrl || '')) {
+            if (record.autoPlaybackNeedsSave) {
+              await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
+                method: 'PATCH',
+                body: JSON.stringify({stream_url: record.streamUrl.trim(), reason: 'Admin saved the verified HTTPS VOD playback URL before approval.'}),
+              });
+            }
+            if (posterUrl !== (record.storedThumbnailUrl || '')) {
               await apiRequest('/api/admin/video-sources/' + encodeURIComponent(record.id), {
                 method: 'PATCH',
                 body: JSON.stringify({thumbnail_url: posterUrl, reason: 'Admin saved a verified HTTPS poster before approval.'}),
@@ -1219,7 +1244,7 @@ export default function AdminApp() {
                       : current.filter((id) => !visiblePendingSources.some((item) => item.id === id)))}
                     className="h-4 w-4 accent-white"
                   />
-                  <span>Chọn tất cả video đang chờ ({visiblePendingSources.length})</span>
+                  <span>Chọn tất cả video cần xác minh ({visiblePendingSources.length})</span>
                 </label>
                 <button
                   type="button"
@@ -1230,7 +1255,7 @@ export default function AdminApp() {
                   Bỏ chọn
                 </button>
               </div>
-              <p className="text-[11px] text-zinc-400">Mỗi video cần đủ bốn xác nhận riêng. Video thiếu URL VOD HTTPS hoặc ảnh bìa HTTPS sẽ được giữ lại trong hàng chờ.</p>
+              <p className="text-[11px] text-zinc-400">Video đã mang trạng thái đã duyệt nhưng thiếu biên bản xác minh cũng có thể chọn để xử lý lại. Mỗi video cần đủ bốn xác nhận; thiếu URL VOD HTTPS hoặc ảnh bìa HTTPS thì vẫn bị giữ lại.</p>
               {selectedPendingSources.length > 0 && (
                 <div className="space-y-3 border-t border-white/[0.1] pt-3">
                   {selectedPendingSources.map((record) => (
@@ -1428,7 +1453,7 @@ export default function AdminApp() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.1]">
-                        {src.status === 'pending' && (
+                        {(src.status === 'pending' || Boolean(src.publicationBlockers?.length)) && (
                           <label className="inline-flex min-h-[38px] items-center gap-2 border border-white/[0.14] px-2.5 text-xs text-zinc-200">
                             <input
                               type="checkbox"
@@ -1455,11 +1480,11 @@ export default function AdminApp() {
                           <button
                             type="button"
                             onClick={() => handleApprove(src)}
-                            aria-label={'Mở duyệt thủ công ' + src.title}
+                            aria-label={(src.status === 'approved' ? 'Mở xác minh & công khai ' : 'Mở duyệt thủ công ') + src.title}
                             className="inline-flex min-h-[48px] touch-manipulation select-none items-center justify-center gap-1.5 rounded-none border border-emerald-400 bg-emerald-600/30 px-4 py-2 text-sm font-bold text-emerald-100 hover:bg-emerald-600/50 whitespace-nowrap active:scale-[0.98]"
                           >
                             <Check className="h-4 w-4" />
-                            <span>Phê duyệt</span>
+                            <span>{src.status === 'approved' ? 'Xác minh & công khai' : 'Phê duyệt'}</span>
                           </button>
                         )}
 

@@ -102,3 +102,44 @@ test('manual approval keeps a record without a VOD URL pending and explains the 
   await expect(page.getByRole('status')).toContainText('Nguồn phải là video VOD HTTPS hợp lệ');
   expect(writes).toEqual([]);
 });
+
+test('legacy approved records with publication blockers can be re-attested', async ({page}) => {
+  const writes: string[] = [];
+  await page.route('**/api/session', route => route.fulfill({json: {authenticated: false, configured: true}}));
+  await page.route('**/api/session/login', route => route.fulfill({json: {authenticated: true}}));
+  await page.route('**/api/admin/video-sources/audit', route => route.fulfill({json: {items: []}}));
+  await page.route('**/api/admin/video-sources?**', route => route.fulfill({
+    json: {total: 1, items: [{
+      id: 'legacy-approved-needs-attestation', title: 'Legacy approved VOD',
+      provider: 'kinostream', status: 'approved',
+      stream_url: 'https://media.example.test/legacy.mp4',
+      thumbnail_url: 'https://images.example.test/legacy-poster.jpg',
+      metadata: {},
+    }]},
+  }));
+  await page.route('**/api/admin/video-sources/legacy-approved-needs-attestation**', async route => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    writes.push(method + ' ' + url.pathname);
+    if (method === 'PATCH' && url.pathname.endsWith('/rights')) return route.fulfill({json: {ok: true, rights_status: 'verified'}});
+    if (method === 'PATCH' && url.pathname.endsWith('/review')) return route.fulfill({json: {ok: true, status: 'approved'}});
+    return route.fulfill({json: {ok: true, updated: true}});
+  });
+
+  await page.goto('/admin.html');
+  await page.locator('#hgxxx-admin-password').fill('preview-test-password');
+  await page.getByRole('button', {name: 'Đăng nhập'}).click();
+  await expect(page.getByText('Legacy approved VOD')).toBeVisible();
+  await page.getByRole('button', {name: /Mở xác minh & công khai Legacy approved VOD/}).click();
+  const reviewPanel = page.getByRole('region', {name: 'Duyệt thủ công Legacy approved VOD'});
+  await expect(reviewPanel).toBeVisible();
+  const checks = reviewPanel.getByRole('checkbox');
+  await expect(checks).toHaveCount(4);
+  for (let i = 0; i < 4; i += 1) await checks.nth(i).check();
+  await reviewPanel.getByRole('button', {name: 'XÁC NHẬN DUYỆT VIDEO'}).click();
+  await expect(reviewPanel).toHaveCount(0);
+  expect(writes).toEqual([
+    'PATCH /api/admin/video-sources/legacy-approved-needs-attestation/rights',
+    'PATCH /api/admin/video-sources/legacy-approved-needs-attestation/review',
+  ]);
+});
