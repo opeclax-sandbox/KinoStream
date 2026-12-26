@@ -245,7 +245,8 @@ function normalizeWorkerPlaybackSources(value:unknown):Array<Record<string,strin
 }
 function isApprovedPublicVod(item:Record<string,unknown>):boolean{
   if(String(item.status||item.moderation_status||"").toLowerCase()!=="approved")return false;
-  // Never publish a catalog card unless the upstream has a verified, playable HTTPS source.
+  // Fail closed: publication requires complete, current rights, age/consent,
+  // safety, and playable VOD evidence. Missing fields are never treated as approval.
   if(item.playback_available!==true)return false;
   let metadata:Record<string,unknown>={};
   if(typeof item.metadata_json==="string"&&item.metadata_json.trim()){
@@ -253,7 +254,31 @@ function isApprovedPublicVod(item:Record<string,unknown>):boolean{
   }
   if(item.metadata&&typeof item.metadata==="object"&&!Array.isArray(item.metadata))metadata={...metadata,...item.metadata as Record<string,unknown>};
   const sources=[item,metadata];
+  const get=(...keys:string[])=>{for(const key of keys)for(const source of sources)if(source[key]!==undefined&&source[key]!==null)return source[key];return undefined;};
   const truthy=(value:unknown)=>value===true||value===1||value==="1"||value==="true";
+  const publication=String(get("publication_status")||"").toLowerCase();
+  if(!["published","public"].includes(publication))return false;
+  const rights=String(get("rights_status")||"").toLowerCase();
+  if(!["approved_stream","approved","cleared","licensed","verified"].includes(rights))return false;
+  if(!truthy(get("performer_age_verified","age_verified")))return false;
+  if(!truthy(get("performer_consent_verified","consent_verified")))return false;
+  const evidenceUrl=get("rights_evidence_url","distribution_evidence_ref");
+  const rightsHolder=get("rights_holder");
+  const licenseReference=get("license_reference");
+  const legacyEvidence=["distribution_evidence_ref","age_evidence_ref","consent_evidence_ref"].every((key)=>{
+    const value=get(key);return typeof value==="string"&&/^https:\/\//i.test(value.trim());
+  });
+  const attestationId=get("verification_attestation_id");
+  const expiryValue=get("rights_expires_at","valid_until");
+  const validUntil=Date.parse(String(expiryValue||""));
+  const expiryOk=!expiryValue||(Number.isFinite(validUntil)&&validUntil>Date.now());
+  const hxxEvidence=typeof evidenceUrl==="string"&&/^https:\/\//i.test(evidenceUrl.trim())&&
+    typeof rightsHolder==="string"&&Boolean(rightsHolder.trim())&&
+    typeof licenseReference==="string"&&Boolean(licenseReference.trim());
+  const attestedEvidence=legacyEvidence&&typeof attestationId==="string"&&Boolean(attestationId.trim())&&expiryOk;
+  if(!(hxxEvidence||attestedEvidence)||!expiryOk)return false;
+  const safety=String(get("safety_status","safety_classification")||"").toUpperCase();
+  if(!["SAFE","APPROVED","CLEARED","LOW_RISK","ADMIN_REVIEWED_SAFE"].includes(safety))return false;
   const liveFlags=["isLive","is_live","live","is_live_stream","isLiveStream","live_enabled"];
   if(sources.some((source)=>liveFlags.some((key)=>truthy(source[key]))))return false;
   const liveMarkers=new Set(["live","livestream","live_stream","stream_live","telegram_live","streaming","on_air","đang_live"]);
