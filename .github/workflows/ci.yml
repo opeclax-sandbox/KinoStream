@@ -2,9 +2,9 @@ name: KinoStream CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, preview/kinostream-vod-only]
   push:
-    branches: [feat/manual-admin-attestation-preview]
+    branches: [feat/manual-admin-attestation-preview, preview/kinostream-storage-library]
   workflow_dispatch:
 
 permissions:
