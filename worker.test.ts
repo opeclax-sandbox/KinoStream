@@ -1173,6 +1173,8 @@ test('approval is bulk-only and rights evidence must pass the server verifier', 
     distribution_evidence_ref: 'https://evidence.example.test/distribution.pdf',
     age_evidence_ref: 'https://evidence.example.test/age.pdf',
     consent_evidence_ref: 'https://evidence.example.test/consent.pdf',
+    rights_holder: 'Verified rights holder',
+    license_reference: 'LIC-TEST-001',
   };
   const rights = await request(adminPath + '/source-1/rights', 'PATCH', {
     reason: 'Verify evidence through the configured server verifier.', ...evidenceRefs,
@@ -1183,6 +1185,9 @@ test('approval is bulk-only and rights evidence must pass the server verifier', 
   assert.equal(rightsCall.body.distribution_rights_verified, true);
   assert.equal(rightsCall.body.age_verified, true);
   assert.equal(rightsCall.body.consent_verified, true);
+  assert.equal(rightsCall.body.rights_holder, 'Verified rights holder');
+  assert.equal(rightsCall.body.license_reference, 'LIC-TEST-001');
+  assert.equal(rightsCall.body.rights_evidence_url, evidenceRefs.distribution_evidence_ref);
   assert.equal(rightsCall.body.valid_until, '2099-12-31T00:00:00.000Z');
   assert.equal('manual_attestation' in rightsCall.body, false);
   assert.equal('safety_status' in rightsCall.body, false);
@@ -1222,6 +1227,8 @@ test('manual admin attestation requires all four explicit checks and stores an a
     distribution_evidence_ref: 'https://evidence.example.test/license.pdf',
     age_evidence_ref: 'https://evidence.example.test/age-record.pdf',
     consent_evidence_ref: 'https://evidence.example.test/consent.pdf',
+    rights_holder: 'Verified rights holder',
+    license_reference: 'LIC-MANUAL-001',
   };
   const missing = await worker.fetch(new Request(origin + adminPath + '/source-manual/rights', {
     method: 'PATCH', headers, body: JSON.stringify({
@@ -1252,6 +1259,9 @@ test('manual admin attestation requires all four explicit checks and stores an a
   assert.equal(forwarded.body.distribution_rights_verified, true);
   assert.equal(forwarded.body.age_verified, true);
   assert.equal(forwarded.body.consent_verified, true);
+  assert.equal(forwarded.body.rights_holder, 'Verified rights holder');
+  assert.equal(forwarded.body.license_reference, 'LIC-MANUAL-001');
+  assert.equal(forwarded.body.rights_evidence_url, evidence.distribution_evidence_ref);
   assert.equal(forwarded.body.verification_method, 'manual_admin_attestation');
   assert.equal(forwarded.body.manual_attestation.content_safety, true);
   assert.equal(forwarded.body.manual_attestation.audit_id, forwarded.body.verification_attestation_id);
