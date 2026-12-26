@@ -97,6 +97,25 @@ test('resolveAdminPlaybackUrl prefers real HTTPS playback URLs and derives Cloud
   ), 'https://edge.example.test/master.m3u8');
 });
 
+test('playback_url is canonical, signed HTTPS playback is accepted, and landing-page URLs are never used as VOD', () => {
+  assert.equal(resolveAdminPlaybackUrl(
+    {playback_url: 'https://media.example.test/signed-token?expires=2099'},
+    {},
+  ), 'https://media.example.test/signed-token?expires=2099');
+  assert.equal(resolveAdminPlaybackUrl(
+    {source_url: 'https://gaosthkky.com/game/detail/285?channel=spj1039'},
+    {},
+  ), '');
+  assert.equal(resolveAdminPlaybackUrl(
+    {source_url: 'https://cdn.example.test/video.mp4?token=temporary'},
+    {},
+  ), 'https://cdn.example.test/video.mp4?token=temporary');
+  assert.equal(resolveAdminPlaybackUrl(
+    {source_url: 'https://example.test/download/app'},
+    {},
+  ), '');
+});
+
 test('createDirectStreamSource builds record and blocks unsafe titles', () => {
   const created = createDirectStreamSource({
     title: 'Phim tài liệu thiên nhiên',
