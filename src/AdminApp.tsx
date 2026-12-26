@@ -1382,7 +1382,6 @@ export default function AdminApp() {
                         )}
 
                       </div>
-}
                     </article>
                   );
                 })}
