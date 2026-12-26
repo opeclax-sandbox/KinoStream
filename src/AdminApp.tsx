@@ -732,8 +732,8 @@ export default function AdminApp() {
           try {
             const posterUrl = posterFor(record).trim();
             const streamUrl = (record.streamUrl || '').trim();
-            if (!/^https:\/\/\//i.test(streamUrl) || !/^https:\/\/\//i.test(posterUrl) ||
-                /\/live-bvc\/|\/live\//i.test(streamUrl) ||
+            if (!streamUrl.toLowerCase().startsWith('https://') || !posterUrl.toLowerCase().startsWith('https://') ||
+                streamUrl.includes('/live-bvc/') || streamUrl.includes('/live/') ||
                 /\b(live|livestream)\b|trực tiếp|phát trực tiếp/i.test(record.title)) {
               throw new Error('Thiếu URL VOD HTTPS hoặc ảnh bìa HTTPS hợp lệ; video vẫn ở hàng chờ.');
             }
