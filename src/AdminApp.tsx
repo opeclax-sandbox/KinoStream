@@ -54,6 +54,7 @@ export default function AdminApp() {
   const [telegramAssets, setTelegramAssets] = useState<TelegramPhotoCandidate[]>([]);
   const [telegramPage, setTelegramPage] = useState(0);
   const autoUrlSyncRef = useRef(new Set<string>());
+  const csnSeedAttemptedRef = useRef(false);
   const [auditEntries, setAuditEntries] = useState<Array<Record<string, any>>>([]);
   const [password, setPassword] = useState('');
   const [isApiConnected, setIsApiConnected] = useState(false);
@@ -84,8 +85,54 @@ export default function AdminApp() {
   };
   const reloadSources = async () => {
     const pageSize = 500;
-    const firstPage = await apiRequest('/api/admin/video-sources?limit=' + pageSize + '&offset=0');
-    const sourceItems: any[] = [...(firstPage.items || [])];
+    let firstPage = await apiRequest('/api/admin/video-sources?limit=' + pageSize + '&offset=0');
+    let sourceItems: any[] = [...(firstPage.items || [])];
+    // The Csn inventory contains 107 pages but only one direct MP4 URL.
+    // Stage that single media candidate once; never import the 106 landing pages.
+    const csnPlaybackUrl = 'https://d391me9s8n5j5s.cloudfront.net/uploads/20260325/69c2bb3fc41e87.07746873-性界大战1.mp4';
+    const csnSourcePage = 'https://gaosthkky.com/game/detail/285?channel=spj1039';
+    if (!csnSeedAttemptedRef.current) {
+      csnSeedAttemptedRef.current = true;
+      const alreadyImported = sourceItems.some((item) =>
+        item.external_id === '51fuli-csn-19' ||
+        (item.title === '性界大战' && (item.playback_url === csnPlaybackUrl || item.stream_url === csnPlaybackUrl))
+      );
+      if (!alreadyImported) {
+        try {
+          await apiRequest('/api/admin/video-sources/import', {
+            method: 'POST',
+            body: JSON.stringify({
+              provider: '51福利导航 Csn',
+              records: [{
+                external_id: '51fuli-csn-19',
+                title: '性界大战',
+                description: 'Ứng viên MP4 trực tiếp duy nhất trong danh sách Csn. URL trang nguồn chỉ dùng làm nguồn gốc, không dùng để phát. Thiếu ảnh bìa HTTPS và toàn bộ bằng chứng xác minh nên giữ riêng tư, chờ bổ sung.',
+                category: 'cinema',
+                source_url: csnSourcePage,
+                playback_url: csnPlaybackUrl,
+                stream_url: csnPlaybackUrl,
+                stream_type: 'MP4',
+                metadata: {
+                  origin: '51福利导航 · Csn',
+                  imported_from: 'nguon-video-51fuli-Csn.csv',
+                  source_page_url: csnSourcePage,
+                  rights_status: 'pending_review',
+                  publication_status: 'hidden',
+                  distribution_rights_verified: false,
+                  age_verified: false,
+                  consent_verified: false,
+                  safety_status: 'PENDING_REVIEW',
+                },
+              }],
+            }),
+          });
+          firstPage = await apiRequest('/api/admin/video-sources?limit=' + pageSize + '&offset=0');
+          sourceItems = [...(firstPage.items || [])];
+        } catch (error) {
+          console.warn('Could not stage the single direct Csn VOD candidate', error);
+        }
+      }
+    }
     const totalSources = Number(firstPage.total || sourceItems.length);
     for (let offset = pageSize; offset < totalSources; offset += pageSize) {
       const page = await apiRequest('/api/admin/video-sources?limit=' + pageSize + '&offset=' + offset);
