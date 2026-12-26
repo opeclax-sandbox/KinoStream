@@ -529,7 +529,7 @@ function parseCsvRows(rawText: string): string[][] {
   let row: string[] = [];
   let field = '';
   let quoted = false;
-  const input = rawText.replace(/^\\uFEFF/, '');
+  const input = rawText.replace(/^\uFEFF/, '');
   for (let index = 0; index < input.length; index += 1) {
     const char = input[index];
     if (char === '"') {
@@ -537,8 +537,8 @@ function parseCsvRows(rawText: string): string[][] {
       else quoted = !quoted;
     } else if (char === ',' && !quoted) {
       row.push(field); field = '';
-    } else if ((char === '\\n' || char === '\\r') && !quoted) {
-      if (char === '\\r' && input[index + 1] === '\\n') index += 1;
+    } else if ((char === '\n' || char === '\r') && !quoted) {
+      if (char === '\r' && input[index + 1] === '\n') index += 1;
       row.push(field); field = '';
       if (row.some((cell) => cell.trim())) rows.push(row);
       row = [];
@@ -558,7 +558,7 @@ function parseCsnCsvCandidates(rawText: string, fileName: string): {
 } {
   const rows = parseCsvRows(rawText);
   if (rows.length < 2) throw new Error('CSV không có dòng dữ liệu.');
-  const headers = rows[0].map((header) => header.trim().replace(/^\\uFEFF/, '').toLowerCase());
+  const headers = rows[0].map((header) => header.trim().replace(/^\uFEFF/, '').toLowerCase());
   const column = (...names: string[]) => headers.findIndex((header) => names.includes(header));
   const titleIndex = column('tiêu đề', 'title', 'mục', 'name');
   const pageIndex = column('url gốc', 'url cuối', 'source_url', 'page_url');
