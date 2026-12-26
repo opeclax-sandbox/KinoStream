@@ -746,7 +746,7 @@ export default function AdminApp() {
         ] as const)
           .filter(([key]) => bulkEvidence[record.id]?.[key] !== true)
           .map(([, label]) => label);
-        const issues = [...missingChecks];
+        const issues: string[] = [...missingChecks];
         const stream = (record.streamUrl || '').trim();
         if (!/^https:\/\//i.test(stream) || isLiveSourceRecord(record)) issues.push('URL VOD HTTPS hợp lệ');
         if (!/^https:\/\//i.test(posterFor(record).trim())) issues.push('ảnh bìa HTTPS');
