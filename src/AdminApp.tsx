@@ -22,9 +22,9 @@ const normalizedEvidenceUrl = (value: unknown): string | null => {
     const url = new URL(value.trim());
     const host = url.hostname.toLowerCase();
     if (url.protocol !== 'https:' || !host || url.username || url.password ||
-        host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
-        host.endsWith('.test') || host.endsWith('.invalid') || host.endsWith('.example') ||
-        ['example.com', 'example.org', 'example.net'].includes(host)) return null;
+        ['localhost', 'test', 'invalid', 'example', 'example.com', 'example.org', 'example.net'].includes(host) ||
+        host.endsWith('.localhost') || host.endsWith('.local') ||
+        host.endsWith('.test') || host.endsWith('.invalid') || host.endsWith('.example')) return null;
     return url.origin.toLowerCase() + (url.pathname.replace(/\/+$/, '') || '/');
   } catch { return null; }
 };
